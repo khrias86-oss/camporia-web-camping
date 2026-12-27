@@ -1,0 +1,160 @@
+import {
+  Armchair,
+  ChevronDown,
+  ChevronUp,
+  Coffee,
+  Flame,
+  Lamp,
+  Music,
+  RotateCw,
+  Sparkles,
+  Tent,
+  Trash2,
+  Umbrella,
+  X,
+} from 'lucide-react'
+import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
+import { useGameStore } from '../store/gameStore'
+
+interface GearDockProps {
+  onQuickSetup: () => void
+}
+
+function GearIcon({ id }: { id: GearId }) {
+  switch (id) {
+    case 'tent':
+      return <Tent size={19} />
+    case 'firepit':
+      return <Flame size={19} />
+    case 'chair':
+      return <Armchair size={19} />
+    case 'table':
+      return <Coffee size={19} />
+    case 'lantern':
+      return <Lamp size={19} />
+    case 'tarp':
+      return <Umbrella size={19} />
+    case 'garland':
+      return <Music size={19} />
+  }
+}
+
+export function GearDock({ onQuickSetup }: GearDockProps) {
+  const biomeId = useGameStore((s) => s.biomeId)
+  const biomeGearMap = useGameStore((s) => s.biomeGearMap)
+  const selectedGearToPlace = useGameStore((s) => s.selectedGearToPlace)
+  const dockCollapsed = useGameStore((s) => s.dockCollapsed)
+
+  const selectGearToPlace = useGameStore((s) => s.selectGearToPlace)
+  const rotatePlacement = useGameStore((s) => s.rotatePlacement)
+  const clearCurrentBiomeGear = useGameStore((s) => s.clearCurrentBiomeGear)
+  const toggleDockCollapsed = useGameStore((s) => s.toggleDockCollapsed)
+
+  const placed = biomeGearMap[biomeId] ?? []
+
+  return (
+    <div className="gear-dock-wrap" aria-label="캠핑 장비 언패킹 독">
+      {selectedGearToPlace && (
+        <div className="placement-banner glass-strong">
+          <span>
+            <strong>{GEAR_BY_ID[selectedGearToPlace].name}</strong> 설치 중 · 지면 클릭으로 펼치기
+          </span>
+          <button
+            type="button"
+            className="dock-action-btn"
+            style={{ height: 30, padding: '0 10px' }}
+            onClick={() => rotatePlacement()}
+            title="회전 (R 또는 휠)"
+          >
+            <RotateCw size={13} />
+            <span>회전 (R)</span>
+          </button>
+          <button
+            type="button"
+            className="close-btn"
+            style={{ width: 28, height: 28 }}
+            onClick={() => selectGearToPlace(null)}
+            aria-label="설치 취소"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      )}
+
+      {dockCollapsed ? (
+        <button
+          id="btn-expand-dock"
+          type="button"
+          className="pill-btn glass-panel"
+          onClick={toggleDockCollapsed}
+        >
+          <ChevronUp size={15} />
+          <span>장비 가방 열기 ({placed.length})</span>
+        </button>
+      ) : (
+        <div className="gear-dock glass-panel">
+          {GEAR_CATALOG.map((gear) => {
+            const count = placed.filter((p) => p.itemId === gear.id).length
+            const isMaxed = count >= gear.maxCount
+            const isSelected = selectedGearToPlace === gear.id
+
+            return (
+              <button
+                key={gear.id}
+                id={`gear-slot-${gear.id}`}
+                type="button"
+                className={`gear-slot ${isSelected ? 'selected' : ''} ${isMaxed ? 'maxed' : ''}`}
+                onClick={() => selectGearToPlace(gear.id)}
+                title={`${gear.name} — ${gear.description}`}
+              >
+                <span className="gear-slot-key">{gear.hotkey}</span>
+                <span className="gear-slot-count">
+                  {count}/{gear.maxCount}
+                </span>
+                <GearIcon id={gear.id} />
+                <span className="gear-slot-name">{gear.shortName}</span>
+              </button>
+            )
+          })}
+
+          <span className="divider-v" style={{ height: 34, margin: '0 2px' }} />
+
+          <button
+            id="btn-quick-setup"
+            type="button"
+            className="dock-action-btn primary"
+            onClick={onQuickSetup}
+            title="추천 감성 캠핑 세팅을 한 번에 펼칩니다"
+          >
+            <Sparkles size={15} />
+            <span>추천 세팅</span>
+          </button>
+
+          {placed.length > 0 && (
+            <button
+              id="btn-clear-gear"
+              type="button"
+              className="dock-action-btn"
+              onClick={clearCurrentBiomeGear}
+              title="현재 캠핑장 장비 모두 정리"
+              aria-label="장비 정리"
+            >
+              <Trash2 size={15} />
+            </button>
+          )}
+
+          <button
+            id="btn-collapse-dock"
+            type="button"
+            className="dock-action-btn"
+            onClick={toggleDockCollapsed}
+            title="장비 가방 접기"
+            aria-label="장비 가방 접기"
+          >
+            <ChevronDown size={15} />
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
