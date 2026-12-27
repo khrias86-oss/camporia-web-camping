@@ -282,11 +282,11 @@ button:focus-visible {
 .pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 14px;
+  gap: 6px;
+  height: 38px;
+  padding: 0 11px;
   border-radius: var(--radius-pill);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
   transition: background 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
@@ -304,7 +304,7 @@ button:focus-visible {
 }
 
 .pill-icon-only {
-  width: 40px;
+  width: 38px;
   padding: 0;
   justify-content: center;
 }
@@ -319,22 +319,22 @@ button:focus-visible {
 .time-weather-bar {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 12px;
+  gap: 5px;
+  height: 38px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
 }
 
 .time-label {
   font-size: 12px;
   font-weight: 600;
-  min-width: 44px;
+  min-width: 40px;
   color: var(--accent-cream);
   font-variant-numeric: tabular-nums;
 }
 
 .time-slider {
-  width: 82px;
+  width: 66px;
   accent-color: var(--accent-amber);
   cursor: pointer;
 }
@@ -871,7 +871,7 @@ button:focus-visible {
   pointer-events: none;
 }
 
-@media (max-width: 1120px) {
+@media (max-width: 1400px) {
   .controls-hint {
     display: none;
   }
