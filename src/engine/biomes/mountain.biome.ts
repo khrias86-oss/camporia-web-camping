@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getProceduralTextures } from '../assets/TextureFactory'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -226,15 +227,40 @@ export const mountainBiome: BiomePlugin = {
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     terrainGeo.computeVertexNormals()
 
+    const textures = getProceduralTextures()
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.94,
+      bumpMap: textures.grassBump,
+      bumpScale: 0.16,
+      roughness: 0.9,
       metalness: 0.02,
-      flatShading: true,
     })
     const terrain = new THREE.Mesh(terrainGeo, terrainMat)
     terrain.receiveShadow = true
     group.add(terrain)
+
+    // Soft drifting stylized sky clouds
+    const cloudGroup = new THREE.Group()
+    const skyCloudMat = new THREE.MeshStandardMaterial({
+      color: '#f8fbff',
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.85,
+    })
+    for (let c = 0; c < 9; c++) {
+      const cl = new THREE.Group()
+      const a = (c / 9) * Math.PI * 2
+      const r = 38 + (c % 3) * 18
+      cl.position.set(Math.cos(a) * r, 24 + (c % 4) * 3.5, Math.sin(a) * r)
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + (p === 1 ? 0.9 : 0), 10, 8), skyCloudMat)
+        puff.position.set((p - 1) * 2.4, p === 1 ? 0.6 : 0, (p % 2) * 0.6)
+        puff.scale.set(1.4, 0.58, 1.0)
+        cl.add(puff)
+      }
+      cloudGroup.add(cl)
+    }
+    group.add(cloudGroup)
 
     // 2. Sparkling flowing creek ribbon (custom shader)
     const creekGeo = new THREE.PlaneGeometry(5.6, 120, 12, 80)
@@ -450,8 +476,11 @@ export const mountainBiome: BiomePlugin = {
         creekMat.uniforms.uTime.value = elapsed
         creekMat.uniforms.uNightFactor.value = env.nightFactor
 
-        // Gentle firefly dance at dusk & night
-        const ffOpacity = THREE.MathUtils.clamp((env.nightFactor - 0.15) * 1.4, 0, 0.92)
+        // Gentle firefly dance only on clear or misty dusk/night (fireflies hide during rain/snow!)
+        const allowFireflies = env.weather === 'clear' || env.weather === 'mist'
+        const ffOpacity = allowFireflies
+          ? THREE.MathUtils.clamp((env.nightFactor - 0.15) * 1.4, 0, 0.92)
+          : 0
         ffMat.opacity = ffOpacity * (0.7 + 0.3 * Math.sin(elapsed * 3.1))
         if (ffOpacity > 0.02) {
           const attr = fireflies.geometry.getAttribute('position') as THREE.BufferAttribute

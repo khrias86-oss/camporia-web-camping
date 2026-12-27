@@ -1,25 +1,30 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityPanel } from './components/ActivityPanel'
 import { GearDock } from './components/GearDock'
 import { Modals } from './components/Modals'
 import { PhotoOverlay } from './components/PhotoOverlay'
 import { TitleOverlay } from './components/TitleOverlay'
 import { TopBar } from './components/TopBar'
+import { VirtualJoystick } from './components/VirtualJoystick'
+import { ZenCompanionOverlay } from './components/ZenCompanionOverlay'
 import { CampEngine } from './engine/CampEngine'
 import { useGameStore } from './store/gameStore'
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<CampEngine | null>(null)
+  const [zenMode, setZenMode] = useState(false)
 
   const hasEnteredWorld = useGameStore((s) => s.hasEnteredWorld)
   const cameraMode = useGameStore((s) => s.cameraMode)
   const selectedGearToPlace = useGameStore((s) => s.selectedGearToPlace)
+  const hoveredGear = useGameStore((s) => s.hoveredGear)
   const photoFilter = useGameStore((s) => s.photoFilter)
   const toast = useGameStore((s) => s.toast)
 
   const enterWorld = useGameStore((s) => s.enterWorld)
   const setAudioUnlocked = useGameStore((s) => s.setAudioUnlocked)
+  const showToast = useGameStore((s) => s.showToast)
 
   useEffect(() => {
     const host = hostRef.current
@@ -39,28 +44,49 @@ export function App() {
     enterWorld(biomeId)
   }
 
+  const handleZenComplete = useCallback(() => {
+    engineRef.current?.audio.playZenBell()
+    showToast('🔔 휴식 타이머가 완료되었습니다. 따뜻한 차 한 잔과 함께 스트레칭해 보세요!')
+  }, [showToast])
+
   const isPhotoMode = cameraMode === 'photo'
   const filterClass = isPhotoMode ? `filter-${photoFilter}` : ''
+  const cursorClass = selectedGearToPlace ? 'placing' : hoveredGear ? 'hovering' : ''
 
   return (
     <main className="camp-app">
       <div
         ref={hostRef}
-        className={`camp-canvas-host ${selectedGearToPlace ? 'placing' : ''} ${filterClass}`}
+        className={`camp-canvas-host ${cursorClass} ${filterClass}`}
         aria-label="3D 캠핑 월드 캔버스"
       />
 
       {!hasEnteredWorld && <TitleOverlay onStart={handleStart} />}
 
-      {hasEnteredWorld && !isPhotoMode && (
+      {hasEnteredWorld && !isPhotoMode && !zenMode && (
         <>
-          <TopBar />
-          <ActivityPanel onInteract={() => engineRef.current?.triggerNearbyInteraction()} />
+          <TopBar onToggleZenMode={() => setZenMode(true)} />
+          <ActivityPanel
+            onInteract={() => engineRef.current?.triggerNearbyInteraction()}
+            onCelebrateVisitor={() => engineRef.current?.celebrateVisitor()}
+            onPlayNote={(freq) => engineRef.current?.audio.playNote(freq)}
+            onFireWhoosh={() => engineRef.current?.audio.playFireWhoosh()}
+            onAimSky={(yaw, pitch) => engineRef.current?.aimSkyAt(yaw, pitch)}
+          />
+          <VirtualJoystick onMove={(x, z) => engineRef.current?.setVirtualJoystick(x, z)} />
           <GearDock onQuickSetup={() => engineRef.current?.applyRecommendedPreset()} />
           <div className="controls-hint">
-            WASD 이동 · 드래그 회전 · V 1인칭/3인칭 · 1~7 장비 · E 상호작용 · P 포토
+            WASD/조이스틱/지면클릭 이동 · 장비 직접 클릭(화로대/의자/텐트/랜턴) · V 1인칭/3인칭 · P 포토
           </div>
         </>
+      )}
+
+      {hasEnteredWorld && zenMode && (
+        <ZenCompanionOverlay
+          active={zenMode}
+          onClose={() => setZenMode(false)}
+          onTimerComplete={handleZenComplete}
+        />
       )}
 
       {hasEnteredWorld && isPhotoMode && <PhotoOverlay />}

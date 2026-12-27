@@ -2,17 +2,26 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import type { BiomePlugin } from '../engine/biomes/types'
+import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
 import { computeCameraTarget } from '../engine/CameraRig'
 import { validateGearPlacement } from '../engine/UnpackSystem'
 import type { PlacedGearItem } from '../store/gameStore'
 
-describe('BiomeRegistry extensibility & default maps', () => {
-  it('provides Mountain and Beach as default real maps plus Cloud Sea and Antarctica plugins', () => {
+describe('BiomeRegistry extensibility & 5 playable biomes (including Space)', () => {
+  it('provides Mountain, Beach, Cloud Sea, Antarctica, and Space biomes', () => {
     const ids = BiomeRegistry.listAll().map((b) => b.id)
     expect(ids).toContain('mountain')
     expect(ids).toContain('beach')
     expect(ids).toContain('cloud-sea')
     expect(ids).toContain('antarctica')
+    expect(ids).toContain('space')
+  })
+
+  it('provides a dedicated serendipitous animal visitor for every playable biome', () => {
+    for (const biome of BiomeRegistry.listAll()) {
+      expect(VISITOR_BY_BIOME[biome.id]).toBeDefined()
+      expect(VISITOR_BY_BIOME[biome.id].greetings.length).toBeGreaterThanOrEqual(2)
+    }
   })
 
   it('allows dynamically registering a new fantasy biome without modifying engine code', () => {
@@ -43,7 +52,7 @@ describe('BiomeRegistry extensibility & default maps', () => {
   })
 })
 
-describe('CameraRig 1st/3rd person transition & terrain clamping', () => {
+describe('CameraRig 1st/3rd person, seated, tent rest & terrain clamping', () => {
   it('places 1st-person camera at player eye height and higher FOV than 3rd-person', () => {
     const playerPos = new THREE.Vector3(0, 1.0, 0)
     const fp = computeCameraTarget({
@@ -70,6 +79,28 @@ describe('CameraRig 1st/3rd person transition & terrain clamping', () => {
     expect(tp.position.distanceTo(playerPos)).toBeGreaterThan(4.5)
   })
 
+  it('positions camera at open tent doorway threshold during tent_rest mode', () => {
+    const tentView = computeCameraTarget({
+      mode: 'tent_rest',
+      playerPos: new THREE.Vector3(0, 0, 0),
+      tentTransform: { pos: new THREE.Vector3(-3, 0, -2), rotY: 0 },
+      yaw: 0,
+      pitch: 0,
+      distance: 6,
+      getTerrainHeight: () => 0,
+    })
+    expect(tentView.position.x).toBeCloseTo(-3)
+    expect(tentView.position.y).toBeCloseTo(0.92)
+    expect(tentView.position.z).toBeGreaterThan(-0.5)
+  })
+
+  it('supports snow weather atmosphere palette without errors across biomes', () => {
+    const mountain = BiomeRegistry.get('mountain')
+    const snowPal = mountain.getAtmospherePalette(14, 'snow')
+    expect(snowPal.fogDensity).toBeGreaterThan(0)
+    expect(snowPal.skyHorizon).toMatch(/^#[0-9a-f]{6}$/i)
+  })
+
   it('prevents 3rd-person camera from clipping beneath steep terrain', () => {
     const tp = computeCameraTarget({
       mode: 'third_person',
@@ -77,7 +108,7 @@ describe('CameraRig 1st/3rd person transition & terrain clamping', () => {
       yaw: 0,
       pitch: 0.9,
       distance: 6,
-      getTerrainHeight: () => 10, // steep hill behind player
+      getTerrainHeight: () => 10,
     })
     expect(tp.position.y).toBeGreaterThanOrEqual(10.5)
   })
@@ -98,15 +129,12 @@ describe('UnpackSystem placement validation', () => {
       },
     ]
 
-    // Too close to tent -> rejected
     const tooClose = validateGearPlacement('firepit', 1.0, 0, existing, mountain)
     expect(tooClose.valid).toBe(false)
 
-    // Safe distance -> valid
     const safe = validateGearPlacement('firepit', 3.5, 0, existing, mountain)
     expect(safe.valid).toBe(true)
 
-    // Second tent exceeds maxCount 1 -> rejected
     const secondTent = validateGearPlacement('tent', -4, -4, existing, mountain)
     expect(secondTent.valid).toBe(false)
   })

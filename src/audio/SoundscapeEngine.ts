@@ -2,9 +2,13 @@ import type { SoundscapeRecipe, WeatherType } from '../engine/biomes/types'
 import type { AudioVolumes } from '../store/gameStore'
 
 /**
- * Procedural Web Audio API soundscape & cozy Foley SFX synthesizer.
- * Zero external MP3 dependencies: instant playback, seamless infinite loops,
- * dynamically reactive to biome, weather, fire level, tarp, and time of day.
+ * Procedural Web Audio API natural soundscape & cozy Foley synthesizer.
+ * Distinct natural audio signatures per biome:
+ * - Mountain: Pine breeze + bubbling creek + forest birds (day) / crickets (night)
+ * - Beach: Coastal wind + 8s rolling ocean waves + seagulls (day)
+ * - Cloud Sea: High-altitude soft air + crystalline wind chimes
+ * - Antarctica: Polar wind + subtle deep glacier resonance
+ * - Space: Ethereal deep-space cosmic harmonic drone + starlight pulses
  */
 export class SoundscapeEngine {
   private ctx: AudioContext | null = null
@@ -13,6 +17,9 @@ export class SoundscapeEngine {
   private windFilter: BiquadFilterNode | null = null
   private waterGain: GainNode | null = null
   private waterFilter: BiquadFilterNode | null = null
+  private waveLfo: OscillatorNode | null = null
+  private waveLfoDepth: GainNode | null = null
+  private spaceDroneGain: GainNode | null = null
   private fireGain: GainNode | null = null
   private rainGain: GainNode | null = null
   private rainFilter: BiquadFilterNode | null = null
@@ -43,10 +50,13 @@ export class SoundscapeEngine {
   private fireLevel = 2
   private nightFactor = 0
   private weather: WeatherType = 'clear'
+  private garlandMusicMode: 'guitar' | 'kalimba' | 'off' = 'guitar'
 
   public unlock(): boolean {
     if (typeof window === 'undefined') return false
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!AudioCtx) return false
 
     if (!this.ctx) {
@@ -97,7 +107,7 @@ export class SoundscapeEngine {
     const whiteBuf = this.createNoiseBuffer(ctx, 'white')
     const brownBuf = this.createNoiseBuffer(ctx, 'brown')
 
-    // 1. Wind channel (Pink noise + bandpass + slow LFO sweep)
+    // 1. Biome Wind channel
     const windSrc = ctx.createBufferSource()
     windSrc.buffer = pinkBuf
     windSrc.loop = true
@@ -108,33 +118,51 @@ export class SoundscapeEngine {
     const windLfo = ctx.createOscillator()
     windLfo.frequency.value = 0.11
     const windLfoDepth = ctx.createGain()
-    windLfoDepth.gain.value = 110
+    windLfoDepth.gain.value = 115
     windLfo.connect(windLfoDepth).connect(this.windFilter.frequency)
     windLfo.start()
     this.windGain = ctx.createGain()
-    this.windGain.gain.value = 0.12
+    this.windGain.gain.value = 0.14
     windSrc.connect(this.windFilter).connect(this.windGain).connect(this.masterGain)
     windSrc.start()
 
-    // 2. Water / Ocean channel (Pink noise + lowpass + rolling wave LFO)
+    // 2. Water / Ocean / Creek channel (adaptive LFO speed & cutoff)
     const waterSrc = ctx.createBufferSource()
     waterSrc.buffer = pinkBuf
     waterSrc.loop = true
     this.waterFilter = ctx.createBiquadFilter()
     this.waterFilter.type = 'lowpass'
-    this.waterFilter.frequency.value = 680
-    const waveLfo = ctx.createOscillator()
-    waveLfo.frequency.value = 0.125 // ~8s gentle wave swell
-    const waveLfoDepth = ctx.createGain()
-    waveLfoDepth.gain.value = 260
-    waveLfo.connect(waveLfoDepth).connect(this.waterFilter.frequency)
-    waveLfo.start()
+    this.waterFilter.frequency.value = 720
+    this.waveLfo = ctx.createOscillator()
+    this.waveLfo.frequency.value = 0.125
+    this.waveLfoDepth = ctx.createGain()
+    this.waveLfoDepth.gain.value = 280
+    this.waveLfo.connect(this.waveLfoDepth).connect(this.waterFilter.frequency)
+    this.waveLfo.start()
     this.waterGain = ctx.createGain()
-    this.waterGain.gain.value = 0.14
+    this.waterGain.gain.value = 0.16
     waterSrc.connect(this.waterFilter).connect(this.waterGain).connect(this.masterGain)
     waterSrc.start()
 
-    // 3. Fire rumble channel (Brown noise + warm lowpass)
+    // 3. Ethereal Space / Polar Harmonic Pad Drone (only audible in Space / Antarctica / Cloud Sea)
+    const droneOscA = ctx.createOscillator()
+    const droneOscB = ctx.createOscillator()
+    droneOscA.type = 'sine'
+    droneOscB.type = 'triangle'
+    droneOscA.frequency.value = 65.41 // C2 warm cosmic sub
+    droneOscB.frequency.value = 98.0 // G2 open fifth
+    const droneFilter = ctx.createBiquadFilter()
+    droneFilter.type = 'lowpass'
+    droneFilter.frequency.value = 240
+    this.spaceDroneGain = ctx.createGain()
+    this.spaceDroneGain.gain.value = 0
+    droneOscA.connect(droneFilter)
+    droneOscB.connect(droneFilter)
+    droneFilter.connect(this.spaceDroneGain).connect(this.masterGain)
+    droneOscA.start()
+    droneOscB.start()
+
+    // 4. Campfire rumble channel
     const fireSrc = ctx.createBufferSource()
     fireSrc.buffer = brownBuf
     fireSrc.loop = true
@@ -146,7 +174,7 @@ export class SoundscapeEngine {
     fireSrc.connect(fireFilter).connect(this.fireGain).connect(this.masterGain)
     fireSrc.start()
 
-    // 4. Rain channel (Filtered white noise)
+    // 5. Cozy Rain channel
     const rainSrc = ctx.createBufferSource()
     rainSrc.buffer = whiteBuf
     rainSrc.loop = true
@@ -159,7 +187,7 @@ export class SoundscapeEngine {
     rainSrc.connect(this.rainFilter).connect(this.rainGain).connect(this.masterGain)
     rainSrc.start()
 
-    // Periodic ambient events (campfire crackle, birds/crickets, soft pentatonic guitar chords)
+    // Periodic biome-specific nature sound events
     let tick = 0
     this.pulseTimer = window.setInterval(() => {
       if (!this.ctx || this.ctx.state !== 'running' || this.muted || this.lastVolumes.master < 0.02) {
@@ -174,23 +202,46 @@ export class SoundscapeEngine {
         }
       }
 
-      // Wildlife (daytime bird chirps or nighttime cricket trills)
+      // Biome-specific wildlife & nature accents
       if (tick % 4 === 0 && this.lastVolumes.wildlife > 0.05 && this.currentRecipe.wildlife > 0.1) {
-        if (this.nightFactor > 0.55) {
-          if (Math.random() < 0.55) this.playCricket(this.lastVolumes.wildlife * this.currentRecipe.wildlife)
-        } else if (this.weather !== 'rain') {
-          if (Math.random() < 0.42) this.playBirdChirp(this.lastVolumes.wildlife * this.currentRecipe.wildlife)
+        const wLevel = this.lastVolumes.wildlife * this.currentRecipe.wildlife
+        if (this.currentRecipe.waterStyle === 'ocean') {
+          if (this.nightFactor < 0.5 && Math.random() < 0.35) {
+            this.playSeagull(wLevel)
+          }
+        } else if (this.currentRecipe.waterStyle === 'ice') {
+          if (Math.random() < 0.28) {
+            this.playGlacierResonance(wLevel)
+          }
+        } else if (this.currentRecipe.waterStyle === 'stream') {
+          if (this.nightFactor > 0.55) {
+            if (Math.random() < 0.55) this.playCricket(wLevel)
+          } else if (this.weather !== 'rain') {
+            if (Math.random() < 0.48) this.playBirdChirp(wLevel)
+          }
         }
       }
 
-      // Gentle cozy pentatonic chord pluck every ~4.5s
-      if (tick % 11 === 0 && this.lastVolumes.melody > 0.04) {
-        this.playAmbientNote(this.lastVolumes.melody * 0.22)
+      // Occasional gentle distant cozy thunder rumble during rain
+      if (tick % 24 === 0 && this.weather === 'rain' && this.lastVolumes.rain > 0.1 && Math.random() < 0.45) {
+        this.playDistantThunder(this.lastVolumes.rain * 0.25)
       }
 
-      // Cloud Sea wind chime sparkle
-      if (tick % 9 === 0 && this.currentRecipe.waterStyle === 'chime' && this.lastVolumes.water > 0.05) {
-        this.playChime(this.lastVolumes.water * 0.12)
+      // Gentle acoustic guitar or crystalline kalimba melody
+      if (tick % 10 === 0 && this.lastVolumes.melody > 0.04 && this.garlandMusicMode !== 'off') {
+        this.playAmbientNote(this.lastVolumes.melody * 0.24, this.garlandMusicMode === 'kalimba')
+      }
+
+      // Cloud Sea wind chime or Space starlight shimmer
+      if (
+        tick % 8 === 0 &&
+        (this.currentRecipe.waterStyle === 'chime' || this.currentRecipe.waterStyle === 'space') &&
+        this.lastVolumes.water > 0.05
+      ) {
+        this.playChime(
+          this.lastVolumes.water * (this.currentRecipe.waterStyle === 'space' ? 0.16 : 0.13),
+          this.currentRecipe.waterStyle === 'space'
+        )
       }
     }, 420)
   }
@@ -204,6 +255,7 @@ export class SoundscapeEngine {
     nightFactor: number
     weather: WeatherType
     hasTarp: boolean
+    garlandMusicMode?: 'guitar' | 'kalimba' | 'off'
   }): void {
     this.lastVolumes = params.volumes
     this.muted = params.muted
@@ -212,20 +264,60 @@ export class SoundscapeEngine {
     this.fireLevel = params.fireLevel
     this.nightFactor = params.nightFactor
     this.weather = params.weather
+    if (params.garlandMusicMode) this.garlandMusicMode = params.garlandMusicMode
 
-    if (!this.ctx || !this.masterGain || !this.windGain || !this.waterGain || !this.fireGain || !this.rainGain) {
+    if (
+      !this.ctx ||
+      !this.masterGain ||
+      !this.windGain ||
+      !this.waterGain ||
+      !this.fireGain ||
+      !this.rainGain ||
+      !this.spaceDroneGain
+    ) {
       return
     }
     const now = this.ctx.currentTime
     const targetMaster = params.muted ? 0 : params.volumes.master
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.12)
 
-    const windVol = params.volumes.wind * params.recipe.wind * 0.24
+    // Weather-adaptive wind pitch & loudness (crisper in snow, hushed in mist, stronger in rain)
+    const weatherWindMult =
+      params.weather === 'snow' ? 1.35 : params.weather === 'rain' ? 1.18 : params.weather === 'mist' ? 0.72 : 1.0
+    const weatherWindPitch =
+      params.weather === 'snow'
+        ? params.recipe.windPitchHz * 1.4
+        : params.weather === 'mist'
+          ? params.recipe.windPitchHz * 0.7
+          : params.recipe.windPitchHz
+    const windVol = params.volumes.wind * params.recipe.wind * 0.25 * weatherWindMult
     this.windGain.gain.setTargetAtTime(windVol, now, 0.25)
-    this.windFilter?.frequency.setTargetAtTime(params.recipe.windPitchHz, now, 0.4)
+    this.windFilter?.frequency.setTargetAtTime(weatherWindPitch, now, 0.4)
 
-    const waterScale = params.recipe.waterStyle === 'ocean' ? 0.26 : params.recipe.waterStyle === 'stream' ? 0.18 : 0.06
+    const style = params.recipe.waterStyle
+    const waterScale = style === 'ocean' ? 0.3 : style === 'stream' ? 0.2 : 0.04
     this.waterGain.gain.setTargetAtTime(params.volumes.water * params.recipe.water * waterScale, now, 0.25)
+    if (this.waveLfo && this.waveLfoDepth && this.waterFilter) {
+      if (style === 'ocean') {
+        this.waveLfo.frequency.setTargetAtTime(0.12, now, 0.4)
+        this.waveLfoDepth.gain.setTargetAtTime(340, now, 0.4)
+        this.waterFilter.frequency.setTargetAtTime(560, now, 0.4)
+      } else if (style === 'stream') {
+        this.waveLfo.frequency.setTargetAtTime(0.55, now, 0.4)
+        this.waveLfoDepth.gain.setTargetAtTime(220, now, 0.4)
+        this.waterFilter.frequency.setTargetAtTime(1150, now, 0.4)
+      }
+    }
+
+    const droneVol =
+      style === 'space'
+        ? params.volumes.water * 0.095
+        : style === 'ice' || params.weather === 'mist'
+          ? params.volumes.wind * 0.035
+          : style === 'chime'
+            ? params.volumes.wind * 0.025
+            : 0
+    this.spaceDroneGain.gain.setTargetAtTime(droneVol, now, 0.45)
 
     const fireVol =
       params.fireActive && params.fireLevel > 0
@@ -233,9 +325,106 @@ export class SoundscapeEngine {
         : 0
     this.fireGain.gain.setTargetAtTime(fireVol, now, 0.2)
 
-    const rainActive = params.weather === 'rain' ? 1 : 0
-    this.rainGain.gain.setTargetAtTime(rainActive * params.volumes.rain * (params.hasTarp ? 0.26 : 0.2), now, 0.3)
-    this.rainFilter?.frequency.setTargetAtTime(params.hasTarp ? 1050 : 1650, now, 0.3)
+    // Rain / Snow / Mist atmospheric texture bed
+    const precipGain =
+      params.weather === 'rain'
+        ? params.volumes.rain * (params.hasTarp ? 0.28 : 0.22)
+        : params.weather === 'snow'
+          ? params.volumes.rain * 0.085
+          : 0
+    const precipFreq =
+      params.weather === 'snow' ? 2800 : params.hasTarp ? 1050 : 1650
+    this.rainGain.gain.setTargetAtTime(precipGain, now, 0.3)
+    this.rainFilter?.frequency.setTargetAtTime(precipFreq, now, 0.3)
+  }
+
+  private playDistantThunder(intensity: number): void {
+    if (!this.ctx || !this.masterGain) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const filter = this.ctx.createBiquadFilter()
+    const gain = this.ctx.createGain()
+    osc.type = 'sawtooth'
+    osc.frequency.setValueAtTime(64, now)
+    osc.frequency.exponentialRampToValueAtTime(34, now + 1.8)
+    filter.type = 'lowpass'
+    filter.frequency.value = 110
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(intensity * 0.32, now + 0.35)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.1)
+    osc.connect(filter).connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 2.2)
+  }
+
+  /**
+   * Procedural weather- & biome-reactive character footstep Foley!
+   * - Rain: wet puddle splash (첨벙)
+   * - Snow / Antarctica: crisp snow crunch (뽀드득)
+   * - Beach: soft dry sand brush (사박)
+   * - Cloud Sea: airy soft puff
+   * - Space / Moon: resonant low-gravity dust thud
+   * - Mountain: organic forest earth & leaf crunch
+   */
+  public playFootstep(weather: WeatherType, biomeId: string): void {
+    if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return
+    const now = this.ctx.currentTime
+    const len = Math.floor(this.ctx.sampleRate * 0.095)
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate)
+    const data = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI)
+      data[i] = (Math.random() * 2 - 1) * env
+    }
+
+    const src = this.ctx.createBufferSource()
+    src.buffer = buf
+    const filter = this.ctx.createBiquadFilter()
+    const gain = this.ctx.createGain()
+
+    if (weather === 'rain') {
+      // Wet puddle splash!
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(1850 + Math.random() * 650, now)
+      filter.Q.value = 1.4
+      gain.gain.setValueAtTime(0.11, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09)
+    } else if (weather === 'snow' || biomeId === 'antarctica') {
+      // Crisp snow crunch (뽀드득)!
+      filter.type = 'highpass'
+      filter.frequency.setValueAtTime(2200 + Math.random() * 500, now)
+      gain.gain.setValueAtTime(0.085, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085)
+    } else if (biomeId === 'beach') {
+      // Soft granular sand brush (사박)
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(980 + Math.random() * 240, now)
+      filter.Q.value = 0.8
+      gain.gain.setValueAtTime(0.075, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.085)
+    } else if (biomeId === 'cloud-sea') {
+      // Fluffy soft airy cloud step
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(420, now)
+      gain.gain.setValueAtTime(0.055, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09)
+    } else if (biomeId === 'space') {
+      // Low-gravity lunar soil thud
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(260, now)
+      gain.gain.setValueAtTime(0.1, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095)
+    } else {
+      // Forest earth & pine needle step
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(680 + Math.random() * 220, now)
+      filter.Q.value = 1.1
+      gain.gain.setValueAtTime(0.08, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08)
+    }
+
+    src.connect(filter).connect(gain).connect(this.masterGain)
+    src.start(now)
   }
 
   private playCrackle(intensity: number): void {
@@ -266,12 +455,45 @@ export class SoundscapeEngine {
       osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.32, t + 0.055)
       osc.frequency.exponentialRampToValueAtTime(baseFreq * 0.92, t + 0.11)
       gain.gain.setValueAtTime(0.0001, t)
-      gain.gain.linearRampToValueAtTime(0.032 * intensity, t + 0.025)
+      gain.gain.linearRampToValueAtTime(0.034 * intensity, t + 0.025)
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11)
       osc.connect(gain).connect(this.masterGain)
       osc.start(t)
       osc.stop(t + 0.12)
     }
+  }
+
+  private playSeagull(intensity: number): void {
+    if (!this.ctx || !this.masterGain) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(1350 + Math.random() * 220, now)
+    osc.frequency.exponentialRampToValueAtTime(1720, now + 0.16)
+    osc.frequency.exponentialRampToValueAtTime(980, now + 0.42)
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(0.028 * intensity, now + 0.1)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44)
+    osc.connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 0.46)
+  }
+
+  private playGlacierResonance(intensity: number): void {
+    if (!this.ctx || !this.masterGain) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(180 + Math.random() * 90, now)
+    osc.frequency.exponentialRampToValueAtTime(110, now + 0.95)
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(0.045 * intensity, now + 0.18)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.1)
+    osc.connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 1.15)
   }
 
   private playCricket(intensity: number): void {
@@ -292,30 +514,33 @@ export class SoundscapeEngine {
     osc.stop(now + 0.25)
   }
 
-  private playAmbientNote(intensity: number): void {
+  private playAmbientNote(intensity: number, kalimba = false): void {
     if (!this.ctx || !this.masterGain) return
-    // Warm C major pentatonic acoustic guitar frequencies
-    const scale = [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33]
+    const scale = kalimba
+      ? [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5]
+      : [261.63, 293.66, 329.63, 392.0, 440.0, 523.25, 587.33]
     const freq = scale[Math.floor(Math.random() * scale.length)]
     const now = this.ctx.currentTime
     const osc = this.ctx.createOscillator()
     const filter = this.ctx.createBiquadFilter()
     const gain = this.ctx.createGain()
-    osc.type = 'triangle'
+    osc.type = kalimba ? 'sine' : 'triangle'
     osc.frequency.value = freq
     filter.type = 'lowpass'
-    filter.frequency.value = 920
+    filter.frequency.value = kalimba ? 2400 : 920
     gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.linearRampToValueAtTime(intensity * 0.4, now + 0.06)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 2.4)
+    gain.gain.linearRampToValueAtTime(intensity * (kalimba ? 0.34 : 0.4), now + 0.03)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (kalimba ? 1.65 : 2.4))
     osc.connect(filter).connect(gain).connect(this.masterGain)
     osc.start(now)
     osc.stop(now + 2.5)
   }
 
-  private playChime(intensity: number): void {
+  private playChime(intensity: number, isSpace = false): void {
     if (!this.ctx || !this.masterGain) return
-    const notes = [880, 1046.5, 1174.66, 1318.5, 1567.98]
+    const notes = isSpace
+      ? [523.25, 659.25, 783.99, 987.77, 1174.66]
+      : [880, 1046.5, 1174.66, 1318.5, 1567.98]
     const freq = notes[Math.floor(Math.random() * notes.length)]
     const now = this.ctx.currentTime
     const osc = this.ctx.createOscillator()
@@ -323,14 +548,57 @@ export class SoundscapeEngine {
     osc.type = 'sine'
     osc.frequency.value = freq
     gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.linearRampToValueAtTime(intensity * 0.3, now + 0.04)
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.8)
+    gain.gain.linearRampToValueAtTime(intensity * 0.32, now + 0.08)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (isSpace ? 2.6 : 1.8))
     osc.connect(gain).connect(this.masterGain)
     osc.start(now)
-    osc.stop(now + 1.9)
+    osc.stop(now + (isSpace ? 2.7 : 1.9))
   }
 
-  /** Cozy elastic pop SFX when unpacking a camping gear item */
+  /** Play an interactive bell/chime note for wind chimes, constellations, and ripples */
+  public playNote(freq: number, duration = 1.4): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.value = freq
+    gain.gain.setValueAtTime(0.0001, now)
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.025)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration)
+    osc.connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + duration + 0.05)
+  }
+
+  /** Magical soft whoosh + shimmer when tossing color-changing fire powder */
+  public playFireWhoosh(): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.type = 'triangle'
+    osc.frequency.setValueAtTime(190, now)
+    osc.frequency.exponentialRampToValueAtTime(640, now + 0.22)
+    osc.frequency.exponentialRampToValueAtTime(280, now + 0.45)
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.linearRampToValueAtTime(0.14, now + 0.08)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.48)
+    osc.connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 0.5)
+    this.playNote(784, 1.1)
+  }
+
+  /** Gentle wind-chime triad when Zen Focus Timer finishes */
+  public playZenBell(): void {
+    this.playNote(523.25, 2.2)
+    window.setTimeout(() => this.playNote(659.25, 2.2), 180)
+    window.setTimeout(() => this.playNote(783.99, 2.6), 360)
+  }
+
   public playUnpackPop(): void {
     if (!this.ctx || !this.masterGain || this.muted) return
     const now = this.ctx.currentTime
@@ -347,7 +615,6 @@ export class SoundscapeEngine {
     osc.stop(now + 0.2)
   }
 
-  /** Gentle camera shutter SFX for photo mode */
   public playShutter(): void {
     if (!this.ctx || !this.masterGain || this.muted) return
     const now = this.ctx.currentTime

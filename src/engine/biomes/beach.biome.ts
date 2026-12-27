@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getProceduralTextures } from '../assets/TextureFactory'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -203,14 +204,35 @@ export const beachBiome: BiomePlugin = {
     terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     terrainGeo.computeVertexNormals()
 
+    const textures = getProceduralTextures()
     const terrainMat = new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.94,
-      flatShading: true,
+      bumpMap: textures.sandBump,
+      bumpScale: 0.14,
+      roughness: 0.9,
     })
     const terrain = new THREE.Mesh(terrainGeo, terrainMat)
     terrain.receiveShadow = true
     group.add(terrain)
+
+    // Soft coastal clouds on the horizon
+    const skyCloudMat = new THREE.MeshStandardMaterial({
+      color: '#fff7f0',
+      roughness: 0.95,
+      transparent: true,
+      opacity: 0.82,
+    })
+    for (let c = 0; c < 7; c++) {
+      const cl = new THREE.Group()
+      cl.position.set(-55 + c * 19, 21 + (c % 3) * 3.2, -62 - (c % 2) * 14)
+      for (let p = 0; p < 3; p++) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), skyCloudMat)
+        puff.position.set((p - 1) * 2.8, p === 1 ? 0.65 : 0, 0)
+        puff.scale.set(1.5, 0.52, 0.95)
+        cl.add(puff)
+      }
+      group.add(cl)
+    }
 
     // 2. Animated Ocean with waves, shoreline foam, and sunset/moonlight sunpath reflection
     const oceanGeo = new THREE.PlaneGeometry(240, 150, 72, 64)

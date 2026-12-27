@@ -9,7 +9,8 @@ export interface CamperAvatarHandle {
     elapsed: number,
     moveSpeed: number,
     isSeated: boolean,
-    holdingMarshmallow: boolean
+    holdingMarshmallow: boolean,
+    wearingRaincoat?: boolean
   ): void
   dispose(): void
 }
@@ -19,6 +20,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   root.name = 'camper_avatar'
 
   const jacketMat = new THREE.MeshStandardMaterial({ color: '#c95f3c', roughness: 0.82 })
+  const raincoatMat = new THREE.MeshStandardMaterial({ color: '#f2c744', roughness: 0.42, metalness: 0.05 })
   const pantsMat = new THREE.MeshStandardMaterial({ color: '#394856', roughness: 0.88 })
   const skinMat = new THREE.MeshStandardMaterial({ color: '#f3cfa8', roughness: 0.72 })
   const beanieMat = new THREE.MeshStandardMaterial({ color: '#e9d8b4', roughness: 0.9 })
@@ -58,13 +60,27 @@ export function createCamperAvatar(): CamperAvatarHandle {
   torso.castShadow = true
   bodyPivot.add(torso)
 
-  // Cozy scarf
+  // Yellow Cozy Raincoat Poncho & Hood (shown when wearingRaincoat === true!)
+  const raincoatGroup = new THREE.Group()
+  const poncho = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.72, 12), raincoatMat)
+  poncho.position.y = 0.88
+  poncho.castShadow = true
+  const hood = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68),
+    raincoatMat
+  )
+  hood.position.set(0, 1.4, -0.02)
+  hood.rotation.x = -0.22
+  hood.castShadow = true
+  raincoatGroup.add(poncho, hood)
+  raincoatGroup.visible = false
+  bodyPivot.add(raincoatGroup)
+
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.065, 6, 14), scarfMat)
   scarf.rotation.x = Math.PI / 2
   scarf.position.y = 1.15
   bodyPivot.add(scarf)
 
-  // Backpack
   const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.44, 0.22), packMat)
   backpack.position.set(0, 0.9, -0.24)
   backpack.castShadow = true
@@ -73,7 +89,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
   bedroll.position.set(0, 1.14, -0.25)
   bodyPivot.add(backpack, bedroll)
 
-  // Head + Beanie
   const headGroup = new THREE.Group()
   headGroup.position.set(0, 1.38, 0)
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 12, 10), skinMat)
@@ -87,7 +102,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const pom = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 8), beanieMat)
   pom.position.set(0, 0.26, -0.05)
 
-  // Subtle friendly eyes
   const eyeMat = new THREE.MeshBasicMaterial({ color: '#2b2420' })
   const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat)
   eyeL.position.set(-0.075, 0.02, 0.19)
@@ -97,7 +111,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
   headGroup.add(head, beanie, pom, eyeL, eyeR)
   bodyPivot.add(headGroup)
 
-  // Arms
   const leftArmPivot = new THREE.Group()
   leftArmPivot.position.set(-0.3, 1.06, 0)
   const leftArm = new THREE.Mesh(new THREE.CapsuleGeometry(0.07, 0.34, 4, 8), jacketMat)
@@ -112,7 +125,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
   rightArm.castShadow = true
   rightArmPivot.add(rightArm)
 
-  // Marshmallow skewer attached to right hand (shown during roasting)
   const skewerGroup = new THREE.Group()
   const stick = new THREE.Mesh(
     new THREE.CylinderGeometry(0.012, 0.015, 0.82, 5),
@@ -139,8 +151,13 @@ export function createCamperAvatar(): CamperAvatarHandle {
     setVisible(visible: boolean) {
       root.visible = visible
     },
-    updatePose(dt, elapsed, moveSpeed, isSeated, holdingMarshmallow) {
+    updatePose(dt, elapsed, moveSpeed, isSeated, holdingMarshmallow, wearingRaincoat = false) {
       skewerGroup.visible = holdingMarshmallow
+      raincoatGroup.visible = wearingRaincoat
+      leftArm.material = wearingRaincoat ? raincoatMat : jacketMat
+      rightArm.material = wearingRaincoat ? raincoatMat : jacketMat
+      beanie.visible = !wearingRaincoat
+      pom.visible = !wearingRaincoat
 
       if (isSeated) {
         bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, -0.26, Math.min(1, dt * 10))
@@ -167,7 +184,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
         rightArmPivot.rotation.x = holdingMarshmallow ? -1.1 : swing * 0.78
         bodyPivot.position.y = Math.abs(Math.sin(walkPhase)) * 0.055
       } else {
-        // Gentle idle breathing
         leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0, Math.min(1, dt * 8))
         rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, 0, Math.min(1, dt * 8))
         leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, 0, Math.min(1, dt * 8))
@@ -183,4 +199,55 @@ export function createCamperAvatar(): CamperAvatarHandle {
       disposeObjectTree(root)
     },
   }
+}
+
+/**
+ * Adorable 3D Snowman spawned in the campsite when player completes the snowy Snowman Builder!
+ */
+export function createCampSnowman(): THREE.Group {
+  const g = new THREE.Group()
+  g.name = 'camp_snowman'
+
+  const snowMat = new THREE.MeshStandardMaterial({ color: '#f5fbff', roughness: 0.78 })
+  const scarfMat = new THREE.MeshStandardMaterial({ color: '#d4483b', roughness: 0.85 })
+  const carrotMat = new THREE.MeshStandardMaterial({ color: '#f0822b', roughness: 0.65 })
+  const coalMat = new THREE.MeshStandardMaterial({ color: '#242629', roughness: 0.9 })
+  const stickMat = new THREE.MeshStandardMaterial({ color: '#6b4a2e', roughness: 0.92 })
+
+  const base = new THREE.Mesh(new THREE.SphereGeometry(0.46, 14, 10), snowMat)
+  base.position.y = 0.42
+  base.castShadow = true
+  const mid = new THREE.Mesh(new THREE.SphereGeometry(0.34, 14, 10), snowMat)
+  mid.position.y = 0.96
+  mid.castShadow = true
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), snowMat)
+  head.position.y = 1.4
+  head.castShadow = true
+
+  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.055, 6, 14), scarfMat)
+  scarf.rotation.x = Math.PI / 2
+  scarf.position.y = 1.2
+  const carrot = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.22, 7), carrotMat)
+  carrot.rotation.x = Math.PI / 2
+  carrot.position.set(0, 1.4, 0.28)
+
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), coalMat)
+  eyeL.position.set(-0.08, 1.47, 0.21)
+  const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.028, 6, 6), coalMat)
+  eyeR.position.set(0.08, 1.47, 0.21)
+
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 12), coalMat)
+  brim.position.y = 1.61
+  const hatTop = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.16, 0.24, 12), coalMat)
+  hatTop.position.y = 1.74
+
+  const armL = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.56, 5), stickMat)
+  armL.position.set(-0.46, 1.04, 0)
+  armL.rotation.z = 1.15
+  const armR = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.025, 0.56, 5), stickMat)
+  armR.position.set(0.46, 1.04, 0)
+  armR.rotation.z = -1.15
+
+  g.add(base, mid, head, scarf, carrot, eyeL, eyeR, brim, hatTop, armL, armR)
+  return g
 }

@@ -86,6 +86,18 @@ export function samplePaletteByHour(
     }
   }
 
+  if (weather === 'snow') {
+    return {
+      ...base,
+      skyZenith: lerpHex(base.skyZenith, '#5d738a', 0.38),
+      skyHorizon: lerpHex(base.skyHorizon, '#dce8f2', 0.52),
+      fogColor: lerpHex(base.fogColor, '#cfe0ee', 0.54),
+      fogDensity: base.fogDensity * 1.55,
+      sunIntensity: base.sunIntensity * 0.78,
+      starOpacity: base.starOpacity * 0.4,
+    }
+  }
+
   return base
 }
 

@@ -2,13 +2,15 @@ import * as THREE from 'three'
 import { GEAR_BY_ID, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
 import type { NearbyInteraction, PlacedGearItem } from '../store/gameStore'
-import { createGearMesh, createPlacementGhost, type GearRuntimeNode } from './assets/GearMeshFactory'
+import {
+  createGearMesh,
+  createHoverRing,
+  createPlacementGhost,
+  type GearRuntimeNode,
+} from './assets/GearMeshFactory'
 import { disposeObjectTree } from './biomes/paletteHelper'
 import type { BiomePlugin } from './biomes/types'
 
-/**
- * Pure placement validator exported for unit tests.
- */
 export function validateGearPlacement(
   itemId: GearId,
   x: number,
@@ -49,6 +51,7 @@ export class UnpackSystem {
   private readonly nodes = new Map<string, GearRuntimeNode>()
   private readonly raycaster = new THREE.Raycaster()
   private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private readonly hoverRing: THREE.Mesh
 
   private ghostGroup: THREE.Group | null = null
   private ghostGearId: GearId | null = null
@@ -60,12 +63,13 @@ export class UnpackSystem {
     this.scene = scene
     this.group.name = 'unpacked_gear_group'
     this.scene.add(this.group)
+    this.hoverRing = createHoverRing()
+    this.scene.add(this.hoverRing)
   }
 
   public syncFromStore(items: PlacedGearItem[]): void {
     const keepIds = new Set(items.map((i) => i.instanceId))
 
-    // Remove deleted items
     for (const [id, node] of this.nodes.entries()) {
       if (!keepIds.has(id)) {
         this.group.remove(node.root)
@@ -74,7 +78,6 @@ export class UnpackSystem {
       }
     }
 
-    // Add newly placed items with elastic spring pop-in
     for (const item of items) {
       let node = this.nodes.get(item.instanceId)
       if (!node) {
@@ -90,6 +93,47 @@ export class UnpackSystem {
         node.root.rotation.y = item.rotY
       }
     }
+  }
+
+  /** Raycasts directly against placed 3D camping gears for intuitive click/hover interaction */
+  public pickGearAt(ndc: THREE.Vector2, camera: THREE.Camera): { instanceId: string; itemId: GearId } | null {
+    if (this.group.children.length === 0) return null
+    this.raycaster.setFromCamera(ndc, camera)
+    const hits = this.raycaster.intersectObjects(this.group.children, true)
+    for (const hit of hits) {
+      const id = hit.object.userData?.gearInstanceId as string | undefined
+      const itemId = hit.object.userData?.gearItemId as GearId | undefined
+      if (id && itemId && GEAR_BY_ID[itemId]?.interactionLabel) {
+        return { instanceId: id, itemId }
+      }
+    }
+    return null
+  }
+
+  public setHoveredInstance(instanceId: string | null): void {
+    if (!instanceId) {
+      this.hoverRing.visible = false
+      return
+    }
+    const node = this.nodes.get(instanceId)
+    if (!node) {
+      this.hoverRing.visible = false
+      return
+    }
+    const spec = GEAR_BY_ID[node.itemId]
+    this.hoverRing.position.set(node.root.position.x, node.root.position.y + 0.08, node.root.position.z)
+    this.hoverRing.scale.setScalar(spec.footprintRadius * 0.92)
+    this.hoverRing.visible = true
+  }
+
+  /** Raycasts ground plane for click-to-move destination */
+  public pickGroundPoint(ndc: THREE.Vector2, camera: THREE.Camera, biome: BiomePlugin): THREE.Vector3 | null {
+    this.raycaster.setFromCamera(ndc, camera)
+    const hit = new THREE.Vector3()
+    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null
+    if (Math.hypot(hit.x, hit.z) > TUNING.player.worldRadiusLimit - 1) return null
+    hit.y = biome.getTerrainHeight(hit.x, hit.z)
+    return hit
   }
 
   public updateGhost(
@@ -194,15 +238,21 @@ export class UnpackSystem {
     dt: number,
     elapsed: number,
     items: PlacedGearItem[],
-    ctx: { nightFactor: number; fireLevel: number; potCooking: boolean; coffeeReady: boolean }
+    ctx: {
+      nightFactor: number
+      fireLevel: number
+      fireColorMode: 'natural' | 'aurora' | 'sapphire' | 'rose' | 'prism'
+      firePowderBurstSeq: number
+      potCooking: boolean
+      potDish: 'ramen' | 'oden' | 'stew'
+      coffeeReady: boolean
+    }
   ): void {
     const itemById = new Map(items.map((i) => [i.instanceId, i]))
     for (const [id, node] of this.nodes.entries()) {
-      // Elastic spring unpack pop animation
       if (node.springTime < TUNING.unpack.springDuration) {
         node.springTime = Math.min(TUNING.unpack.springDuration, node.springTime + dt)
         const t = node.springTime / TUNING.unpack.springDuration
-        // Overshoot spring curve
         const elastic =
           t === 1 ? 1 : 1 - Math.pow(2, -10 * t) * Math.cos((t * 10 - 0.75) * ((2 * Math.PI) / 3))
         node.root.scale.setScalar(Math.max(0.01, elastic))
@@ -214,6 +264,7 @@ export class UnpackSystem {
       node.update(dt, elapsed, {
         ...ctx,
         lit: item?.lit !== false,
+        toneLevel: item?.toneLevel ?? (item?.lit === false ? 0 : 1),
       })
     }
   }
@@ -224,6 +275,9 @@ export class UnpackSystem {
       disposeObjectTree(this.ghostGroup)
       this.ghostGroup = null
     }
+    this.scene.remove(this.hoverRing)
+    this.hoverRing.geometry.dispose()
+    ;(this.hoverRing.material as THREE.Material).dispose()
     this.scene.remove(this.group)
     disposeObjectTree(this.group)
     this.nodes.clear()

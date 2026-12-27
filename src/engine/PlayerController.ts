@@ -1,6 +1,18 @@
 import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
 import { createCamperAvatar, type CamperAvatarHandle } from './assets/AvatarFactory'
+import { createWalkTargetMarker } from './assets/GearMeshFactory'
+
+const KOREAN_MOVE_MAP: Record<string, string> = {
+  ㅈ: 'KeyW',
+  ㄴ: 'KeyS',
+  ㅁ: 'KeyA',
+  ㅇ: 'KeyD',
+  w: 'KeyW',
+  s: 'KeyS',
+  a: 'KeyA',
+  d: 'KeyD',
+}
 
 export class PlayerController {
   public readonly position = new THREE.Vector3(0, 0, 6)
@@ -9,14 +21,18 @@ export class PlayerController {
   public headBobOffset = 0
 
   private readonly avatar: CamperAvatarHandle
+  private readonly walkMarker: THREE.Mesh
   private readonly keys = new Set<string>()
   private virtualMoveX = 0
   private virtualMoveZ = 0
+  private walkTarget: THREE.Vector3 | null = null
   private bobTimer = 0
 
   constructor(scene: THREE.Scene) {
     this.avatar = createCamperAvatar()
     scene.add(this.avatar.root)
+    this.walkMarker = createWalkTargetMarker()
+    scene.add(this.walkMarker)
   }
 
   public setSpawn(coords: [number, number, number], lookAt: [number, number, number]): void {
@@ -24,11 +40,21 @@ export class PlayerController {
     this.headingYaw = Math.atan2(lookAt[0] - coords[0], lookAt[2] - coords[2])
     this.avatar.root.position.copy(this.position)
     this.avatar.root.rotation.y = this.headingYaw
+    this.clearWalkTarget()
   }
 
-  public setKey(code: string, down: boolean): void {
-    if (down) this.keys.add(code)
-    else this.keys.delete(code)
+  public setKey(code: string, key: string, down: boolean): void {
+    const normalized = KOREAN_MOVE_MAP[key.toLowerCase()] ?? code
+    if (down) {
+      this.keys.add(code)
+      this.keys.add(normalized)
+      if (this.hasManualKeyInput()) {
+        this.clearWalkTarget()
+      }
+    } else {
+      this.keys.delete(code)
+      this.keys.delete(normalized)
+    }
   }
 
   public clearKeys(): void {
@@ -40,9 +66,23 @@ export class PlayerController {
   public setVirtualMove(x: number, z: number): void {
     this.virtualMoveX = x
     this.virtualMoveZ = z
+    if (Math.hypot(x, z) > 0.1) {
+      this.clearWalkTarget()
+    }
   }
 
-  public hasMoveInput(): boolean {
+  public setWalkTarget(target: THREE.Vector3): void {
+    this.walkTarget = target.clone()
+    this.walkMarker.position.set(target.x, target.y + 0.08, target.z)
+    this.walkMarker.visible = true
+  }
+
+  public clearWalkTarget(): void {
+    this.walkTarget = null
+    this.walkMarker.visible = false
+  }
+
+  private hasManualKeyInput(): boolean {
     return (
       this.keys.has('KeyW') ||
       this.keys.has('KeyS') ||
@@ -51,36 +91,50 @@ export class PlayerController {
       this.keys.has('ArrowUp') ||
       this.keys.has('ArrowDown') ||
       this.keys.has('ArrowLeft') ||
-      this.keys.has('ArrowRight') ||
-      Math.hypot(this.virtualMoveX, this.virtualMoveZ) > 0.12
+      this.keys.has('ArrowRight')
     )
+  }
+
+  public hasMoveInput(): boolean {
+    return this.hasManualKeyInput() || Math.hypot(this.virtualMoveX, this.virtualMoveZ) > 0.12
   }
 
   public update(
     dt: number,
     elapsed: number,
     cameraYaw: number,
-    isFirstPerson: boolean,
+    hideAvatar: boolean,
     isSeated: boolean,
     seatTransform: { pos: THREE.Vector3; rotY: number } | null,
     holdingMarshmallow: boolean,
     headBobEnabled: boolean,
     getTerrainHeight: (x: number, z: number) => number,
-    canWalkAt: (x: number, z: number) => boolean
+    canWalkAt: (x: number, z: number) => boolean,
+    wearingRaincoat = false
   ): void {
-    // Hide avatar body in 1st-person standing mode so camera never clips inside head
-    this.avatar.setVisible(!isFirstPerson)
+    this.avatar.setVisible(!hideAvatar)
+
+    if (this.walkMarker.visible) {
+      const pulse = 1 + Math.sin(elapsed * 6) * 0.16
+      this.walkMarker.scale.setScalar(pulse)
+    }
 
     if (isSeated && seatTransform) {
       this.currentSpeed = 0
       this.headBobOffset = 0
+      this.clearWalkTarget()
       this.position.copy(seatTransform.pos)
       this.headingYaw = seatTransform.rotY
       this.avatar.root.position.copy(this.position)
       this.avatar.root.rotation.y = this.headingYaw
-      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow)
+      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat)
       return
     }
+
+    let worldDirX = 0
+    let worldDirZ = 0
+    let moving = false
+    let speed: number = TUNING.player.walkSpeed
 
     let inputZ = this.virtualMoveZ
     let inputX = this.virtualMoveX
@@ -93,20 +147,33 @@ export class PlayerController {
     if (mag > 0.05) {
       const nx = inputX / Math.max(1, mag)
       const nz = inputZ / Math.max(1, mag)
-
       const forwardX = Math.sin(cameraYaw)
       const forwardZ = Math.cos(cameraYaw)
-      const rightX = Math.cos(cameraYaw)
-      const rightZ = -Math.sin(cameraYaw)
+      const leftX = Math.cos(cameraYaw)
+      const leftZ = -Math.sin(cameraYaw)
 
-      const worldDirX = forwardX * nz + rightX * nx
-      const worldDirZ = forwardZ * nz + rightZ * nx
-
+      worldDirX = forwardX * nz + leftX * nx
+      worldDirZ = forwardZ * nz + leftZ * nx
       const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
-      const speed = sprinting ? TUNING.player.sprintSpeed : TUNING.player.walkSpeed
+      speed = sprinting ? TUNING.player.sprintSpeed : TUNING.player.walkSpeed
+      moving = true
+    } else if (this.walkTarget) {
+      const dx = this.walkTarget.x - this.position.x
+      const dz = this.walkTarget.z - this.position.z
+      const dist = Math.hypot(dx, dz)
+      if (dist < 0.42) {
+        this.clearWalkTarget()
+      } else {
+        worldDirX = dx / dist
+        worldDirZ = dz / dist
+        speed = dist > 5 ? TUNING.player.sprintSpeed * 0.85 : TUNING.player.walkSpeed
+        moving = true
+      }
+    }
+
+    if (moving) {
       const nextX = this.position.x + worldDirX * speed * dt
       const nextZ = this.position.z + worldDirZ * speed * dt
-
       const clampedDist = Math.hypot(nextX, nextZ)
       if (clampedDist < TUNING.player.worldRadiusLimit && canWalkAt(nextX, nextZ)) {
         this.position.x = nextX
@@ -114,6 +181,7 @@ export class PlayerController {
         this.currentSpeed = speed
       } else {
         this.currentSpeed = 0
+        if (this.walkTarget) this.clearWalkTarget()
       }
 
       const targetYaw = Math.atan2(worldDirX, worldDirZ)
@@ -133,17 +201,19 @@ export class PlayerController {
       this.headBobOffset = THREE.MathUtils.lerp(this.headBobOffset, 0, Math.min(1, dt * 8))
     }
 
-    // Smooth ground height following
     const targetY = getTerrainHeight(this.position.x, this.position.z)
     this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * 16))
 
     this.avatar.root.position.copy(this.position)
     this.avatar.root.rotation.y = this.headingYaw
-    this.avatar.updatePose(dt, elapsed, this.currentSpeed, false, holdingMarshmallow)
+    this.avatar.updatePose(dt, elapsed, this.currentSpeed, false, holdingMarshmallow, wearingRaincoat)
   }
 
   public dispose(scene: THREE.Scene): void {
     scene.remove(this.avatar.root)
+    scene.remove(this.walkMarker)
     this.avatar.dispose()
+    this.walkMarker.geometry.dispose()
+    ;(this.walkMarker.material as THREE.Material).dispose()
   }
 }

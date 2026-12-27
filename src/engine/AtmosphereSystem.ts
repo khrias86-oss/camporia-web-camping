@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { CONSTELLATIONS } from '../config/constellations'
 import type { AtmospherePalette, WeatherType } from './biomes/types'
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -52,8 +53,8 @@ export class AtmosphereSystem {
   private readonly ambientLight: THREE.AmbientLight
   private readonly stars: THREE.Points
   private readonly starMaterial: THREE.PointsMaterial
-  private readonly constellations: THREE.LineSegments
-  private readonly constellationMaterial: THREE.LineBasicMaterial
+  private readonly constellationGroup = new THREE.Group()
+  private readonly constellationMeshes: Map<string, { line: THREE.LineSegments; mat: THREE.LineBasicMaterial }>
   private readonly rainPoints: THREE.Points
   private readonly rainPositions: Float32Array
   private readonly rainCount = 900
@@ -107,6 +108,7 @@ export class AtmosphereSystem {
     this.sunLight.shadow.bias = -0.0005
     this.sunLight.shadow.normalBias = 0.045
     this.scene.add(this.sunLight)
+    this.scene.add(this.sunLight.target)
 
     this.hemiLight = new THREE.HemisphereLight('#b5d8f0', '#5a6b4e', 0.72)
     this.scene.add(this.hemiLight)
@@ -150,33 +152,27 @@ export class AtmosphereSystem {
     this.stars = new THREE.Points(starGeo, this.starMaterial)
     this.scene.add(this.stars)
 
-    // Stylized constellations (Big Dipper & Orion inspired arcs in upper dome)
-    const constellationSegs = [
-      // Constellation 1 (Dipper-like)
-      [-55, 130, -90], [-38, 136, -86],
-      [-38, 136, -86], [-20, 132, -88],
-      [-20, 132, -88], [-6, 126, -82],
-      [-6, 126, -82], [12, 124, -76],
-      [12, 124, -76], [16, 108, -86],
-      [16, 108, -86], [-2, 110, -90],
-      [-2, 110, -90], [-6, 126, -82],
-      // Constellation 2 (Camporia Crown)
-      [60, 118, -72], [74, 132, -55],
-      [74, 132, -55], [92, 128, -42],
-      [92, 128, -42], [104, 112, -58],
-      [74, 132, -55], [82, 108, -68],
-    ]
-    const cGeo = new THREE.BufferGeometry()
-    cGeo.setAttribute('position', new THREE.Float32BufferAttribute(constellationSegs.flat(), 3))
-    this.constellationMaterial = new THREE.LineBasicMaterial({
-      color: '#a8d1ff',
-      transparent: true,
-      opacity: 0,
-      fog: false,
-      depthWrite: false,
-    })
-    this.constellations = new THREE.LineSegments(cGeo, this.constellationMaterial)
-    this.scene.add(this.constellations)
+    // 5 Discoverable constellations in the upper sky dome
+    this.constellationMeshes = new Map()
+    for (const c of CONSTELLATIONS) {
+      const flat: number[] = []
+      for (const [p1, p2] of c.segments) {
+        flat.push(p1[0], p1[1], p1[2], p2[0], p2[1], p2[2])
+      }
+      const cGeo = new THREE.BufferGeometry()
+      cGeo.setAttribute('position', new THREE.Float32BufferAttribute(flat, 3))
+      const cMat = new THREE.LineBasicMaterial({
+        color: '#a8d1ff',
+        transparent: true,
+        opacity: 0,
+        fog: false,
+        depthWrite: false,
+      })
+      const seg = new THREE.LineSegments(cGeo, cMat)
+      this.constellationGroup.add(seg)
+      this.constellationMeshes.set(c.id, { line: seg, mat: cMat })
+    }
+    this.scene.add(this.constellationGroup)
 
     // Shooting star
     const meteorGeo = new THREE.BufferGeometry()
@@ -226,21 +222,22 @@ export class AtmosphereSystem {
     weather: WeatherType,
     palette: AtmospherePalette,
     playerPos: THREE.Vector3,
-    stargazeBoost: boolean
+    stargazeBoost: boolean,
+    discoveredIds: string[] = []
   ): void {
-    // Compute sun/moon orbital angle from hour (6:00 sunrise, 12:00 zenith, 18:00 sunset)
     const angle = ((hour - 6) / 24) * Math.PI * 2
     const elevation = Math.sin(angle)
     const azimuth = Math.cos(angle)
 
     this.nightFactor = THREE.MathUtils.clamp((-elevation + 0.08) * 3.2, 0, 1)
 
-    // Use moon direction during night so gentle rim light stays active
     const lightElev = elevation >= -0.05 ? Math.max(0.14, elevation) : Math.max(0.22, -elevation)
     const lightAzim = elevation >= -0.05 ? azimuth : -azimuth
     this.sunDirection.set(lightAzim * 0.85, lightElev, -0.52).normalize()
 
-    this.sunLight.position.copy(this.sunDirection).multiplyScalar(55)
+    this.sunLight.target.position.copy(playerPos)
+    this.sunLight.target.updateMatrixWorld()
+    this.sunLight.position.copy(playerPos).addScaledVector(this.sunDirection, 55)
     this.sunLight.color.set(palette.sunColor)
     this.sunLight.intensity = palette.sunIntensity
 
@@ -251,7 +248,6 @@ export class AtmosphereSystem {
     this.ambientLight.color.set(palette.ambientColor)
     this.ambientLight.intensity = palette.ambientIntensity
 
-    // Update sky dome uniforms
     this.skyMaterial.uniforms.uZenith.value.set(palette.skyZenith)
     this.skyMaterial.uniforms.uHorizon.value.set(palette.skyHorizon)
     this.skyMaterial.uniforms.uSunDir.value.copy(this.sunDirection)
@@ -259,28 +255,28 @@ export class AtmosphereSystem {
     this.skyMaterial.uniforms.uNightFactor.value = this.nightFactor
     this.skyMesh.position.copy(playerPos)
 
-    // Fog
     const fog = this.scene.fog as THREE.FogExp2
     fog.color.set(palette.fogColor)
     fog.density = palette.fogDensity
 
-    // Stars & Constellations
     this.stars.position.copy(playerPos)
     this.stars.rotation.y = elapsed * 0.004
     const twinkle = 0.88 + Math.sin(elapsed * 2.1) * 0.12
     this.starMaterial.opacity = palette.starOpacity * twinkle
 
-    this.constellations.position.copy(playerPos)
-    const constTarget = stargazeBoost
-      ? Math.max(palette.starOpacity * 0.72, 0.18)
-      : palette.starOpacity * 0.24
-    this.constellationMaterial.opacity = THREE.MathUtils.lerp(
-      this.constellationMaterial.opacity,
-      constTarget,
-      Math.min(1, dt * 4)
-    )
+    this.constellationGroup.position.copy(playerPos)
+    const discSet = new Set(discoveredIds)
+    for (const [id, entry] of this.constellationMeshes.entries()) {
+      const isDiscovered = discSet.has(id)
+      const targetOpacity = isDiscovered
+        ? Math.max(palette.starOpacity * 0.82, stargazeBoost ? 0.88 : 0.32)
+        : stargazeBoost
+          ? Math.max(palette.starOpacity * 0.25, 0.14)
+          : palette.starOpacity * 0.08
+      entry.mat.opacity = THREE.MathUtils.lerp(entry.mat.opacity, targetOpacity, Math.min(1, dt * 4))
+      entry.mat.color.set(isDiscovered ? '#ffe299' : '#8cbcff')
+    }
 
-    // Shooting star updates at night
     if (palette.starOpacity > 0.35) {
       if (!this.meteorActive) {
         this.meteorTimer -= dt
@@ -315,13 +311,22 @@ export class AtmosphereSystem {
       this.shootingStarMat.opacity = 0
     }
 
-    // Rain particles
-    const showRain = weather === 'rain'
-    this.rainPoints.visible = showRain
-    if (showRain) {
+    const showPrecip = weather === 'rain' || weather === 'snow'
+    this.rainPoints.visible = showPrecip
+    if (showPrecip) {
+      const mat = this.rainPoints.material as THREE.PointsMaterial
+      const isSnow = weather === 'snow'
+      mat.color.set(isSnow ? '#ffffff' : '#cfe3f5')
+      mat.size = isSnow ? 0.24 : 0.16
+      mat.opacity = isSnow ? 0.85 : 0.58
+
+      const fallSpeed = isSnow ? 2.4 : 17.5
       const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute
       for (let i = 0; i < this.rainCount; i++) {
-        let y = this.rainPositions[i * 3 + 1] - dt * 17.5
+        let y = this.rainPositions[i * 3 + 1] - dt * fallSpeed
+        if (isSnow) {
+          this.rainPositions[i * 3] += Math.sin(elapsed * 1.3 + i) * dt * 0.55
+        }
         if (y < 0) {
           y = 22 + Math.random() * 5
           this.rainPositions[i * 3] = playerPos.x + (Math.random() - 0.5) * 42
@@ -338,8 +343,10 @@ export class AtmosphereSystem {
     this.skyMaterial.dispose()
     this.stars.geometry.dispose()
     this.starMaterial.dispose()
-    this.constellations.geometry.dispose()
-    this.constellationMaterial.dispose()
+    for (const entry of this.constellationMeshes.values()) {
+      entry.line.geometry.dispose()
+      entry.mat.dispose()
+    }
     this.shootingStar.geometry.dispose()
     this.shootingStarMat.dispose()
     this.rainPoints.geometry.dispose()

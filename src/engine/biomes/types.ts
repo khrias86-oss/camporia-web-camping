@@ -1,7 +1,7 @@
 import type * as THREE from 'three'
 import type { GearId } from '../../config/gearCatalog'
 
-export type WeatherType = 'clear' | 'rain' | 'mist'
+export type WeatherType = 'clear' | 'rain' | 'mist' | 'snow'
 
 export interface AtmospherePalette {
   skyZenith: string
@@ -24,7 +24,7 @@ export interface SoundscapeRecipe {
   rain: number
   wildlife: number
   melody: number
-  waterStyle: 'stream' | 'ocean' | 'chime' | 'ice'
+  waterStyle: 'stream' | 'ocean' | 'chime' | 'ice' | 'space'
   windPitchHz: number
 }
 
@@ -47,6 +47,7 @@ export interface EnvironmentContext {
   sunDirection: THREE.Vector3
   nightFactor: number
   hasTarp: boolean
+  auroraBoost?: number
 }
 
 export interface BiomeRuntimeHandle {

@@ -1,14 +1,16 @@
 import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
-import type { CameraMode } from '../store/gameStore'
+import type { CameraMode, StandingPerspective } from '../store/gameStore'
 
 export interface CameraTargetInput {
   mode: CameraMode
+  seatedPerspective?: StandingPerspective
   playerPos: THREE.Vector3
   yaw: number
   pitch: number
   distance: number
   seatPos?: THREE.Vector3 | null
+  tentTransform?: { pos: THREE.Vector3; rotY: number } | null
   firePos?: THREE.Vector3 | null
   fireGazeActive?: boolean
   stargazeActive?: boolean
@@ -22,18 +24,16 @@ export interface CameraTargetOutput {
   fov: number
 }
 
-/**
- * Pure deterministic camera target calculator for 1P / 3P / Seated / Photo modes.
- * Exported separately so unit tests can verify transition math and terrain collision clamping.
- */
 export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutput {
   const {
     mode,
+    seatedPerspective = 'first_person',
     playerPos,
     yaw,
     pitch,
     distance,
     seatPos,
+    tentTransform,
     firePos,
     fireGazeActive,
     stargazeActive,
@@ -49,6 +49,33 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     Math.cos(yaw) * cosPitch
   )
 
+  // Deep Fire-Gaze close-up mode: intimate low-angle framing around the flickering firepit
+  if (fireGazeActive && firePos && mode !== 'photo') {
+    const orbitDist = 2.45
+    const camPos = new THREE.Vector3(
+      firePos.x - Math.sin(yaw) * orbitDist,
+      firePos.y + 1.02 + Math.max(-0.22, -sinPitch * 0.55),
+      firePos.z - Math.cos(yaw) * orbitDist
+    )
+    const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.55
+    if (camPos.y < minCamY) camPos.y = minCamY
+    const lookAt = new THREE.Vector3(firePos.x, firePos.y + 0.72, firePos.z)
+    return { position: camPos, lookAt, fov: 46 }
+  }
+
+  if (mode === 'tent_rest' && tentTransform) {
+    // Cozy view seated right inside the open A-frame tent entrance looking out at campfire & sky
+    const outX = Math.sin(tentTransform.rotY)
+    const outZ = Math.cos(tentTransform.rotY)
+    const insidePos = new THREE.Vector3(
+      tentTransform.pos.x + outX * 1.68,
+      tentTransform.pos.y + 0.92,
+      tentTransform.pos.z + outZ * 1.68
+    )
+    const lookAt = insidePos.clone().addScaledVector(forward, 10)
+    return { position: insidePos, lookAt, fov: 66 }
+  }
+
   if (mode === 'first_person') {
     const eyePos = new THREE.Vector3(
       playerPos.x,
@@ -56,7 +83,7 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
       playerPos.z
     )
     const lookDir = stargazeActive
-      ? new THREE.Vector3(Math.sin(yaw) * 0.45, 0.89, Math.cos(yaw) * 0.45).normalize()
+      ? new THREE.Vector3(Math.sin(yaw) * 0.35, 0.93, Math.cos(yaw) * 0.35).normalize()
       : forward
     const lookAt = eyePos.clone().addScaledVector(lookDir, 10)
     return { position: eyePos, lookAt, fov: TUNING.camera.firstPersonFov }
@@ -64,32 +91,36 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
 
   if (mode === 'seated') {
     const base = seatPos ?? playerPos
-    const eyePos = new THREE.Vector3(
-      base.x,
-      base.y + TUNING.player.seatedEyeHeight,
-      base.z
-    )
 
+    if (seatedPerspective === 'third_person') {
+      const focus = new THREE.Vector3(base.x, base.y + 1.05, base.z)
+      const seatDist = Math.min(distance, 5.2)
+      const offset = new THREE.Vector3(
+        -Math.sin(yaw) * cosPitch * seatDist,
+        -sinPitch * seatDist + 1.1,
+        -Math.cos(yaw) * cosPitch * seatDist
+      )
+      const pos = focus.clone().add(offset)
+      const minCamY = getTerrainHeight(pos.x, pos.z) + TUNING.camera.terrainClearance
+      if (pos.y < minCamY) pos.y = minCamY
+      return { position: pos, lookAt: focus, fov: TUNING.camera.thirdPersonFov }
+    }
+
+    const eyePos = new THREE.Vector3(base.x, base.y + TUNING.player.seatedEyeHeight, base.z)
     if (fireGazeActive && firePos) {
       const lookAt = new THREE.Vector3(firePos.x, firePos.y + 0.65, firePos.z)
       return { position: eyePos, lookAt, fov: TUNING.camera.seatedFov - 4 }
     }
-
     if (stargazeActive) {
-      const lookAt = eyePos.clone().add(new THREE.Vector3(Math.sin(yaw) * 5, 11, Math.cos(yaw) * 5))
+      const lookAt = eyePos.clone().add(new THREE.Vector3(Math.sin(yaw) * 4, 12, Math.cos(yaw) * 4))
       return { position: eyePos, lookAt, fov: TUNING.camera.firstPersonFov }
     }
-
     const lookAt = eyePos.clone().addScaledVector(forward, 10)
     return { position: eyePos, lookAt, fov: TUNING.camera.seatedFov }
   }
 
   // Third-person or Photo orbit mode
-  const focus = new THREE.Vector3(
-    playerPos.x,
-    playerPos.y + 1.35,
-    playerPos.z
-  )
+  const focus = new THREE.Vector3(playerPos.x, playerPos.y + 1.35, playerPos.z)
   const effectiveDist = mode === 'photo' ? distance * 1.15 : distance
   const offset = new THREE.Vector3(
     -Math.sin(yaw) * cosPitch * effectiveDist,
@@ -98,7 +129,6 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
   )
   const pos = focus.clone().add(offset)
 
-  // Prevent camera clipping below ground terrain
   const groundY = getTerrainHeight(pos.x, pos.z)
   const minCamY = groundY + TUNING.camera.terrainClearance
   if (pos.y < minCamY) {
@@ -106,7 +136,7 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
   }
 
   const lookAt = stargazeActive
-    ? focus.clone().add(new THREE.Vector3(Math.sin(yaw) * 8, 12, Math.cos(yaw) * 8))
+    ? focus.clone().add(new THREE.Vector3(Math.sin(yaw) * 7, 13, Math.cos(yaw) * 7))
     : focus
 
   return {
@@ -118,16 +148,56 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
 
 export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera
-  public yaw = Math.PI // face toward -Z initially
-  public pitch = -0.18
+  public yaw = Math.PI
+  public pitch = -0.14
   public distance: number = TUNING.camera.defaultDistance
 
   private readonly currentPos = new THREE.Vector3(0, 3, 10)
   private readonly currentLookAt = new THREE.Vector3(0, 1, 0)
   private initialized = false
 
+  // First-person handheld viewmodel props (marshmallow skewer + steaming ceramic mug)
+  private readonly fpGroup = new THREE.Group()
+  private readonly fpSkewer = new THREE.Group()
+  private readonly fpMallowMat: THREE.MeshStandardMaterial
+  private readonly fpMug = new THREE.Group()
+
   constructor(aspect: number) {
-    this.camera = new THREE.PerspectiveCamera(TUNING.camera.thirdPersonFov, aspect, 0.12, 340)
+    this.camera = new THREE.PerspectiveCamera(TUNING.camera.thirdPersonFov, aspect, 0.08, 360)
+
+    // Build 1st-person skewer prop attached to camera
+    const stick = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.011, 0.72, 6),
+      new THREE.MeshStandardMaterial({ color: '#9c7853', roughness: 0.9 })
+    )
+    stick.rotation.x = Math.PI / 2
+    stick.position.set(0.24, -0.22, -0.52)
+
+    this.fpMallowMat = new THREE.MeshStandardMaterial({ color: '#fff8ec', roughness: 0.72 })
+    const mallow = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.075, 10), this.fpMallowMat)
+    mallow.rotation.x = Math.PI / 2
+    mallow.position.set(0.24, -0.22, -0.88)
+    this.fpSkewer.add(stick, mallow)
+    this.fpSkewer.visible = false
+
+    // Build 1st-person cozy ceramic camp mug attached to camera
+    const mugBody = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.058, 0.052, 0.11, 12),
+      new THREE.MeshStandardMaterial({ color: '#f3ece0', roughness: 0.45 })
+    )
+    const coffeeTop = new THREE.Mesh(
+      new THREE.CircleGeometry(0.052, 12),
+      new THREE.MeshStandardMaterial({ color: '#472814', roughness: 0.2 })
+    )
+    coffeeTop.rotation.x = -Math.PI / 2
+    coffeeTop.position.y = 0.048
+    this.fpMug.add(mugBody, coffeeTop)
+    this.fpMug.position.set(-0.24, -0.22, -0.44)
+    this.fpMug.rotation.set(0.18, 0.25, -0.06)
+    this.fpMug.visible = false
+
+    this.fpGroup.add(this.fpSkewer, this.fpMug)
+    this.camera.add(this.fpGroup)
   }
 
   public setAspect(aspect: number): void {
@@ -135,11 +205,16 @@ export class CameraRig {
     this.camera.updateProjectionMatrix()
   }
 
+  public setYawPitch(yaw: number, pitch: number): void {
+    this.yaw = yaw
+    this.pitch = THREE.MathUtils.clamp(pitch, TUNING.camera.minPitch, 1.42)
+  }
+
   public resetOrientation(from: [number, number, number], lookAt: [number, number, number]): void {
     const dx = lookAt[0] - from[0]
     const dz = lookAt[2] - from[2]
     this.yaw = Math.atan2(dx, dz)
-    this.pitch = -0.16
+    this.pitch = -0.14
     this.distance = TUNING.camera.defaultDistance
     this.initialized = false
   }
@@ -149,7 +224,7 @@ export class CameraRig {
     this.pitch = THREE.MathUtils.clamp(
       this.pitch - deltaY * TUNING.camera.dragSensitivity,
       TUNING.camera.minPitch,
-      TUNING.camera.maxPitch
+      1.42
     )
   }
 
@@ -159,6 +234,33 @@ export class CameraRig {
       TUNING.camera.minDistance,
       TUNING.camera.maxDistance
     )
+  }
+
+  public updateFirstPersonProps(
+    elapsed: number,
+    isFirstPersonView: boolean,
+    roastingMarshmallow: boolean,
+    marshmallowRoast: number,
+    coffeeReady: boolean
+  ): void {
+    this.fpSkewer.visible = isFirstPersonView && roastingMarshmallow
+    this.fpMug.visible = isFirstPersonView && !roastingMarshmallow && coffeeReady
+
+    if (this.fpSkewer.visible) {
+      this.fpSkewer.position.y = Math.sin(elapsed * 2.4) * 0.012
+      // Color transitions smoothly from cream white -> golden brown -> toasted charcoal
+      const c = new THREE.Color('#fff8ec')
+      if (marshmallowRoast < 70) {
+        c.lerp(new THREE.Color('#d98838'), marshmallowRoast / 70)
+      } else {
+        c.set('#d98838').lerp(new THREE.Color('#3b2214'), (marshmallowRoast - 70) / 30)
+      }
+      this.fpMallowMat.color.copy(c)
+    }
+
+    if (this.fpMug.visible) {
+      this.fpMug.position.y = -0.22 + Math.sin(elapsed * 1.6) * 0.008
+    }
   }
 
   public update(dt: number, input: Omit<CameraTargetInput, 'yaw' | 'pitch' | 'distance'>): void {

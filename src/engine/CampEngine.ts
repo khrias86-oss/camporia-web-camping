@@ -1,11 +1,18 @@
 import * as THREE from 'three'
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { SoundscapeEngine } from '../audio/SoundscapeEngine'
-import { GEAR_BY_ID, GEAR_CATALOG } from '../config/gearCatalog'
+import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
 import { useGameStore, type PhotoFilter, type PlacedGearItem } from '../store/gameStore'
+import { createCampSnowman } from './assets/AvatarFactory'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
+import { disposeObjectTree } from './biomes/paletteHelper'
 import type { BiomePlugin, BiomeRuntimeHandle } from './biomes/types'
+import { BiomeVisitorSystem } from './BiomeVisitorSystem'
 import { CameraRig } from './CameraRig'
 import { PlayerController } from './PlayerController'
 import { UnpackSystem } from './UnpackSystem'
@@ -13,16 +20,22 @@ import { UnpackSystem } from './UnpackSystem'
 export class CampEngine {
   private readonly container: HTMLElement
   private readonly renderer: THREE.WebGLRenderer
+  private readonly composer: EffectComposer
+  private readonly bloomPass: UnrealBloomPass
   private readonly scene: THREE.Scene
   private readonly cameraRig: CameraRig
   private readonly atmosphere: AtmosphereSystem
   private readonly player: PlayerController
   private readonly unpack: UnpackSystem
+  private readonly visitor: BiomeVisitorSystem
   public readonly audio: SoundscapeEngine
 
   private activeBiome: BiomePlugin
   private activeBiomeHandle: BiomeRuntimeHandle | null = null
   private activeBiomeId = ''
+  private campSnowman: THREE.Group | null = null
+  private stepTimer = 0
+  private usePostProcessing = true
 
   private rafId = 0
   private lastTime = performance.now()
@@ -31,11 +44,12 @@ export class CampEngine {
   private fpsAccum = 0
   private isDisposed = false
 
-  // Pointer drag vs click state
   private isPointerDown = false
   private pointerMoved = false
   private lastPointerX = 0
   private lastPointerY = 0
+  private readonly activeTouches = new Map<number, { x: number; y: number }>()
+  private lastPinchDist = 0
   private readonly pointerNdc = new THREE.Vector2(0, 0)
 
   private unsubStore: (() => void) | null = null
@@ -46,21 +60,39 @@ export class CampEngine {
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
       powerPreference: 'high-performance',
-      preserveDrawingBuffer: true, // enables crisp photo mode snapshots
+      preserveDrawingBuffer: true,
     })
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.06
+    this.renderer.toneMappingExposure = 1.04
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.setSize(container.clientWidth, container.clientHeight)
     this.container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
     this.cameraRig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight))
+    // Add camera to scene so 1st-person handheld viewmodel props render cleanly
+    this.scene.add(this.cameraRig.camera)
+
+    // Cinematic Selective Bloom Post-Processing Pipeline
+    this.composer = new EffectComposer(this.renderer)
+    const renderPass = new RenderPass(this.scene, this.cameraRig.camera)
+    this.bloomPass = new UnrealBloomPass(
+      new THREE.Vector2(container.clientWidth, Math.max(1, container.clientHeight)),
+      0.32, // subtle cozy glow strength
+      0.52, // warm radius
+      0.86  // high threshold so only flames, embers, lanterns, stars, aurora, earth rim glow
+    )
+    const outputPass = new OutputPass()
+    this.composer.addPass(renderPass)
+    this.composer.addPass(this.bloomPass)
+    this.composer.addPass(outputPass)
+
     this.atmosphere = new AtmosphereSystem(this.scene)
     this.player = new PlayerController(this.scene)
     this.unpack = new UnpackSystem(this.scene)
+    this.visitor = new BiomeVisitorSystem(this.scene)
     this.audio = new SoundscapeEngine()
 
     const initialState = useGameStore.getState()
@@ -93,7 +125,9 @@ export class CampEngine {
     const preset = TUNING.graphics[quality]
     const dpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr)
     this.renderer.setPixelRatio(dpr)
+    this.composer.setPixelRatio(dpr)
     this.atmosphere.setShadowMapSize(preset.shadowMapSize)
+    this.usePostProcessing = quality !== 'low'
   }
 
   private loadBiome(biomeId: string): void {
@@ -111,13 +145,19 @@ export class CampEngine {
     const spawn = this.activeBiome.getSpawnConfig()
     this.player.setSpawn(spawn.playerStart, spawn.lookAt)
     this.cameraRig.resetOrientation(spawn.playerStart, spawn.lookAt)
+    this.visitor.loadForBiome(this.activeBiome.id, (x, z) => this.activeBiome.getTerrainHeight(x, z))
 
     const store = useGameStore.getState()
     const existingItems = store.biomeGearMap[this.activeBiome.id] ?? []
     this.unpack.syncFromStore(existingItems)
   }
 
-  /** One-touch recommended cozy camp layout for instant enjoyment */
+  public celebrateVisitor(): void {
+    this.visitor.triggerHappyJump()
+    this.audio.unlock()
+    this.audio.playUnpackPop()
+  }
+
   public applyRecommendedPreset(): void {
     const store = useGameStore.getState()
     const spawn = this.activeBiome.getSpawnConfig()
@@ -135,39 +175,65 @@ export class CampEngine {
     store.replaceCurrentBiomeGear(items)
     this.audio.unlock()
     this.audio.playUnpackPop()
-    store.showToast(`${this.activeBiome.name} 추천 감성 캠프 세팅을 펼쳤습니다!`)
+    store.showToast(`${this.activeBiome.name} 추천 감성 캠프 세팅을 펼쳤습니다! 의자나 텐트를 직접 클릭해 보세요`)
+  }
+
+  /** Direct interaction handler used by both 3D clicking AND [E] key */
+  public interactWithGear(instanceId: string, itemId: GearId): void {
+    const store = useGameStore.getState()
+    this.audio.unlock()
+
+    if (itemId === 'chair') {
+      if (store.cameraMode === 'seated' && store.seatedChairId === instanceId) {
+        store.standUp()
+        return
+      }
+      store.sitOnChair(instanceId)
+      const tf = this.unpack.getGearWorldTransform(instanceId)
+      if (tf) {
+        this.cameraRig.setYawPitch(tf.rotY, -0.06)
+      }
+    } else if (itemId === 'tent') {
+      if (store.cameraMode === 'tent_rest' && store.restingTentId === instanceId) {
+        store.exitTent()
+        return
+      }
+      store.enterTent(instanceId)
+      const tf = this.unpack.getGearWorldTransform(instanceId)
+      if (tf) {
+        this.cameraRig.setYawPitch(tf.rotY, 0.02)
+      }
+    } else if (itemId === 'firepit') {
+      const opening = store.activeActivity !== 'fire_gaze'
+      store.setActiveActivity(opening ? 'fire_gaze' : null)
+      store.setFireFocusMode(opening)
+    } else if (itemId === 'table') {
+      store.setActiveActivity('coffee')
+    } else if (itemId === 'lantern') {
+      store.cycleLanternTone(instanceId)
+      this.audio.playUnpackPop()
+    } else if (itemId === 'garland') {
+      store.cycleGarlandMusic(instanceId)
+      this.audio.playNote(659.25, 0.9)
+    }
+  }
+
+  public aimSkyAt(yaw: number, pitch: number): void {
+    this.cameraRig.setYawPitch(yaw, pitch)
   }
 
   public triggerNearbyInteraction(): void {
     const store = useGameStore.getState()
     const near = store.nearbyInteraction
     if (!near) return
-
-    this.audio.unlock()
-
-    if (near.itemId === 'chair') {
-      if (store.cameraMode === 'seated') {
-        store.standUp()
-      } else {
-        store.sitOnChair(near.instanceId)
-      }
-    } else if (near.itemId === 'firepit') {
-      store.setActiveActivity(store.activeActivity === 'fire_gaze' ? null : 'fire_gaze')
-    } else if (near.itemId === 'table') {
-      store.setActiveActivity('coffee')
-    } else if (near.itemId === 'lantern' || near.itemId === 'garland') {
-      store.toggleGearLit(near.instanceId)
-      store.showToast(near.itemId === 'lantern' ? '랜턴 불빛을 전환했습니다' : '가랜드 조명과 멜로디를 전환했습니다')
-    } else if (near.itemId === 'tent') {
-      // Rest in tent -> advance time to next scenic phase (Dawn -> Noon -> Sunset -> Starry Night)
-      const h = store.hour
-      const nextH = h < 6 ? 12.5 : h < 16 ? 18.0 : h < 20 ? 22.4 : 6.0
-      store.setHour(nextH)
-      store.showToast('텐트에서 잠시 쉬고 나오니 새로운 시간대가 펼쳐졌습니다')
-    }
+    this.interactWithGear(near.instanceId, near.itemId)
   }
 
   public setVirtualJoystick(x: number, z: number): void {
+    const store = useGameStore.getState()
+    if ((store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') && Math.hypot(x, z) > 0.15) {
+      store.standUp()
+    }
     this.player.setVirtualMove(x, z)
   }
 
@@ -176,7 +242,6 @@ export class CampEngine {
     this.audio.unlock()
     this.audio.playShutter()
 
-    // Composite snapshot onto offscreen canvas with subtle color grading
     const srcCanvas = this.renderer.domElement
     const out = document.createElement('canvas')
     out.width = Math.min(1280, srcCanvas.width)
@@ -193,7 +258,6 @@ export class CampEngine {
       ctx.drawImage(srcCanvas, 0, 0, out.width, out.height)
       ctx.filter = 'none'
 
-      // Subtle editorial watermark stamp in bottom-right
       ctx.fillStyle = 'rgba(255, 250, 240, 0.78)'
       ctx.font = '600 16px "Fraunces", serif'
       ctx.textAlign = 'right'
@@ -209,7 +273,6 @@ export class CampEngine {
         imageDataUrl: dataUrl,
       })
 
-      // Also offer automatic browser download in photo mode
       const a = document.createElement('a')
       a.href = dataUrl
       a.download = `camporia-${this.activeBiome.id}-${Date.now()}.jpg`
@@ -224,15 +287,29 @@ export class CampEngine {
     const w = this.container.clientWidth
     const h = Math.max(1, this.container.clientHeight)
     this.renderer.setSize(w, h)
+    this.composer.setSize(w, h)
+    this.bloomPass.resolution.set(w, h)
     this.cameraRig.setAspect(w / h)
   }
 
   private readonly onPointerDown = (e: PointerEvent): void => {
+    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) {
+      document.activeElement.blur()
+    }
+
     const store = useGameStore.getState()
     if (!store.hasEnteredWorld || store.activeModal) return
 
     if (!store.audioUnlocked) {
       if (this.audio.unlock()) store.setAudioUnlocked(true)
+    }
+
+    this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    if (this.activeTouches.size === 2) {
+      const pts = Array.from(this.activeTouches.values())
+      this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+      this.pointerMoved = true
+      return
     }
 
     this.isPointerDown = true
@@ -244,29 +321,87 @@ export class CampEngine {
 
   private readonly onPointerMove = (e: PointerEvent): void => {
     this.updatePointerNdc(e)
-    if (!this.isPointerDown) return
+    const store = useGameStore.getState()
 
-    const dx = e.clientX - this.lastPointerX
-    const dy = e.clientY - this.lastPointerY
-    if (Math.hypot(dx, dy) > 3) {
-      this.pointerMoved = true
+    if (this.activeTouches.has(e.pointerId)) {
+      this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY })
+      if (this.activeTouches.size === 2) {
+        const pts = Array.from(this.activeTouches.values())
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+        if (this.lastPinchDist > 0) {
+          this.cameraRig.applyZoom((this.lastPinchDist - dist) * 4.5)
+        }
+        this.lastPinchDist = dist
+        this.pointerMoved = true
+        return
+      }
     }
-    this.lastPointerX = e.clientX
-    this.lastPointerY = e.clientY
-    this.cameraRig.applyDrag(dx, dy)
+
+    if (this.isPointerDown) {
+      const dx = e.clientX - this.lastPointerX
+      const dy = e.clientY - this.lastPointerY
+      if (Math.hypot(dx, dy) > 4) {
+        this.pointerMoved = true
+      }
+      this.lastPointerX = e.clientX
+      this.lastPointerY = e.clientY
+      this.cameraRig.applyDrag(dx, dy)
+      return
+    }
+
+    // Hover picking for 3D animal visitor & placed camping gears
+    if (store.hasEnteredWorld && !store.activeModal && !store.selectedGearToPlace && store.cameraMode !== 'photo') {
+      const hoveredVisitor = this.visitor.pickVisitorAt(this.pointerNdc, this.cameraRig.camera)
+      if (hoveredVisitor) {
+        this.unpack.setHoveredInstance(null)
+        if (store.hoveredGear?.instanceId !== hoveredVisitor.id) {
+          store.setHoveredGear({
+            instanceId: hoveredVisitor.id,
+            itemId: 'chair',
+            label: `${hoveredVisitor.emoji} ${hoveredVisitor.name} (${hoveredVisitor.species})와 대화하기`,
+          })
+        }
+        return
+      }
+
+      const hit = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera)
+      this.unpack.setHoveredInstance(hit?.instanceId ?? null)
+      const prevHover = store.hoveredGear
+      if (hit) {
+        if (prevHover?.instanceId !== hit.instanceId) {
+          store.setHoveredGear({
+            instanceId: hit.instanceId,
+            itemId: hit.itemId,
+            label: GEAR_BY_ID[hit.itemId].interactionLabel ?? GEAR_BY_ID[hit.itemId].name,
+          })
+        }
+      } else if (prevHover) {
+        store.setHoveredGear(null)
+      }
+    } else {
+      this.unpack.setHoveredInstance(null)
+      if (store.hoveredGear) store.setHoveredGear(null)
+    }
   }
 
-  private readonly onPointerUp = (): void => {
+  private readonly onPointerUp = (e: PointerEvent): void => {
+    this.activeTouches.delete(e.pointerId)
+    if (this.activeTouches.size < 2) {
+      this.lastPinchDist = 0
+    }
     if (!this.isPointerDown) return
     this.isPointerDown = false
 
+    if (this.pointerMoved) return
+
     const store = useGameStore.getState()
-    // Short click while a gear is selected -> unpack & place gear!
-    if (!this.pointerMoved && store.selectedGearToPlace) {
+    if (!store.hasEnteredWorld || store.activeModal || store.cameraMode === 'photo') return
+
+    // 1. Placing selected camping gear
+    if (store.selectedGearToPlace) {
       if (this.unpack.ghostValid) {
         const gearId = store.selectedGearToPlace
         let rotY = store.placementRotation
-        // Cozy UX touch: if placing a chair near an existing firepit, automatically face the fire!
         if (gearId === 'chair') {
           const firePos = this.unpack.getFirstFirepitPosition()
           if (firePos && firePos.distanceTo(this.unpack.ghostPos) < 6.5) {
@@ -288,6 +423,31 @@ export class CampEngine {
       } else if (this.unpack.ghostReason) {
         store.showToast(this.unpack.ghostReason)
       }
+      return
+    }
+
+    // 2. Direct 3D click on biome's serendipitous animal visitor!
+    const pickedVisitor = this.visitor.pickVisitorAt(this.pointerNdc, this.cameraRig.camera)
+    if (pickedVisitor) {
+      this.celebrateVisitor()
+      store.setActiveActivity('visitor')
+      return
+    }
+
+    // 3. Direct 3D click on any placed camping gear (Chair, Tent, Firepit, Table, Lantern, Garland)
+    const pickedGear = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera)
+    if (pickedGear) {
+      this.interactWithGear(pickedGear.instanceId, pickedGear.itemId)
+      return
+    }
+
+    // 4. Click-to-Move on open terrain
+    const groundPt = this.unpack.pickGroundPoint(this.pointerNdc, this.cameraRig.camera, this.activeBiome)
+    if (groundPt) {
+      if (store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') {
+        store.standUp()
+      }
+      this.player.setWalkTarget(groundPt)
     }
   }
 
@@ -303,38 +463,55 @@ export class CampEngine {
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    const tag = (e.target as HTMLElement | null)?.tagName
-    if (tag === 'INPUT' || tag === 'TEXTAREA') return
+    const target = e.target as HTMLElement | null
+    const tag = target?.tagName
+    if (tag === 'TEXTAREA') return
+    if (tag === 'INPUT') {
+      const inputType = (target as HTMLInputElement).type
+      if (inputType !== 'range' && inputType !== 'checkbox' && inputType !== 'button') {
+        return
+      }
+    }
 
     const store = useGameStore.getState()
     if (!store.hasEnteredWorld) return
+
+    if (
+      e.code === 'ArrowUp' ||
+      e.code === 'ArrowDown' ||
+      e.code === 'ArrowLeft' ||
+      e.code === 'ArrowRight'
+    ) {
+      e.preventDefault()
+    }
 
     if (!store.audioUnlocked) {
       if (this.audio.unlock()) store.setAudioUnlocked(true)
     }
 
-    this.player.setKey(e.code, true)
+    this.player.setKey(e.code, e.key, true)
 
-    // Stand up automatically if pressing movement keys while seated
-    if (store.cameraMode === 'seated' && this.player.hasMoveInput()) {
+    if ((store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') && this.player.hasMoveInput()) {
       store.standUp()
     }
 
-    if (e.code === 'KeyV') {
+    if (e.code === 'KeyV' || e.key === 'ㅍ') {
       store.toggleCameraMode()
-    } else if (e.code === 'KeyR' && store.selectedGearToPlace) {
+    } else if ((e.code === 'KeyR' || e.key === 'ㄱ') && store.selectedGearToPlace) {
       store.rotatePlacement()
-    } else if (e.code === 'KeyE') {
+    } else if (e.code === 'KeyE' || e.key === 'ㄷ') {
       this.triggerNearbyInteraction()
-    } else if (e.code === 'KeyP') {
+    } else if (e.code === 'KeyP' || e.key === 'ㅔ') {
       store.setCameraMode(store.cameraMode === 'photo' ? store.previousStandingMode : 'photo')
-    } else if (e.code === 'KeyM') {
+    } else if (e.code === 'KeyM' || e.key === 'ㅡ') {
       store.toggleMute()
     } else if (e.code === 'Escape') {
       if (store.selectedGearToPlace) store.selectGearToPlace(null)
       else if (store.activeActivity) store.setActiveActivity(null)
       else if (store.activeModal) store.setActiveModal(null)
       else if (store.cameraMode === 'photo') store.setCameraMode(store.previousStandingMode)
+      else if (store.cameraMode === 'tent_rest') store.exitTent()
+      else if (store.cameraMode === 'seated') store.standUp()
     } else if (e.key >= '1' && e.key <= '7') {
       const gear = GEAR_CATALOG[Number(e.key) - 1]
       if (gear) store.selectGearToPlace(gear.id)
@@ -342,7 +519,7 @@ export class CampEngine {
   }
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
-    this.player.setKey(e.code, false)
+    this.player.setKey(e.code, e.key, false)
   }
 
   private readonly onBlur = (): void => {
@@ -378,7 +555,6 @@ export class CampEngine {
 
     const store = useGameStore.getState()
 
-    // FPS telemetry (update once per second to avoid React overhead)
     this.fpsFrames++
     this.fpsAccum += dt
     if (this.fpsAccum >= 1.0) {
@@ -387,7 +563,6 @@ export class CampEngine {
       this.fpsAccum = 0
     }
 
-    // Auto day-night progression
     let hour = store.hour
     if (store.hasEnteredWorld && store.autoTimeCycle) {
       hour = (hour + dt * TUNING.time.autoCycleSpeedHoursPerSec) % 24
@@ -398,43 +573,84 @@ export class CampEngine {
     const hasTarp = items.some((i) => i.itemId === 'tarp')
     const hasFirepit = items.some((i) => i.itemId === 'firepit')
 
-    // Gentle title screen camera orbit before entering
     if (!store.hasEnteredWorld) {
       this.cameraRig.yaw += dt * 0.08
     }
 
-    // Player movement & avatar update
     const isSeated = store.cameraMode === 'seated' && !!store.seatedChairId
     const seatTransform =
       isSeated && store.seatedChairId ? this.unpack.getGearWorldTransform(store.seatedChairId) : null
+    const tentTransform =
+      store.cameraMode === 'tent_rest' && store.restingTentId
+        ? this.unpack.getGearWorldTransform(store.restingTentId)
+        : null
+
+    const isFirstPersonView =
+      store.cameraMode === 'first_person' ||
+      store.cameraMode === 'tent_rest' ||
+      (store.cameraMode === 'seated' && store.seatedPerspective === 'first_person')
 
     this.player.update(
       dt,
       this.elapsed,
       this.cameraRig.yaw,
-      store.cameraMode === 'first_person',
+      isFirstPersonView,
       isSeated,
       seatTransform,
       store.activeActivity === 'marshmallow',
       store.headBobEnabled,
       (x, z) => this.activeBiome.getTerrainHeight(x, z),
-      (x, z) => this.activeBiome.canPlaceGear(x, z, 0.35) || Math.hypot(x, z) < 9.5
+      (x, z) => this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16,
+      store.wearingRaincoat
     )
 
-    // Camera update
+    // Weather- and biome-aware procedural footsteps synced to walk stride
+    if (this.player.currentSpeed > 0.3 && !isSeated) {
+      this.stepTimer += dt * (this.player.currentSpeed > 5.5 ? 2.8 : 2.1)
+      if (this.stepTimer >= 1) {
+        this.stepTimer = 0
+        this.audio.playFootstep(store.weather, this.activeBiome.id)
+      }
+    } else {
+      this.stepTimer = 0.65
+    }
+
+    // Spawn or remove 3D Snowman when built during snowy weather
+    if (store.snowmanBuilt && !this.campSnowman) {
+      this.campSnowman = createCampSnowman()
+      const sx = -2.2
+      const sz = 3.6
+      this.campSnowman.position.set(sx, this.activeBiome.getTerrainHeight(sx, sz), sz)
+      this.campSnowman.rotation.y = 0.6
+      this.scene.add(this.campSnowman)
+    } else if (!store.snowmanBuilt && this.campSnowman) {
+      this.scene.remove(this.campSnowman)
+      disposeObjectTree(this.campSnowman)
+      this.campSnowman = null
+    }
+
     const firePos = this.unpack.getFirstFirepitPosition()
     this.cameraRig.update(dt, {
       mode: store.cameraMode,
+      seatedPerspective: store.seatedPerspective,
       playerPos: this.player.position,
       seatPos: seatTransform?.pos ?? null,
+      tentTransform,
       firePos,
-      fireGazeActive: store.activeActivity === 'fire_gaze',
+      fireGazeActive: store.fireFocusMode,
       stargazeActive: store.activeActivity === 'stargaze',
       headBobOffset: this.player.headBobOffset,
       getTerrainHeight: (x, z) => this.activeBiome.getTerrainHeight(x, z),
     })
 
-    // Atmosphere & biome runtime updates
+    this.cameraRig.updateFirstPersonProps(
+      this.elapsed,
+      isFirstPersonView,
+      store.activeActivity === 'marshmallow',
+      store.marshmallowRoast,
+      store.coffeeReady
+    )
+
     const palette = this.activeBiome.getAtmospherePalette(hour, store.weather)
     this.atmosphere.update(
       dt,
@@ -443,7 +659,8 @@ export class CampEngine {
       store.weather,
       palette,
       this.player.position,
-      store.activeActivity === 'stargaze'
+      store.activeActivity === 'stargaze',
+      store.discoveredConstellations
     )
 
     this.activeBiomeHandle?.update(dt, this.elapsed, {
@@ -452,9 +669,22 @@ export class CampEngine {
       sunDirection: this.atmosphere.sunDirection,
       nightFactor: this.atmosphere.nightFactor,
       hasTarp,
+      auroraBoost: store.auroraBoost,
     })
 
-    // Unpack placement ghost & gear animations
+    // Serendipitous animal visitor approach & greeting notification
+    this.visitor.update(
+      dt,
+      this.elapsed,
+      store.hasEnteredWorld,
+      items.length,
+      this.player.position,
+      (x, z) => this.activeBiome.getTerrainHeight(x, z),
+      (profile) => {
+        store.showToast(profile.arrivalToast)
+      }
+    )
+
     this.unpack.updateGhost(
       store.selectedGearToPlace,
       this.pointerNdc,
@@ -466,11 +696,13 @@ export class CampEngine {
     this.unpack.update(dt, this.elapsed, items, {
       nightFactor: this.atmosphere.nightFactor,
       fireLevel: store.fireLevel,
+      fireColorMode: store.fireColorMode,
+      firePowderBurstSeq: store.firePowderBurstSeq,
       potCooking: store.potCooking,
+      potDish: store.potDish,
       coffeeReady: store.coffeeReady,
     })
 
-    // Nearby interaction prompt sync (only update store when changed)
     const nearest =
       store.hasEnteredWorld && !store.selectedGearToPlace
         ? this.unpack.findNearestInteraction(this.player.position, items)
@@ -479,9 +711,11 @@ export class CampEngine {
       store.setNearbyInteraction(nearest)
     }
 
-    // Audio soundscape sync
+    // Distance-attenuated fire loudness for subtle spatial immersion
+    const fireDist = firePos ? this.player.position.distanceTo(firePos) : 10
+    const spatialFireMult = THREE.MathUtils.clamp(1.2 - fireDist * 0.045, 0.25, 1.0)
     this.audio.syncState({
-      volumes: store.audioVolumes,
+      volumes: { ...store.audioVolumes, fire: store.audioVolumes.fire * spatialFireMult },
       muted: store.audioMuted,
       recipe: this.activeBiome.getAudioRecipe(),
       fireActive: hasFirepit,
@@ -489,9 +723,14 @@ export class CampEngine {
       nightFactor: this.atmosphere.nightFactor,
       weather: store.weather,
       hasTarp,
+      garlandMusicMode: store.garlandMusicMode,
     })
 
-    this.renderer.render(this.scene, this.cameraRig.camera)
+    if (this.usePostProcessing) {
+      this.composer.render()
+    } else {
+      this.renderer.render(this.scene, this.cameraRig.camera)
+    }
   }
 
   public dispose(): void {
@@ -509,11 +748,18 @@ export class CampEngine {
     window.removeEventListener('pointerup', this.onPointerUp)
     el.removeEventListener('wheel', this.onWheel)
 
+    if (this.campSnowman) {
+      this.scene.remove(this.campSnowman)
+      disposeObjectTree(this.campSnowman)
+      this.campSnowman = null
+    }
     this.activeBiomeHandle?.dispose()
+    this.visitor.dispose()
     this.unpack.dispose()
     this.player.dispose(this.scene)
     this.atmosphere.dispose()
     this.audio.dispose()
+    this.composer.dispose()
     this.renderer.dispose()
     if (el.parentElement === this.container) {
       this.container.removeChild(el)

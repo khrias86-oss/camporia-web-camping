@@ -2,12 +2,9 @@ import { antarcticaBiome } from './antarctica.biome'
 import { beachBiome } from './beach.biome'
 import { cloudSeaBiome } from './cloudSea.biome'
 import { mountainBiome } from './mountain.biome'
+import { spaceBiome } from './space.biome'
 import type { BiomePlugin } from './types'
 
-/**
- * Coming-soon metadata stub demonstrating future fantasy biome extensibility
- * (e.g., Lunar Crater, Sakura Hill, Bioluminescent Cave).
- */
 export interface UpcomingBiomePreview {
   id: string
   name: string
@@ -20,13 +17,13 @@ export interface UpcomingBiomePreview {
 
 export const UPCOMING_BIOME_SLOTS: UpcomingBiomePreview[] = [
   {
-    id: 'lunar-crater',
-    name: '달빛 고요의 바다',
-    subtitle: 'Lunar Tranquility Camp',
+    id: 'sakura-moon',
+    name: '벚꽃 달빛 언덕',
+    subtitle: 'Blossom Moonlit Ridge',
     category: 'fantasy',
-    badgeLabel: '확장 예정 · 우주',
-    description: '지구가 떠오르는 고요한 달 분화구에서 돔 텐트와 무중력 별빛을 감상하는 미래 확장 맵.',
-    accentColor: '#7b879e',
+    badgeLabel: '확장 예정 · 시즌',
+    description: '분홍빛 벚꽃 잎이 눈처럼 흩날리는 보름달 언덕 위의 낭만적인 확장 캠핑장.',
+    accentColor: '#e69ab8',
   },
 ]
 
@@ -37,9 +34,6 @@ class BiomeRegistryImpl {
     initial.forEach((p) => this.register(p))
   }
 
-  /**
-   * Register a new real or fantasy biome plugin at runtime without modifying engine internals.
-   */
   public register(plugin: BiomePlugin): void {
     this.plugins.set(plugin.id, plugin)
   }
@@ -64,4 +58,5 @@ export const BiomeRegistry = new BiomeRegistryImpl([
   beachBiome,
   cloudSeaBiome,
   antarcticaBiome,
+  spaceBiome,
 ])

@@ -4,9 +4,12 @@ import {
   CloudFog,
   CloudRain,
   Eye,
+  Gamepad2,
+  Hourglass,
   MapPin,
   Moon,
   Settings,
+  Snowflake,
   Sparkles,
   Sun,
   Sunrise,
@@ -18,21 +21,26 @@ import {
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import { useGameStore } from '../store/gameStore'
 
+interface TopBarProps {
+  onToggleZenMode: () => void
+}
+
 function formatHour(hour: number): string {
   const h = Math.floor(((hour % 24) + 24) % 24)
   const m = Math.floor((hour - Math.floor(hour)) * 60)
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-export function TopBar() {
+export function TopBar({ onToggleZenMode }: TopBarProps) {
   const biomeId = useGameStore((s) => s.biomeId)
   const cameraMode = useGameStore((s) => s.cameraMode)
+  const seatedPerspective = useGameStore((s) => s.seatedPerspective)
   const hour = useGameStore((s) => s.hour)
   const weather = useGameStore((s) => s.weather)
   const audioMuted = useGameStore((s) => s.audioMuted)
   const activeActivity = useGameStore((s) => s.activeActivity)
 
-  const toggleCameraMode = useGameStore((s) => s.toggleCameraMode)
+  const setPerspective = useGameStore((s) => s.setPerspective)
   const setCameraMode = useGameStore((s) => s.setCameraMode)
   const setHour = useGameStore((s) => s.setHour)
   const setWeather = useGameStore((s) => s.setWeather)
@@ -41,7 +49,10 @@ export function TopBar() {
   const toggleMute = useGameStore((s) => s.toggleMute)
 
   const biome = BiomeRegistry.get(biomeId)
-  const isFirstPerson = cameraMode === 'first_person' || cameraMode === 'seated'
+  const isFirstPerson =
+    cameraMode === 'first_person' ||
+    cameraMode === 'tent_rest' ||
+    (cameraMode === 'seated' && seatedPerspective === 'first_person')
 
   return (
     <header className="hud-topbar" aria-label="상단 캠핑 컨트롤">
@@ -56,7 +67,7 @@ export function TopBar() {
         >
           <span className="biome-pill-dot" style={{ background: biome.accentColor }} />
           <MapPin size={15} />
-          <span>{biome.name}</span>
+          <span className="biome-btn-text">{biome.name}</span>
         </button>
 
         <div className="time-weather-bar glass-panel" aria-label="시간 및 날씨 조절">
@@ -134,20 +145,57 @@ export function TopBar() {
           >
             <CloudFog size={15} />
           </button>
+          <button
+            id="btn-weather-snow"
+            type="button"
+            className={`mini-seg-btn ${weather === 'snow' ? 'active' : ''}`}
+            onClick={() => setWeather('snow')}
+            title="설경 캠핑 (함박눈)"
+          >
+            <Snowflake size={15} />
+          </button>
         </div>
       </div>
 
-      {/* Right: Perspective Toggle, Stargaze, Audio Mixer, Photo, Journal, Settings */}
+      {/* Right: [3인칭 | 1인칭], 힐링 놀이, 별자리, 방치 힐링, 자연음, 포토, 일지, 설정 */}
       <div className="hud-group">
-        <button
-          id="btn-toggle-camera"
-          type="button"
-          className={`pill-btn glass-panel ${isFirstPerson ? 'active' : ''}`}
-          onClick={toggleCameraMode}
+        <div
+          className="perspective-switch glass-panel"
+          role="group"
+          aria-label="시점 전환 (단축키 V)"
           title="1인칭 / 3인칭 시점 전환 (V)"
         >
-          {isFirstPerson ? <Eye size={15} /> : <User size={15} />}
-          <span>{isFirstPerson ? '1인칭 시점' : '3인칭 시점'}</span>
+          <button
+            id="btn-cam-3p"
+            type="button"
+            className={`persp-seg ${!isFirstPerson ? 'active' : ''}`}
+            onClick={() => setPerspective('third_person')}
+          >
+            <User size={14} />
+            <span>3인칭</span>
+          </button>
+          <button
+            id="btn-cam-1p"
+            type="button"
+            className={`persp-seg ${isFirstPerson ? 'active' : ''}`}
+            onClick={() => setPerspective('first_person')}
+          >
+            <Eye size={14} />
+            <span>1인칭</span>
+          </button>
+        </div>
+
+        <button
+          id="btn-biome-game"
+          type="button"
+          className={`pill-btn glass-panel ${activeActivity === 'biome_game' ? 'active' : ''}`}
+          onClick={() =>
+            setActiveActivity(activeActivity === 'biome_game' ? null : 'biome_game')
+          }
+          title="이 캠핑장의 소소한 힐링 놀이"
+        >
+          <Gamepad2 size={15} />
+          <span>힐링 놀이</span>
         </button>
 
         <button
@@ -162,30 +210,42 @@ export function TopBar() {
               setActiveActivity('stargaze')
             }
           }}
-          title="별자리 & 은하수 관측"
+          title="별자리 도감 & 은하수 관측"
         >
           <Sparkles size={15} />
-          <span>별 관측</span>
+          <span className="hide-xs">별자리</span>
+        </button>
+
+        <button
+          id="btn-zen-mode"
+          type="button"
+          className="pill-btn glass-panel"
+          onClick={onToggleZenMode}
+          title="장시간 방치 힐링 & 집중 타이머 모드"
+        >
+          <Hourglass size={15} />
+          <span className="hide-xs">방치 힐링</span>
         </button>
 
         <button
           id="btn-open-mixer"
           type="button"
-          className="pill-btn glass-panel"
+          className="pill-btn pill-icon-only glass-panel"
           onClick={() => setActiveModal('mixer')}
           title="자연음 ASMR 믹서"
+          aria-label="자연음 믹서"
         >
-          {audioMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-          <span>ASMR</span>
+          {audioMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}
         </button>
 
         <button
           id="btn-mute-quick"
           type="button"
-          className="pill-btn pill-icon-only glass-panel"
+          className="pill-btn pill-icon-only glass-panel hide-xs"
           onClick={toggleMute}
           title="음소거 토글 (M)"
           aria-label="음소거 토글"
+          style={{ display: 'none' }}
         >
           {audioMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
         </button>

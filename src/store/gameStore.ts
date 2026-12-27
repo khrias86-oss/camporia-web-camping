@@ -3,9 +3,23 @@ import type { GearId } from '../config/gearCatalog'
 import { TUNING, type GraphicsQuality } from '../config/tuning'
 import type { WeatherType } from '../engine/biomes/types'
 
-export type CameraMode = 'third_person' | 'first_person' | 'seated' | 'photo'
-export type ActivityType = null | 'fire_gaze' | 'marshmallow' | 'coffee' | 'pot' | 'stargaze'
+export type CameraMode = 'third_person' | 'first_person' | 'seated' | 'tent_rest' | 'photo'
+export type StandingPerspective = 'third_person' | 'first_person'
+export type ActivityType =
+  | null
+  | 'fire_gaze'
+  | 'marshmallow'
+  | 'coffee'
+  | 'pot'
+  | 'stargaze'
+  | 'tent'
+  | 'visitor'
+  | 'biome_game'
 export type PhotoFilter = 'natural' | 'warm_film' | 'sunset_vintage' | 'moonlight'
+export type FireColorMode = 'natural' | 'aurora' | 'sapphire' | 'rose' | 'prism'
+export type PotDishType = 'ramen' | 'oden' | 'stew'
+export type CoffeeBlendType = 'ethiopia' | 'colombia' | 'herbal'
+export type GarlandMusicMode = 'guitar' | 'kalimba' | 'off'
 
 export interface PlacedGearItem {
   instanceId: string
@@ -14,7 +28,8 @@ export interface PlacedGearItem {
   y: number
   z: number
   rotY: number
-  lit?: boolean // for lanterns / garlands
+  lit?: boolean
+  toneLevel?: 0 | 1 | 2 | 3 // for lantern color temperature cycle
   placedAt: number
 }
 
@@ -46,6 +61,12 @@ export interface NearbyInteraction {
   distance: number
 }
 
+export interface HoveredGear {
+  instanceId: string
+  itemId: GearId
+  label: string
+}
+
 export interface ToastNotice {
   id: number
   message: string
@@ -56,13 +77,15 @@ interface PersistedData {
   journal: JournalEntry[]
   audioVolumes: AudioVolumes
   quality: GraphicsQuality
+  discoveredConstellations: string[]
+  biomeBestScores: Record<string, number>
 }
 
-const STORAGE_KEY = 'camporia_save_v1'
+const STORAGE_KEY = 'camporia_save_v2'
 
 function loadPersisted(): Partial<PersistedData> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('camporia_save_v1')
     if (!raw) return {}
     return JSON.parse(raw) as Partial<PersistedData>
   } catch {
@@ -74,7 +97,7 @@ function savePersisted(data: PersistedData): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
-    // Ignore storage quota issues (e.g., private browsing or huge photos)
+    // Ignore storage quota issues
   }
 }
 
@@ -85,65 +108,75 @@ const DEFAULT_VOLUMES: AudioVolumes = {
   fire: 0.75,
   rain: 0.65,
   wildlife: 0.5,
-  melody: 0.35,
+  melody: 0.38,
 }
 
 const initialPersisted = typeof window !== 'undefined' ? loadPersisted() : {}
 
 export interface GameState {
-  // Entry & Navigation
   hasEnteredWorld: boolean
   biomeId: string
   biomeGearMap: Record<string, PlacedGearItem[]>
 
-  // Camera & Controls
   cameraMode: CameraMode
-  previousStandingMode: 'third_person' | 'first_person'
+  previousStandingMode: StandingPerspective
+  seatedPerspective: StandingPerspective
   seatedChairId: string | null
+  restingTentId: string | null
   headBobEnabled: boolean
 
-  // Environment
   hour: number
   autoTimeCycle: boolean
   weather: WeatherType
 
-  // Unpacking & Placement
   selectedGearToPlace: GearId | null
   placementRotation: number
   fireLevel: 0 | 1 | 2 | 3
+  fireColorMode: FireColorMode
+  firePowderBurstSeq: number
+  fireFocusMode: boolean
   potCooking: boolean
+  potDish: PotDishType
+  coffeeBlend: CoffeeBlendType
   coffeeReady: boolean
+  garlandMusicMode: GarlandMusicMode
 
-  // Activities & Prompts
+  // Constellations & Biome Mini-Games
+  discoveredConstellations: string[]
+  biomeBestScores: Record<string, number>
+  auroraBoost: number
+  wearingRaincoat: boolean
+  snowmanBuilt: boolean
+
   nearbyInteraction: NearbyInteraction | null
+  hoveredGear: HoveredGear | null
   activeActivity: ActivityType
-  marshmallowRoast: number // 0..100
-  coffeeBrewProgress: number // 0..100
+  marshmallowRoast: number
+  coffeeBrewProgress: number
 
-  // Photo & Journal
   photoFilter: PhotoFilter
   journal: JournalEntry[]
   pendingPhotoCapture: boolean
 
-  // Audio
   audioUnlocked: boolean
   audioMuted: boolean
   audioVolumes: AudioVolumes
 
-  // UI Overlays
   activeModal: null | 'maps' | 'mixer' | 'journal' | 'settings'
   dockCollapsed: boolean
   quality: GraphicsQuality
   fps: number
   toast: ToastNotice | null
 
-  // Actions
   enterWorld: (biomeId?: string) => void
   setBiome: (biomeId: string) => void
   toggleCameraMode: () => void
+  setPerspective: (perspective: StandingPerspective) => void
   setCameraMode: (mode: CameraMode) => void
   sitOnChair: (chairInstanceId: string) => void
   standUp: () => void
+  enterTent: (tentInstanceId: string) => void
+  exitTent: () => void
   setHour: (hour: number) => void
   toggleAutoTimeCycle: () => void
   setWeather: (weather: WeatherType) => void
@@ -151,13 +184,25 @@ export interface GameState {
   rotatePlacement: (deltaRad?: number) => void
   addPlacedGear: (item: PlacedGearItem) => void
   removePlacedGear: (instanceId: string) => void
+  cycleLanternTone: (instanceId: string) => void
+  cycleGarlandMusic: (instanceId: string) => void
   toggleGearLit: (instanceId: string) => void
   replaceCurrentBiomeGear: (items: PlacedGearItem[]) => void
   clearCurrentBiomeGear: () => void
   stokeFire: () => void
   setFireLevel: (level: 0 | 1 | 2 | 3) => void
+  throwFirePowder: (mode: FireColorMode) => void
+  setFireFocusMode: (focus: boolean) => void
   togglePotCooking: () => void
+  setPotDish: (dish: PotDishType) => void
+  setCoffeeBlend: (blend: CoffeeBlendType) => void
+  discoverConstellation: (id: string, title: string) => void
+  recordBiomeScore: (biomeId: string, score: number) => void
+  setAuroraBoost: (boost: number) => void
+  toggleRaincoat: (force?: boolean) => void
+  setSnowmanBuilt: (built: boolean) => void
   setNearbyInteraction: (interaction: NearbyInteraction | null) => void
+  setHoveredGear: (hovered: HoveredGear | null) => void
   setActiveActivity: (activity: ActivityType) => void
   setMarshmallowRoast: (val: number) => void
   setCoffeeBrewProgress: (val: number) => void
@@ -186,6 +231,8 @@ function persistSnapshot(state: GameState): void {
     journal: state.journal.slice(0, 24),
     audioVolumes: state.audioVolumes,
     quality: state.quality,
+    discoveredConstellations: state.discoveredConstellations,
+    biomeBestScores: state.biomeBestScores,
   })
 }
 
@@ -196,7 +243,9 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   cameraMode: 'third_person',
   previousStandingMode: 'third_person',
+  seatedPerspective: 'first_person',
   seatedChairId: null,
+  restingTentId: null,
   headBobEnabled: false,
 
   hour: TUNING.time.defaultHour,
@@ -206,10 +255,23 @@ export const useGameStore = create<GameState>((set, get) => ({
   selectedGearToPlace: null,
   placementRotation: 0,
   fireLevel: 2,
+  fireColorMode: 'natural',
+  firePowderBurstSeq: 0,
+  fireFocusMode: false,
   potCooking: false,
+  potDish: 'ramen',
+  coffeeBlend: 'ethiopia',
   coffeeReady: false,
+  garlandMusicMode: 'guitar',
+
+  discoveredConstellations: initialPersisted.discoveredConstellations ?? [],
+  biomeBestScores: initialPersisted.biomeBestScores ?? {},
+  auroraBoost: 0,
+  wearingRaincoat: false,
+  snowmanBuilt: false,
 
   nearbyInteraction: null,
+  hoveredGear: null,
   activeActivity: null,
   marshmallowRoast: 0,
   coffeeBrewProgress: 0,
@@ -240,8 +302,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       biomeId,
       selectedGearToPlace: null,
       activeActivity: null,
+      fireFocusMode: false,
       seatedChairId: null,
+      restingTentId: null,
+      hoveredGear: null,
       cameraMode: 'third_person',
+      previousStandingMode: 'third_person',
       activeModal: null,
     }),
 
@@ -252,17 +318,54 @@ export const useGameStore = create<GameState>((set, get) => ({
       return
     }
     if (s.cameraMode === 'seated') {
-      set({ cameraMode: 'third_person', seatedChairId: null, activeActivity: null })
+      const nextSeated: StandingPerspective =
+        s.seatedPerspective === 'first_person' ? 'third_person' : 'first_person'
+      set({ seatedPerspective: nextSeated, previousStandingMode: nextSeated })
+      get().showToast(
+        nextSeated === 'first_person' ? '착석 1인칭 시점으로 전환했습니다' : '착석 3인칭 시점으로 전환했습니다'
+      )
       return
     }
-    const next = s.cameraMode === 'third_person' ? 'first_person' : 'third_person'
+    if (s.cameraMode === 'tent_rest') {
+      get().exitTent()
+      return
+    }
+    const next: StandingPerspective = s.cameraMode === 'third_person' ? 'first_person' : 'third_person'
     set({ cameraMode: next, previousStandingMode: next })
     get().showToast(next === 'first_person' ? '1인칭 시점으로 전환했습니다' : '3인칭 시점으로 전환했습니다')
   },
 
+  setPerspective: (perspective) => {
+    const s = get()
+    if (s.cameraMode === 'seated') {
+      set({ seatedPerspective: perspective, previousStandingMode: perspective })
+      get().showToast(
+        perspective === 'first_person' ? '착석 1인칭 시점으로 전환했습니다' : '착석 3인칭 시점으로 전환했습니다'
+      )
+      return
+    }
+    if (s.cameraMode === 'tent_rest') {
+      set({
+        cameraMode: perspective,
+        previousStandingMode: perspective,
+        restingTentId: null,
+        activeActivity: null,
+      })
+      return
+    }
+    set({ cameraMode: perspective, previousStandingMode: perspective, fireFocusMode: false })
+    get().showToast(perspective === 'first_person' ? '1인칭 시점으로 전환했습니다' : '3인칭 시점으로 전환했습니다')
+  },
+
   setCameraMode: (mode) => {
     if (mode === 'third_person' || mode === 'first_person') {
-      set({ cameraMode: mode, previousStandingMode: mode, seatedChairId: null })
+      set({
+        cameraMode: mode,
+        previousStandingMode: mode,
+        seatedChairId: null,
+        restingTentId: null,
+        fireFocusMode: false,
+      })
     } else {
       set({ cameraMode: mode })
     }
@@ -270,23 +373,57 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   sitOnChair: (chairInstanceId) => {
     const s = get()
+    const currentStanding: StandingPerspective =
+      s.cameraMode === 'first_person' ? 'first_person' : s.previousStandingMode
     set({
-      previousStandingMode: s.cameraMode === 'first_person' ? 'first_person' : 'third_person',
+      previousStandingMode: currentStanding,
+      seatedPerspective: 'first_person',
       cameraMode: 'seated',
       seatedChairId: chairInstanceId,
+      restingTentId: null,
       selectedGearToPlace: null,
+      activeActivity: null,
+      fireFocusMode: false,
     })
-    get().showToast('캠핑 의자에 앉았습니다 · WASD로 일어날 수 있어요')
+    get().showToast('캠핑 의자에 앉았습니다 · 1인칭/3인칭 전환 및 불멍 집중이 가능해요')
   },
 
   standUp: () => {
     const s = get()
-    if (s.cameraMode !== 'seated') return
+    if (s.cameraMode !== 'seated' && s.cameraMode !== 'tent_rest') return
     set({
       cameraMode: s.previousStandingMode,
       seatedChairId: null,
-      activeActivity: s.activeActivity === 'fire_gaze' ? null : s.activeActivity,
+      restingTentId: null,
+      fireFocusMode: false,
+      activeActivity: s.activeActivity === 'fire_gaze' || s.activeActivity === 'tent' ? null : s.activeActivity,
     })
+  },
+
+  enterTent: (tentInstanceId) => {
+    const s = get()
+    const currentStanding: StandingPerspective =
+      s.cameraMode === 'first_person' ? 'first_person' : s.previousStandingMode
+    set({
+      previousStandingMode: currentStanding,
+      cameraMode: 'tent_rest',
+      restingTentId: tentInstanceId,
+      seatedChairId: null,
+      selectedGearToPlace: null,
+      fireFocusMode: false,
+      activeActivity: 'tent',
+    })
+    get().showToast('아늑한 텐트 안으로 들어왔습니다 · 바깥 풍경을 보며 쉬어가세요')
+  },
+
+  exitTent: () => {
+    const s = get()
+    set({
+      cameraMode: s.previousStandingMode,
+      restingTentId: null,
+      activeActivity: s.activeActivity === 'tent' ? null : s.activeActivity,
+    })
+    get().showToast('텐트 밖으로 나왔습니다')
   },
 
   setHour: (hour) => set({ hour: ((hour % 24) + 24) % 24 }),
@@ -297,6 +434,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     set((s) => ({
       selectedGearToPlace: s.selectedGearToPlace === gearId ? null : gearId,
       activeActivity: null,
+      fireFocusMode: false,
       activeModal: null,
     })),
 
@@ -324,14 +462,61 @@ export const useGameStore = create<GameState>((set, get) => ({
         ...s,
         biomeGearMap: nextMap,
         seatedChairId: s.seatedChairId === instanceId ? null : s.seatedChairId,
+        restingTentId: s.restingTentId === instanceId ? null : s.restingTentId,
       }
       persistSnapshot(nextState)
+      const exiting = s.seatedChairId === instanceId || s.restingTentId === instanceId
       return {
         biomeGearMap: nextMap,
         seatedChairId: nextState.seatedChairId,
-        cameraMode: s.seatedChairId === instanceId ? s.previousStandingMode : s.cameraMode,
+        restingTentId: nextState.restingTentId,
+        cameraMode: exiting ? s.previousStandingMode : s.cameraMode,
       }
     })
+  },
+
+  cycleLanternTone: (instanceId) => {
+    let nextTone: 0 | 1 | 2 | 3 = 1
+    set((s) => {
+      const current = s.biomeGearMap[s.biomeId] ?? []
+      const nextList = current.map((g) => {
+        if (g.instanceId !== instanceId) return g
+        const prev = g.toneLevel ?? (g.lit === false ? 0 : 1)
+        nextTone = ((prev + 1) % 4) as 0 | 1 | 2 | 3
+        return { ...g, toneLevel: nextTone, lit: nextTone !== 0 }
+      })
+      const nextMap = { ...s.biomeGearMap, [s.biomeId]: nextList }
+      persistSnapshot({ ...s, biomeGearMap: nextMap })
+      return { biomeGearMap: nextMap }
+    })
+    const labels = [
+      '랜턴을 껐습니다',
+      '랜턴: 2700K 따뜻한 촛불 호박빛',
+      '랜턴: 포근한 크림 전구빛',
+      '랜턴: 은은한 달빛 화이트',
+    ]
+    get().showToast(labels[nextTone])
+  },
+
+  cycleGarlandMusic: (instanceId) => {
+    const order: GarlandMusicMode[] = ['guitar', 'kalimba', 'off']
+    const currentMode = get().garlandMusicMode
+    const nextMode = order[(order.indexOf(currentMode) + 1) % order.length]
+    set((s) => {
+      const current = s.biomeGearMap[s.biomeId] ?? []
+      const nextList = current.map((g) =>
+        g.instanceId === instanceId ? { ...g, lit: nextMode !== 'off' } : g
+      )
+      const nextMap = { ...s.biomeGearMap, [s.biomeId]: nextList }
+      persistSnapshot({ ...s, biomeGearMap: nextMap })
+      return { biomeGearMap: nextMap, garlandMusicMode: nextMode }
+    })
+    const labels: Record<GarlandMusicMode, string> = {
+      guitar: '가랜드 점등 · 어쿠스틱 기타 멜로디 재생',
+      kalimba: '가랜드 점등 · 영롱한 칼림바 멜로디로 변경',
+      off: '가랜드 조명과 멜로디를 잠시 껐습니다',
+    }
+    get().showToast(labels[nextMode])
   },
 
   toggleGearLit: (instanceId) => {
@@ -361,8 +546,13 @@ export const useGameStore = create<GameState>((set, get) => ({
       return {
         biomeGearMap: nextMap,
         seatedChairId: null,
+        restingTentId: null,
+        fireFocusMode: false,
         activeActivity: null,
-        cameraMode: s.cameraMode === 'seated' ? s.previousStandingMode : s.cameraMode,
+        cameraMode:
+          s.cameraMode === 'seated' || s.cameraMode === 'tent_rest'
+            ? s.previousStandingMode
+            : s.cameraMode,
       }
     })
   },
@@ -370,21 +560,103 @@ export const useGameStore = create<GameState>((set, get) => ({
   stokeFire: () => {
     set((s) => {
       const nextLevel = (s.fireLevel >= 3 ? 1 : s.fireLevel + 1) as 0 | 1 | 2 | 3
-      return { fireLevel: nextLevel }
+      return { fireLevel: nextLevel, firePowderBurstSeq: s.firePowderBurstSeq + 1 }
     })
     const level = get().fireLevel
-    const labels = ['불을 껐습니다', '잔불로 은은하게 줄였습니다', '따뜻한 캠프파이어가 타오릅니다', '장작을 넣어 불꽃이 활활 타오릅니다!']
+    const labels = [
+      '불을 껐습니다',
+      '잔불로 은은하게 줄였습니다',
+      '따뜻한 캠프파이어가 타오릅니다',
+      '새 장작을 던져 불꽃이 활활 춤춥니다! 🔥',
+    ]
     get().showToast(labels[level])
   },
 
   setFireLevel: (fireLevel) => set({ fireLevel }),
+
+  throwFirePowder: (mode) => {
+    set((s) => ({
+      fireColorMode: mode,
+      fireLevel: s.fireLevel === 0 ? 2 : s.fireLevel,
+      firePowderBurstSeq: s.firePowderBurstSeq + 1,
+    }))
+    const labels: Record<FireColorMode, string> = {
+      natural: '🔥 참나무 본연의 따뜻한 주황 불꽃으로 돌아왔습니다',
+      aurora: '✨ 오로라 마법 가루 투하! 에메랄드·보라빛 불꽃이 피어오릅니다',
+      sapphire: '💎 사파이어 가루 투하! 깊고 신비로운 푸른 불꽃이 춤춥니다',
+      rose: '🌸 로즈골드 가루 투하! 은은한 장밋빛 불꽃이 캠프를 물들입니다',
+      prism: '🌈 프리즘 가루 투하! 불꽃 색이 무지개처럼 끝없이 변합니다',
+    }
+    get().showToast(labels[mode])
+  },
+
+  setFireFocusMode: (fireFocusMode) => set({ fireFocusMode }),
+
   togglePotCooking: () => {
     set((s) => ({ potCooking: !s.potCooking }))
-    get().showToast(get().potCooking ? '화로대 위 캠핑 냄비가 보글보글 끓기 시작합니다' : '캠핑 냄비를 내렸습니다')
+    const dishNames: Record<PotDishType, string> = {
+      ramen: '얼큰한 캠핑 라면',
+      oden: '뜨끈한 어묵탕',
+      stew: '진한 감성 부대찌개',
+    }
+    get().showToast(
+      get().potCooking
+        ? `화로대 위에서 ${dishNames[get().potDish]}이(가) 보글보글 끓기 시작합니다`
+        : '캠핑 냄비를 내렸습니다'
+    )
+  },
+
+  setPotDish: (potDish) => set({ potDish, potCooking: true }),
+  setCoffeeBlend: (coffeeBlend) => set({ coffeeBlend, coffeeBrewProgress: 0, coffeeReady: false }),
+
+  discoverConstellation: (id, title) => {
+    const prev = get().discoveredConstellations
+    if (prev.includes(id)) return
+    set((s) => {
+      const next = [...s.discoveredConstellations, id]
+      persistSnapshot({ ...s, discoveredConstellations: next })
+      return { discoveredConstellations: next }
+    })
+    get().showToast(`⭐ 새로운 별자리 [${title}]을(를) 밤하늘에 연결했습니다!`)
+  },
+
+  recordBiomeScore: (biomeId, score) => {
+    set((s) => {
+      const prev = s.biomeBestScores[biomeId] ?? 0
+      if (score <= prev) return {}
+      const next = { ...s.biomeBestScores, [biomeId]: score }
+      persistSnapshot({ ...s, biomeBestScores: next })
+      return { biomeBestScores: next }
+    })
+  },
+
+  setAuroraBoost: (auroraBoost) => set({ auroraBoost: Math.max(0, Math.min(1, auroraBoost)) }),
+
+  toggleRaincoat: (force) => {
+    const next = typeof force === 'boolean' ? force : !get().wearingRaincoat
+    set({ wearingRaincoat: next })
+    get().showToast(
+      next
+        ? '💛 노란 우비를 입었습니다! 빗속을 첨벙첨벙 걸어보세요'
+        : '우비를 벗어 가방에 정리했습니다'
+    )
+  },
+
+  setSnowmanBuilt: (snowmanBuilt) => {
+    set({ snowmanBuilt })
+    if (snowmanBuilt) {
+      get().showToast('⛄ 캠핑장에 귀여운 3D 눈사람이 완성되었습니다!')
+    }
   },
 
   setNearbyInteraction: (nearbyInteraction) => set({ nearbyInteraction }),
-  setActiveActivity: (activeActivity) => set({ activeActivity }),
+  setHoveredGear: (hoveredGear) => set({ hoveredGear }),
+  setActiveActivity: (activeActivity) =>
+    set((s) => ({
+      activeActivity,
+      fireFocusMode:
+        activeActivity === 'fire_gaze' || activeActivity === 'marshmallow' ? s.fireFocusMode : false,
+    })),
   setMarshmallowRoast: (marshmallowRoast) => set({ marshmallowRoast }),
   setCoffeeBrewProgress: (coffeeBrewProgress) => set({ coffeeBrewProgress }),
   setCoffeeReady: (coffeeReady) => set({ coffeeReady }),
@@ -442,7 +714,7 @@ export const useGameStore = create<GameState>((set, get) => ({
         if (get().toast?.id === id) {
           set({ toast: null })
         }
-      }, 3200)
+      }, 3400)
     }
   },
 }))

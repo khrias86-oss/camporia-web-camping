@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getProceduralTextures } from '../assets/TextureFactory'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -164,13 +165,15 @@ export const antarcticaBiome: BiomePlugin = {
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
     geo.computeVertexNormals()
 
+    const textures = getProceduralTextures()
     const terrain = new THREE.Mesh(
       geo,
       new THREE.MeshStandardMaterial({
         vertexColors: true,
-        roughness: 0.72,
+        bumpMap: textures.snowBump,
+        bumpScale: 0.14,
+        roughness: 0.68,
         metalness: 0.08,
-        flatShading: true,
       })
     )
     terrain.receiveShadow = true
@@ -307,9 +310,11 @@ export const antarcticaBiome: BiomePlugin = {
 
     return {
       update(dt: number, elapsed: number, env: EnvironmentContext) {
-        auroraMat.uniforms.uTime.value = elapsed
-        // Aurora glows vividly at dusk/night and gently shimmers even in polar twilight
-        auroraMat.uniforms.uIntensity.value = 0.22 + env.nightFactor * 0.78
+        const boost = env.auroraBoost ?? 0
+        auroraMat.uniforms.uTime.value = elapsed * (1 + boost * 0.45)
+        // Aurora glows vividly at dusk/night and swells dramatically during Aurora rhythm play
+        auroraMat.uniforms.uIntensity.value = Math.min(1.45, 0.28 + env.nightFactor * 0.78 + boost * 0.65)
+        aurora.scale.set(1 + boost * 0.14, 1 + boost * 0.22, 1)
 
         // Gentle penguin waddle
         for (const p of penguins) {
