@@ -2,12 +2,22 @@ import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import type { BiomePlugin } from '../engine/biomes/types'
-import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
+import {
+  BIOME_PATROL_PATHS,
+  generateVisitorDialogue,
+  SNACK_CATALOG,
+  VISITOR_BY_BIOME,
+} from '../engine/BiomeVisitorSystem'
 import { computeCameraTarget } from '../engine/CameraRig'
 import { validateGearPlacement } from '../engine/UnpackSystem'
-import type { PlacedGearItem } from '../store/gameStore'
+import {
+  getAnimalBondLevel,
+  getAnimalBondTitle,
+  type PlacedGearItem,
+} from '../store/gameStore'
+import { josa } from '../utils/korean'
 
-describe('BiomeRegistry extensibility & 5 playable biomes (including Space)', () => {
+describe('BiomeRegistry extensibility & 5 playable biomes (including Moon/Space)', () => {
   it('provides Mountain, Beach, Cloud Sea, Antarctica, and Space biomes', () => {
     const ids = BiomeRegistry.listAll().map((b) => b.id)
     expect(ids).toContain('mountain')
@@ -17,10 +27,27 @@ describe('BiomeRegistry extensibility & 5 playable biomes (including Space)', ()
     expect(ids).toContain('space')
   })
 
-  it('provides a dedicated serendipitous animal visitor for every playable biome', () => {
+  it('provides a dedicated animal companion with valid snacks, favorite treat, and keepsake for every playable biome', () => {
     for (const biome of BiomeRegistry.listAll()) {
-      expect(VISITOR_BY_BIOME[biome.id]).toBeDefined()
-      expect(VISITOR_BY_BIOME[biome.id].greetings.length).toBeGreaterThanOrEqual(2)
+      const profile = VISITOR_BY_BIOME[biome.id]
+      expect(profile).toBeDefined()
+      expect(profile.greetings.length).toBeGreaterThanOrEqual(2)
+      expect(profile.snackOptions.length).toBe(3)
+      expect(profile.snackOptions).toContain(profile.favoriteSnack)
+      expect(SNACK_CATALOG[profile.favoriteSnack]).toBeDefined()
+      expect(profile.keepsake.name.length).toBeGreaterThan(2)
+    }
+  })
+
+  it('validates that all biome animal patrol waypoints stay strictly inside safe walkable terrain', () => {
+    for (const biome of BiomeRegistry.listAll()) {
+      const path = BIOME_PATROL_PATHS[biome.id]
+      expect(path).toBeDefined()
+      expect(path.length).toBeGreaterThanOrEqual(5)
+      for (const [x, z] of path) {
+        expect(biome.canPlaceGear(x, z, 0.25)).toBe(true)
+        expect(Number.isFinite(biome.getTerrainHeight(x, z))).toBe(true)
+      }
     }
   })
 
@@ -52,7 +79,56 @@ describe('BiomeRegistry extensibility & 5 playable biomes (including Space)', ()
   })
 })
 
-describe('CameraRig 1st/3rd person, seated, tent rest & terrain clamping', () => {
+describe('Animal companion friendship math & context-reactive dialogue', () => {
+  it('progresses bond levels smoothly from Lv.1 to Lv.5 with distinct titles', () => {
+    expect(getAnimalBondLevel(0)).toBe(1)
+    expect(getAnimalBondLevel(20)).toBe(2)
+    expect(getAnimalBondLevel(45)).toBe(3)
+    expect(getAnimalBondLevel(75)).toBe(4)
+    expect(getAnimalBondLevel(100)).toBe(5)
+    expect(new Set([1, 2, 3, 4, 5].map(getAnimalBondTitle)).size).toBe(5)
+  })
+
+  it('adapts animal dialogue dynamically to magic fire powder, rain+raincoat, and snow+snowman', () => {
+    const auroraLine = generateVisitorDialogue({
+      biomeId: 'mountain',
+      topic: 'scenery',
+      weather: 'clear',
+      hour: 21,
+      fireColorMode: 'aurora',
+      bondLevel: 2,
+      wearingRaincoat: false,
+      snowmanBuilt: false,
+    })
+    expect(auroraLine).toContain('오로라')
+
+    const rainCoatLine = generateVisitorDialogue({
+      biomeId: 'mountain',
+      topic: 'scenery',
+      weather: 'rain',
+      hour: 14,
+      fireColorMode: 'natural',
+      bondLevel: 2,
+      wearingRaincoat: true,
+      snowmanBuilt: false,
+    })
+    expect(rainCoatLine).toContain('노란 우비')
+
+    const snowmanLine = generateVisitorDialogue({
+      biomeId: 'antarctica',
+      topic: 'scenery',
+      weather: 'snow',
+      hour: 15,
+      fireColorMode: 'natural',
+      bondLevel: 2,
+      wearingRaincoat: false,
+      snowmanBuilt: true,
+    })
+    expect(snowmanLine).toContain('눈사람')
+  })
+})
+
+describe('CameraRig 1st/3rd person, seated, tent rest, animal focus & terrain clamping', () => {
   it('places 1st-person camera at player eye height and higher FOV than 3rd-person', () => {
     const playerPos = new THREE.Vector3(0, 1.0, 0)
     const fp = computeCameraTarget({
@@ -77,6 +153,23 @@ describe('CameraRig 1st/3rd person, seated, tent rest & terrain clamping', () =>
     expect(fp.position.y).toBeGreaterThan(2.5)
     expect(fp.fov).toBeGreaterThan(tp.fov)
     expect(tp.position.distanceTo(playerPos)).toBeGreaterThan(4.5)
+  })
+
+  it('frames intimate close-up camera around the roaming animal when animalFocusActive is true', () => {
+    const animalPos = new THREE.Vector3(4, 0, -2)
+    const focus = computeCameraTarget({
+      mode: 'third_person',
+      playerPos: new THREE.Vector3(0, 0, 6),
+      animalPos,
+      animalFocusActive: true,
+      yaw: 0,
+      pitch: 0,
+      distance: 6,
+      getTerrainHeight: () => 0,
+    })
+    expect(focus.lookAt.x).toBeCloseTo(4)
+    expect(focus.lookAt.z).toBeCloseTo(-2)
+    expect(focus.fov).toBeLessThanOrEqual(52)
   })
 
   it('positions camera at open tent doorway threshold during tent_rest mode', () => {
@@ -137,5 +230,15 @@ describe('UnpackSystem placement validation', () => {
 
     const secondTent = validateGearPlacement('tent', -4, -4, existing, mountain)
     expect(secondTent.valid).toBe(false)
+  })
+})
+
+describe('Korean particle localization helper', () => {
+  it('picks natural particles based on Korean batchim (받침)', () => {
+    expect(josa('토리', '이', '가')).toBe('토리가')
+    expect(josa('산딸기 한 줌', '을', '를')).toBe('산딸기 한 줌을')
+    expect(josa('구운 마시멜로', '을', '를')).toBe('구운 마시멜로를')
+    expect(josa('달빛 별떡', '을', '를')).toBe('달빛 별떡을')
+    expect(josa('루나', '과', '와')).toBe('루나와')
   })
 })

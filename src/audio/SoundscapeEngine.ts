@@ -599,6 +599,176 @@ export class SoundscapeEngine {
     window.setTimeout(() => this.playNote(783.99, 2.6), 360)
   }
 
+  /** Light playful upward whoosh when tossing a 3D snack toward an animal */
+  public playSnackToss(): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const now = this.ctx.currentTime
+    const osc = this.ctx.createOscillator()
+    const gain = this.ctx.createGain()
+    osc.type = 'sine'
+    osc.frequency.setValueAtTime(320, now)
+    osc.frequency.exponentialRampToValueAtTime(760, now + 0.14)
+    gain.gain.setValueAtTime(0.001, now)
+    gain.gain.linearRampToValueAtTime(0.11, now + 0.04)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16)
+    osc.connect(gain).connect(this.masterGain)
+    osc.start(now)
+    osc.stop(now + 0.18)
+  }
+
+  /** Cozy 4-note harp arpeggio when animal friendship levels up or gifts a keepsake */
+  public playBondLevelUp(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5]
+    notes.forEach((f, idx) => {
+      window.setTimeout(() => this.playNote(f, 1.5), idx * 110)
+    })
+  }
+
+  /**
+   * Procedural species-specific animal vocalizations & tactile reaction Foley.
+   * - eat: cute 3-step munching crunch
+   * - pet: warm soft harmonic chime + gentle purr
+   * - greet / happy: unique voice per biome animal (fox yip, turtle bubble, cloud sheep hum, penguin peep, moon rabbit chime)
+   */
+  public playAnimalVoice(biomeId: string, mood: 'greet' | 'happy' | 'pet' | 'eat'): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const ctx = this.ctx
+    const out = this.masterGain
+    const now = ctx.currentTime
+
+    if (mood === 'eat') {
+      // Cute 3-bite crunch ("오독오독")
+      for (let i = 0; i < 3; i++) {
+        const t = now + i * 0.22
+        const len = Math.floor(ctx.sampleRate * 0.065)
+        const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+        const d = buf.getChannelData(0)
+        for (let k = 0; k < len; k++) {
+          d[k] = (Math.random() * 2 - 1) * Math.sin((k / len) * Math.PI)
+        }
+        const src = ctx.createBufferSource()
+        src.buffer = buf
+        const flt = ctx.createBiquadFilter()
+        flt.type = 'bandpass'
+        flt.frequency.value = 1450 + i * 240
+        flt.Q.value = 1.8
+        const g = ctx.createGain()
+        g.gain.setValueAtTime(0.12, t)
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.065)
+        src.connect(flt).connect(g).connect(out)
+        src.start(t)
+      }
+      return
+    }
+
+    if (mood === 'pet') {
+      // Warm cozy affection hum + sparkle note
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(440, now)
+      osc.frequency.exponentialRampToValueAtTime(660, now + 0.22)
+      g.gain.setValueAtTime(0.001, now)
+      g.gain.linearRampToValueAtTime(0.09, now + 0.05)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34)
+      osc.connect(g).connect(out)
+      osc.start(now)
+      osc.stop(now + 0.36)
+      window.setTimeout(() => this.playNote(880, 0.7), 90)
+      return
+    }
+
+    const boost = mood === 'happy' ? 1.16 : 1.0
+    if (biomeId === 'mountain') {
+      // Baby Red Fox Tori: playful 2-syllable yip
+      ;[0, 0.14].forEach((offset, idx) => {
+        const t = now + offset
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime((620 + idx * 140) * boost, t)
+        osc.frequency.exponentialRampToValueAtTime((980 + idx * 170) * boost, t + 0.09)
+        g.gain.setValueAtTime(0.001, t)
+        g.gain.linearRampToValueAtTime(0.11, t + 0.02)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12)
+        osc.connect(g).connect(out)
+        osc.start(t)
+        osc.stop(t + 0.13)
+      })
+    } else if (biomeId === 'beach') {
+      // Baby Sea Turtle Coco: cute water-bubble chirp
+      ;[0, 0.11].forEach((offset, idx) => {
+        const t = now + offset
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime((360 + idx * 90) * boost, t)
+        osc.frequency.exponentialRampToValueAtTime((680 + idx * 120) * boost, t + 0.08)
+        g.gain.setValueAtTime(0.001, t)
+        g.gain.linearRampToValueAtTime(0.11, t + 0.015)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11)
+        osc.connect(g).connect(out)
+        osc.start(t)
+        osc.stop(t + 0.12)
+      })
+    } else if (biomeId === 'cloud-sea') {
+      // Cloud Sheep Mungge: warm gentle bleat-hum
+      const osc = ctx.createOscillator()
+      const lfo = ctx.createOscillator()
+      const lfoG = ctx.createGain()
+      const g = ctx.createGain()
+      osc.type = 'triangle'
+      osc.frequency.setValueAtTime(390 * boost, now)
+      osc.frequency.linearRampToValueAtTime(435 * boost, now + 0.24)
+      lfo.frequency.value = 16
+      lfoG.gain.value = 18
+      lfo.connect(lfoG).connect(osc.frequency)
+      g.gain.setValueAtTime(0.001, now)
+      g.gain.linearRampToValueAtTime(0.095, now + 0.04)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.34)
+      osc.connect(g).connect(out)
+      osc.start(now)
+      lfo.start(now)
+      osc.stop(now + 0.36)
+      lfo.stop(now + 0.36)
+    } else if (biomeId === 'antarctica') {
+      // Baby Penguin Popo: adorable double-peep
+      ;[0, 0.13].forEach((offset, idx) => {
+        const t = now + offset
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime((860 + idx * 110) * boost, t)
+        osc.frequency.exponentialRampToValueAtTime((1260 + idx * 90) * boost, t + 0.075)
+        g.gain.setValueAtTime(0.001, t)
+        g.gain.linearRampToValueAtTime(0.1, t + 0.018)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11)
+        osc.connect(g).connect(out)
+        osc.start(t)
+        osc.stop(t + 0.12)
+      })
+    } else {
+      // Moon Rabbit Luna: crystalline lunar bunny squeak + stardust shimmer
+      const osc = ctx.createOscillator()
+      const g = ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(980 * boost, now)
+      osc.frequency.exponentialRampToValueAtTime(1480 * boost, now + 0.09)
+      osc.frequency.exponentialRampToValueAtTime(1180 * boost, now + 0.22)
+      g.gain.setValueAtTime(0.001, now)
+      g.gain.linearRampToValueAtTime(0.1, now + 0.025)
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.25)
+      osc.connect(g).connect(out)
+      osc.start(now)
+      osc.stop(now + 0.26)
+      if (mood === 'happy') {
+        window.setTimeout(() => this.playNote(1318.5, 0.8), 100)
+      }
+    }
+  }
+
   public playUnpackPop(): void {
     if (!this.ctx || !this.masterGain || this.muted) return
     const now = this.ctx.currentTime

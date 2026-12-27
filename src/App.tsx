@@ -24,6 +24,7 @@ export function App() {
 
   const enterWorld = useGameStore((s) => s.enterWorld)
   const setAudioUnlocked = useGameStore((s) => s.setAudioUnlocked)
+  const setZenAutoOrbit = useGameStore((s) => s.setZenAutoOrbit)
   const showToast = useGameStore((s) => s.showToast)
 
   useEffect(() => {
@@ -49,6 +50,11 @@ export function App() {
     showToast('🔔 휴식 타이머가 완료되었습니다. 따뜻한 차 한 잔과 함께 스트레칭해 보세요!')
   }, [showToast])
 
+  const handleCloseZen = useCallback(() => {
+    setZenMode(false)
+    setZenAutoOrbit(false)
+  }, [setZenAutoOrbit])
+
   const isPhotoMode = cameraMode === 'photo'
   const filterClass = isPhotoMode ? `filter-${photoFilter}` : ''
   const cursorClass = selectedGearToPlace ? 'placing' : hoveredGear ? 'hovering' : ''
@@ -65,18 +71,25 @@ export function App() {
 
       {hasEnteredWorld && !isPhotoMode && !zenMode && (
         <>
-          <TopBar onToggleZenMode={() => setZenMode(true)} />
+          <TopBar
+            onToggleZenMode={() => setZenMode(true)}
+            onOpenVisitor={() => engineRef.current?.openVisitorInteraction()}
+          />
           <ActivityPanel
             onInteract={() => engineRef.current?.triggerNearbyInteraction()}
             onCelebrateVisitor={() => engineRef.current?.celebrateVisitor()}
+            onFeedAnimal={(snackId) => engineRef.current?.feedAnimal(snackId)}
+            onPetAnimal={() => engineRef.current?.petAnimal()}
+            onSetAnimalBehavior={(mode) => engineRef.current?.setAnimalBehaviorMode(mode)}
             onPlayNote={(freq) => engineRef.current?.audio.playNote(freq)}
+            onBondLevelUpSound={() => engineRef.current?.audio.playBondLevelUp()}
             onFireWhoosh={() => engineRef.current?.audio.playFireWhoosh()}
             onAimSky={(yaw, pitch) => engineRef.current?.aimSkyAt(yaw, pitch)}
           />
           <VirtualJoystick onMove={(x, z) => engineRef.current?.setVirtualJoystick(x, z)} />
           <GearDock onQuickSetup={() => engineRef.current?.applyRecommendedPreset()} />
           <div className="controls-hint">
-            WASD/조이스틱/지면클릭 이동 · 장비 직접 클릭(화로대/의자/텐트/랜턴) · V 1인칭/3인칭 · P 포토
+            WASD/조이스틱/지면클릭 이동 · 장비 클릭 상호작용 / 우클릭 수납 · 동물 클릭/E 교감 · V 시점 · P 포토
           </div>
         </>
       )}
@@ -84,7 +97,7 @@ export function App() {
       {hasEnteredWorld && zenMode && (
         <ZenCompanionOverlay
           active={zenMode}
-          onClose={() => setZenMode(false)}
+          onClose={handleCloseZen}
           onTimerComplete={handleZenComplete}
         />
       )}

@@ -95,15 +95,19 @@ export class UnpackSystem {
     }
   }
 
-  /** Raycasts directly against placed 3D camping gears for intuitive click/hover interaction */
-  public pickGearAt(ndc: THREE.Vector2, camera: THREE.Camera): { instanceId: string; itemId: GearId } | null {
+  /** Raycasts directly against placed 3D camping gears for intuitive click/hover/right-click interaction */
+  public pickGearAt(
+    ndc: THREE.Vector2,
+    camera: THREE.Camera,
+    includeNonInteractive = false
+  ): { instanceId: string; itemId: GearId } | null {
     if (this.group.children.length === 0) return null
     this.raycaster.setFromCamera(ndc, camera)
     const hits = this.raycaster.intersectObjects(this.group.children, true)
     for (const hit of hits) {
       const id = hit.object.userData?.gearInstanceId as string | undefined
       const itemId = hit.object.userData?.gearItemId as GearId | undefined
-      if (id && itemId && GEAR_BY_ID[itemId]?.interactionLabel) {
+      if (id && itemId && (includeNonInteractive || GEAR_BY_ID[itemId]?.interactionLabel)) {
         return { instanceId: id, itemId }
       }
     }

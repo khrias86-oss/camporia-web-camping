@@ -13,6 +13,8 @@ export interface CameraTargetInput {
   tentTransform?: { pos: THREE.Vector3; rotY: number } | null
   firePos?: THREE.Vector3 | null
   fireGazeActive?: boolean
+  animalPos?: THREE.Vector3 | null
+  animalFocusActive?: boolean
   stargazeActive?: boolean
   headBobOffset?: number
   getTerrainHeight: (x: number, z: number) => number
@@ -36,6 +38,8 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     tentTransform,
     firePos,
     fireGazeActive,
+    animalPos,
+    animalFocusActive,
     stargazeActive,
     headBobOffset = 0,
     getTerrainHeight,
@@ -48,6 +52,20 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     sinPitch,
     Math.cos(yaw) * cosPitch
   )
+
+  // Intimate Animal Companion Close-Up Focus View with generous headroom for ears & sky
+  if (animalFocusActive && animalPos && mode !== 'photo') {
+    const orbitDist = 3.55
+    const camPos = new THREE.Vector3(
+      animalPos.x - Math.sin(yaw) * orbitDist,
+      animalPos.y + 1.18 + Math.max(-0.22, -sinPitch * 0.65),
+      animalPos.z - Math.cos(yaw) * orbitDist
+    )
+    const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.55
+    if (camPos.y < minCamY) camPos.y = minCamY
+    const lookAt = new THREE.Vector3(animalPos.x, animalPos.y + 0.72, animalPos.z)
+    return { position: camPos, lookAt, fov: 50 }
+  }
 
   // Deep Fire-Gaze close-up mode: intimate low-angle framing around the flickering firepit
   if (fireGazeActive && firePos && mode !== 'photo') {
@@ -161,6 +179,7 @@ export class CameraRig {
   private readonly fpSkewer = new THREE.Group()
   private readonly fpMallowMat: THREE.MeshStandardMaterial
   private readonly fpMug = new THREE.Group()
+  private readonly fpMugSteam: THREE.Mesh[] = []
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(TUNING.camera.thirdPersonFov, aspect, 0.08, 360)
@@ -180,7 +199,7 @@ export class CameraRig {
     this.fpSkewer.add(stick, mallow)
     this.fpSkewer.visible = false
 
-    // Build 1st-person cozy ceramic camp mug attached to camera
+    // Build 1st-person cozy ceramic camp mug + gentle rising steam wisps
     const mugBody = new THREE.Mesh(
       new THREE.CylinderGeometry(0.058, 0.052, 0.11, 12),
       new THREE.MeshStandardMaterial({ color: '#f3ece0', roughness: 0.45 })
@@ -191,6 +210,17 @@ export class CameraRig {
     )
     coffeeTop.rotation.x = -Math.PI / 2
     coffeeTop.position.y = 0.048
+    const mugSteamMat = new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+    })
+    for (let i = 0; i < 3; i++) {
+      const s = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), mugSteamMat)
+      this.fpMug.add(s)
+      this.fpMugSteam.push(s)
+    }
     this.fpMug.add(mugBody, coffeeTop)
     this.fpMug.position.set(-0.24, -0.22, -0.44)
     this.fpMug.rotation.set(0.18, 0.25, -0.06)
@@ -260,6 +290,11 @@ export class CameraRig {
 
     if (this.fpMug.visible) {
       this.fpMug.position.y = -0.22 + Math.sin(elapsed * 1.6) * 0.008
+      this.fpMugSteam.forEach((s, idx) => {
+        const t = (elapsed * 0.6 + idx * 0.33) % 1
+        s.position.set(Math.sin(elapsed * 2 + idx) * 0.014, 0.07 + t * 0.12, Math.cos(elapsed * 1.8 + idx) * 0.01)
+        s.scale.setScalar(0.6 + t * 0.9)
+      })
     }
   }
 

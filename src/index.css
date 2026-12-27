@@ -260,34 +260,36 @@ button:focus-visible {
    ========================================================= */
 .hud-topbar {
   position: absolute;
-  top: 16px;
-  left: 16px;
-  right: 16px;
+  top: 14px;
+  left: 14px;
+  right: 14px;
   z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px;
+  flex-wrap: nowrap;
   pointer-events: none;
 }
 
 .hud-group {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  flex-wrap: nowrap;
   pointer-events: auto;
 }
 
 .pill-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  height: 38px;
-  padding: 0 11px;
+  gap: 5px;
+  height: 35px;
+  padding: 0 10px;
   border-radius: var(--radius-pill);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
   color: var(--text-primary);
   transition: background 0.16s ease, transform 0.14s ease, border-color 0.16s ease;
 }
@@ -304,14 +306,21 @@ button:focus-visible {
 }
 
 .pill-icon-only {
-  width: 38px;
+  width: 35px;
   padding: 0;
   justify-content: center;
 }
 
+.biome-btn-text {
+  max-width: 118px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .biome-pill-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex-shrink: 0;
 }
@@ -319,22 +328,22 @@ button:focus-visible {
 .time-weather-bar {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 38px;
-  padding: 0 10px;
+  gap: 3px;
+  height: 35px;
+  padding: 0 8px;
   border-radius: var(--radius-pill);
 }
 
 .time-label {
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 600;
-  min-width: 40px;
+  min-width: 36px;
   color: var(--accent-cream);
   font-variant-numeric: tabular-nums;
 }
 
 .time-slider {
-  width: 66px;
+  width: 48px;
   accent-color: var(--accent-amber);
   cursor: pointer;
 }
@@ -343,8 +352,8 @@ button:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease;
@@ -362,8 +371,18 @@ button:focus-visible {
 
 .divider-v {
   width: 1px;
-  height: 18px;
+  height: 16px;
   background: var(--border-subtle);
+  margin: 0 2px;
+}
+
+@media (max-width: 1120px) {
+  .hud-topbar {
+    flex-wrap: wrap;
+  }
+  .hud-group {
+    flex-wrap: wrap;
+  }
 }
 
 /* =========================================================
@@ -524,7 +543,10 @@ button:focus-visible {
   right: 18px;
   bottom: 106px;
   z-index: 25;
-  width: min(330px, calc(100vw - 32px));
+  width: min(344px, calc(100vw - 32px));
+  max-height: calc(100vh - 178px);
+  overflow-y: auto;
+  scrollbar-width: thin;
   padding: 18px;
   border-radius: var(--radius-lg);
   animation: popUp 0.22s ease;
@@ -908,20 +930,22 @@ button:focus-visible {
   display: inline-flex;
   align-items: center;
   padding: 3px;
-  height: 40px;
+  height: 35px;
   border-radius: var(--radius-pill);
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .persp-seg {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
   border-radius: var(--radius-pill);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 700;
+  white-space: nowrap;
   color: var(--text-secondary);
   transition: background 0.16s ease, color 0.16s ease;
 }
@@ -1391,3 +1415,284 @@ button:focus-visible {
 }
 
 
+
+/* =========================================================
+   v2.2 Animal Companion, Collection Gallery, Onboarding & Zen Breath
+   ========================================================= */
+.bond-mini-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 224, 150, 0.2);
+  color: var(--accent-cream);
+}
+
+.pill-btn.active .bond-mini-badge {
+  background: rgba(28, 18, 10, 0.16);
+  color: #1f140c;
+}
+
+.animal-live-status {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.bond-box {
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: rgba(255, 248, 236, 0.06);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 10px;
+}
+
+.bond-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-cream);
+  margin-bottom: 6px;
+}
+
+.bond-pts {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.bond-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.bond-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f4b35e, #ff7c98);
+  transition: width 0.35s ease;
+}
+
+.snack-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.snack-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: rgba(255, 250, 240, 0.08);
+  border: 1px solid var(--border-subtle);
+  transition: transform 0.14s ease, background 0.16s ease, border-color 0.16s ease;
+}
+
+.snack-btn:hover {
+  transform: translateY(-2px);
+  background: rgba(255, 236, 200, 0.16);
+  border-color: var(--accent-cream);
+}
+
+.snack-emoji {
+  font-size: 20px;
+  line-height: 1;
+}
+
+.snack-name {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: center;
+  line-height: 1.25;
+}
+
+.snack-fav-tag {
+  font-size: 9.5px;
+  font-weight: 700;
+  color: #ffe285;
+}
+
+.keepsake-hint {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 250, 240, 0.05);
+  border: 1px dashed var(--border-subtle);
+}
+
+.arrival-hint-pill {
+  padding: 8px 16px;
+  border-radius: var(--radius-pill);
+  font-size: 12.5px;
+  color: var(--accent-cream);
+  animation: fadeIn 0.4s ease;
+  text-align: center;
+}
+
+.arrival-hint-pill strong {
+  color: var(--accent-amber);
+}
+
+.biome-resident-chip {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-cream);
+  background: rgba(255, 248, 236, 0.08);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.title-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 14px;
+  padding: 7px 14px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-cream);
+}
+
+.zen-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin-bottom: 10px;
+}
+
+.zen-tools-row .zen-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  flex: 1;
+}
+
+.zen-breath-box {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 248, 236, 0.06);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent-cream);
+}
+
+.zen-breath-orb {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff3cc 0%, #e8a454 68%, transparent 100%);
+  box-shadow: 0 0 16px rgba(242, 180, 92, 0.55);
+  transition: transform 3.4s ease-in-out;
+  flex-shrink: 0;
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.collection-card {
+  padding: 13px;
+  border-radius: var(--radius-md);
+  background: rgba(255, 250, 240, 0.06);
+  border: 1px solid var(--border-subtle);
+}
+
+.collection-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.moment-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  background: rgba(255, 250, 240, 0.04);
+  border: 1px solid var(--border-subtle);
+  opacity: 0.6;
+}
+
+.moment-badge.unlocked {
+  opacity: 1;
+  background: rgba(255, 224, 150, 0.12);
+  border-color: rgba(255, 224, 150, 0.32);
+}
+
+@media (max-width: 768px) {
+  .activity-card {
+    max-height: 54vh;
+  }
+}
+
+/* Dark translucent custom scrollbars for cards & modals (no bright white OS scrollbars) */
+.activity-card,
+.modal-card,
+.gear-dock {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(242, 218, 178, 0.32) transparent;
+}
+
+.activity-card::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar,
+.gear-dock::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.activity-card::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track,
+.gear-dock::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.activity-card::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb,
+.gear-dock::-webkit-scrollbar-thumb {
+  background: rgba(242, 218, 178, 0.28);
+  border-radius: 999px;
+}
+
+.activity-card::-webkit-scrollbar-thumb:hover,
+.modal-card::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 218, 178, 0.48);
+}
+
+.zen-chip-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.zen-icon-row {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  margin-bottom: 10px;
+}

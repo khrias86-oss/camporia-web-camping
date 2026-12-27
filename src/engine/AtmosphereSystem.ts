@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { CONSTELLATIONS } from '../config/constellations'
+import { getProceduralTextures } from './assets/TextureFactory'
 import type { AtmospherePalette, WeatherType } from './biomes/types'
 
 const SKY_VERTEX_SHADER = /* glsl */ `
@@ -58,6 +59,10 @@ export class AtmosphereSystem {
   private readonly rainPoints: THREE.Points
   private readonly rainPositions: Float32Array
   private readonly rainCount = 900
+  private readonly motes: THREE.Points
+  private readonly moteMat: THREE.PointsMaterial
+  private readonly moteBase: Float32Array
+  private readonly moteCount = 85
   private readonly shootingStar: THREE.Line
   private readonly shootingStarMat: THREE.LineBasicMaterial
   private meteorTimer = 4
@@ -140,11 +145,14 @@ export class AtmosphereSystem {
     const starGeo = new THREE.BufferGeometry()
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3))
     starGeo.setAttribute('color', new THREE.BufferAttribute(starColors, 3))
+    const textures = getProceduralTextures()
     this.starMaterial = new THREE.PointsMaterial({
-      size: 1.55,
+      size: 2.35,
+      map: textures.softGlowMap,
       vertexColors: true,
       transparent: true,
       opacity: 0,
+      alphaTest: 0.02,
       depthWrite: false,
       fog: false,
       blending: THREE.AdditiveBlending,
@@ -186,7 +194,7 @@ export class AtmosphereSystem {
     this.shootingStar = new THREE.Line(meteorGeo, this.shootingStarMat)
     this.scene.add(this.shootingStar)
 
-    // Rain particle system
+    // Rain / Snow particle system with soft circular sprite
     this.rainPositions = new Float32Array(this.rainCount * 3)
     for (let i = 0; i < this.rainCount; i++) {
       this.rainPositions[i * 3] = (Math.random() - 0.5) * 44
@@ -197,14 +205,44 @@ export class AtmosphereSystem {
     rainGeo.setAttribute('position', new THREE.BufferAttribute(this.rainPositions, 3))
     const rainMat = new THREE.PointsMaterial({
       color: '#cfe3f5',
-      size: 0.16,
+      map: textures.softGlowMap,
+      size: 0.22,
       transparent: true,
-      opacity: 0.58,
+      opacity: 0.62,
+      alphaTest: 0.02,
       depthWrite: false,
     })
     this.rainPoints = new THREE.Points(rainGeo, rainMat)
     this.rainPoints.visible = false
     this.scene.add(this.rainPoints)
+
+    // Drifting golden sunbeam / mist dust motes for cinematic atmospheric depth
+    this.moteBase = new Float32Array(this.moteCount * 3)
+    const motePos = new Float32Array(this.moteCount * 3)
+    for (let i = 0; i < this.moteCount; i++) {
+      const a = Math.random() * Math.PI * 2
+      const r = 2 + Math.random() * 18
+      this.moteBase[i * 3] = Math.cos(a) * r
+      this.moteBase[i * 3 + 1] = 0.6 + Math.random() * 4.5
+      this.moteBase[i * 3 + 2] = Math.sin(a) * r
+      motePos[i * 3] = this.moteBase[i * 3]
+      motePos[i * 3 + 1] = this.moteBase[i * 3 + 1]
+      motePos[i * 3 + 2] = this.moteBase[i * 3 + 2]
+    }
+    const moteGeo = new THREE.BufferGeometry()
+    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
+    this.moteMat = new THREE.PointsMaterial({
+      color: '#fff1cc',
+      map: textures.softGlowMap,
+      size: 0.16,
+      transparent: true,
+      opacity: 0.35,
+      alphaTest: 0.02,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+    this.motes = new THREE.Points(moteGeo, this.moteMat)
+    this.scene.add(this.motes)
   }
 
   public setShadowMapSize(size: number): void {
@@ -235,9 +273,12 @@ export class AtmosphereSystem {
     const lightAzim = elevation >= -0.05 ? azimuth : -azimuth
     this.sunDirection.set(lightAzim * 0.85, lightElev, -0.52).normalize()
 
-    this.sunLight.target.position.copy(playerPos)
+    // Texel-snap shadow frustum center in 1m steps to prevent shadow swimming while walking
+    const snapX = Math.round(playerPos.x)
+    const snapZ = Math.round(playerPos.z)
+    this.sunLight.target.position.set(snapX, 0, snapZ)
     this.sunLight.target.updateMatrixWorld()
-    this.sunLight.position.copy(playerPos).addScaledVector(this.sunDirection, 55)
+    this.sunLight.position.set(snapX, 0, snapZ).addScaledVector(this.sunDirection, 55)
     this.sunLight.color.set(palette.sunColor)
     this.sunLight.intensity = palette.sunIntensity
 
@@ -311,16 +352,34 @@ export class AtmosphereSystem {
       this.shootingStarMat.opacity = 0
     }
 
+    // Drifting golden atmospheric dust motes
+    const moteVisible = weather === 'clear' || weather === 'mist'
+    this.motes.visible = moteVisible
+    if (moteVisible) {
+      this.moteMat.opacity = weather === 'mist' ? 0.28 : (1 - this.nightFactor * 0.55) * 0.34
+      this.moteMat.color.set(this.nightFactor > 0.6 ? '#b8d8ff' : '#fff0c4')
+      const attr = this.motes.geometry.getAttribute('position') as THREE.BufferAttribute
+      for (let i = 0; i < this.moteCount; i++) {
+        attr.setXYZ(
+          i,
+          playerPos.x + this.moteBase[i * 3] + Math.sin(elapsed * 0.32 + i) * 1.1,
+          this.moteBase[i * 3 + 1] + Math.sin(elapsed * 0.55 + i * 1.3) * 0.4,
+          playerPos.z + this.moteBase[i * 3 + 2] + Math.cos(elapsed * 0.28 + i) * 1.1
+        )
+      }
+      attr.needsUpdate = true
+    }
+
     const showPrecip = weather === 'rain' || weather === 'snow'
     this.rainPoints.visible = showPrecip
     if (showPrecip) {
       const mat = this.rainPoints.material as THREE.PointsMaterial
       const isSnow = weather === 'snow'
       mat.color.set(isSnow ? '#ffffff' : '#cfe3f5')
-      mat.size = isSnow ? 0.24 : 0.16
-      mat.opacity = isSnow ? 0.85 : 0.58
+      mat.size = isSnow ? 0.34 : 0.2
+      mat.opacity = isSnow ? 0.88 : 0.56
 
-      const fallSpeed = isSnow ? 2.4 : 17.5
+      const fallSpeed = isSnow ? 2.3 : 17.5
       const posAttr = this.rainPoints.geometry.getAttribute('position') as THREE.BufferAttribute
       for (let i = 0; i < this.rainCount; i++) {
         let y = this.rainPositions[i * 3 + 1] - dt * fallSpeed
@@ -351,5 +410,7 @@ export class AtmosphereSystem {
     this.shootingStarMat.dispose()
     this.rainPoints.geometry.dispose()
     ;(this.rainPoints.material as THREE.Material).dispose()
+    this.motes.geometry.dispose()
+    this.moteMat.dispose()
   }
 }

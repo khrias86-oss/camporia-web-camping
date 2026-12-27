@@ -110,7 +110,8 @@ export class PlayerController {
     headBobEnabled: boolean,
     getTerrainHeight: (x: number, z: number) => number,
     canWalkAt: (x: number, z: number) => boolean,
-    wearingRaincoat = false
+    wearingRaincoat = false,
+    isSpaceBiome = false
   ): void {
     this.avatar.setVisible(!hideAvatar)
 
@@ -127,7 +128,7 @@ export class PlayerController {
       this.headingYaw = seatTransform.rotY
       this.avatar.root.position.copy(this.position)
       this.avatar.root.rotation.y = this.headingYaw
-      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat)
+      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome)
       return
     }
 
@@ -206,7 +207,15 @@ export class PlayerController {
 
     this.avatar.root.position.copy(this.position)
     this.avatar.root.rotation.y = this.headingYaw
-    this.avatar.updatePose(dt, elapsed, this.currentSpeed, false, holdingMarshmallow, wearingRaincoat)
+    this.avatar.updatePose(
+      dt,
+      elapsed,
+      this.currentSpeed,
+      false,
+      holdingMarshmallow,
+      wearingRaincoat,
+      isSpaceBiome
+    )
   }
 
   public dispose(scene: THREE.Scene): void {

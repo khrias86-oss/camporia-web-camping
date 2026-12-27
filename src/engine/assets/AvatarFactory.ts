@@ -10,7 +10,8 @@ export interface CamperAvatarHandle {
     moveSpeed: number,
     isSeated: boolean,
     holdingMarshmallow: boolean,
-    wearingRaincoat?: boolean
+    wearingRaincoat?: boolean,
+    isSpaceBiome?: boolean
   ): void
   dispose(): void
 }
@@ -108,7 +109,33 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), eyeMat)
   eyeR.position.set(0.075, 0.02, 0.19)
 
-  headGroup.add(head, beanie, pom, eyeL, eyeR)
+  // Translucent Glass Lunar Helmet (automatically worn when camping on the Moon!)
+  const spaceHelmetGroup = new THREE.Group()
+  const helmetGlass = new THREE.Mesh(
+    new THREE.SphereGeometry(0.31, 16, 12),
+    new THREE.MeshStandardMaterial({
+      color: '#bfe8ff',
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.08,
+      metalness: 0.2,
+    })
+  )
+  helmetGlass.position.y = 0.04
+  const helmetCollar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.22, 0.036, 6, 16),
+    new THREE.MeshStandardMaterial({
+      color: '#5ce8e0',
+      emissive: '#3ad4cc',
+      emissiveIntensity: 1.2,
+    })
+  )
+  helmetCollar.rotation.x = Math.PI / 2
+  helmetCollar.position.y = -0.18
+  spaceHelmetGroup.add(helmetGlass, helmetCollar)
+  spaceHelmetGroup.visible = false
+
+  headGroup.add(head, beanie, pom, eyeL, eyeR, spaceHelmetGroup)
   bodyPivot.add(headGroup)
 
   const leftArmPivot = new THREE.Group()
@@ -151,13 +178,22 @@ export function createCamperAvatar(): CamperAvatarHandle {
     setVisible(visible: boolean) {
       root.visible = visible
     },
-    updatePose(dt, elapsed, moveSpeed, isSeated, holdingMarshmallow, wearingRaincoat = false) {
+    updatePose(
+      dt,
+      elapsed,
+      moveSpeed,
+      isSeated,
+      holdingMarshmallow,
+      wearingRaincoat = false,
+      isSpaceBiome = false
+    ) {
       skewerGroup.visible = holdingMarshmallow
-      raincoatGroup.visible = wearingRaincoat
-      leftArm.material = wearingRaincoat ? raincoatMat : jacketMat
-      rightArm.material = wearingRaincoat ? raincoatMat : jacketMat
-      beanie.visible = !wearingRaincoat
-      pom.visible = !wearingRaincoat
+      raincoatGroup.visible = wearingRaincoat && !isSpaceBiome
+      spaceHelmetGroup.visible = isSpaceBiome
+      leftArm.material = wearingRaincoat && !isSpaceBiome ? raincoatMat : jacketMat
+      rightArm.material = wearingRaincoat && !isSpaceBiome ? raincoatMat : jacketMat
+      beanie.visible = !wearingRaincoat && !isSpaceBiome
+      pom.visible = !wearingRaincoat && !isSpaceBiome
 
       if (isSeated) {
         bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, -0.26, Math.min(1, dt * 10))
@@ -173,8 +209,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
         return
       }
 
-      bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, 0, Math.min(1, dt * 10))
-
       if (moveSpeed > 0.15) {
         walkPhase += dt * (4.5 + moveSpeed * 1.15)
         const swing = Math.sin(walkPhase) * 0.62
@@ -182,8 +216,13 @@ export function createCamperAvatar(): CamperAvatarHandle {
         rightLegPivot.rotation.x = -swing
         leftArmPivot.rotation.x = -swing * 0.78
         rightArmPivot.rotation.x = holdingMarshmallow ? -1.1 : swing * 0.78
-        bodyPivot.position.y = Math.abs(Math.sin(walkPhase)) * 0.055
+        bodyPivot.position.y = Math.abs(Math.sin(walkPhase)) * (isSpaceBiome ? 0.12 : 0.055)
       } else {
+        bodyPivot.position.y = THREE.MathUtils.lerp(
+          bodyPivot.position.y,
+          Math.sin(elapsed * 1.8) * 0.015,
+          Math.min(1, dt * 8)
+        )
         leftLegPivot.rotation.x = THREE.MathUtils.lerp(leftLegPivot.rotation.x, 0, Math.min(1, dt * 8))
         rightLegPivot.rotation.x = THREE.MathUtils.lerp(rightLegPivot.rotation.x, 0, Math.min(1, dt * 8))
         leftArmPivot.rotation.x = THREE.MathUtils.lerp(leftArmPivot.rotation.x, 0, Math.min(1, dt * 8))

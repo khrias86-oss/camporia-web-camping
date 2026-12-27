@@ -8,6 +8,7 @@ export interface ProceduralTextureSet {
   fabricMap: THREE.CanvasTexture
   woodMap: THREE.CanvasTexture
   earthAlbedo: THREE.CanvasTexture
+  softGlowMap: THREE.CanvasTexture
   dispose(): void
 }
 
@@ -168,6 +169,18 @@ export function getProceduralTextures(): ProceduralTextureSet {
   earthAlbedo.colorSpace = THREE.SRGBColorSpace
   earthAlbedo.needsUpdate = true
 
+  // 8. Soft Radial Glow Sprite (upgrades square point particles into round embers, stars, fireflies & snowflakes!)
+  const [dotCanvas, dotCtx] = makeCanvas(64, 64)
+  const rad = dotCtx.createRadialGradient(32, 32, 2, 32, 32, 30)
+  rad.addColorStop(0, 'rgba(255, 255, 255, 1)')
+  rad.addColorStop(0.35, 'rgba(255, 255, 255, 0.82)')
+  rad.addColorStop(0.7, 'rgba(255, 255, 255, 0.22)')
+  rad.addColorStop(1, 'rgba(255, 255, 255, 0)')
+  dotCtx.fillStyle = rad
+  dotCtx.fillRect(0, 0, 64, 64)
+  const softGlowMap = new THREE.CanvasTexture(dotCanvas)
+  softGlowMap.needsUpdate = true
+
   cached = {
     grassBump,
     sandBump,
@@ -176,6 +189,7 @@ export function getProceduralTextures(): ProceduralTextureSet {
     fabricMap,
     woodMap,
     earthAlbedo,
+    softGlowMap,
     dispose() {
       grassBump.dispose()
       sandBump.dispose()
@@ -184,6 +198,7 @@ export function getProceduralTextures(): ProceduralTextureSet {
       fabricMap.dispose()
       woodMap.dispose()
       earthAlbedo.dispose()
+      softGlowMap.dispose()
       cached = null
     },
   }

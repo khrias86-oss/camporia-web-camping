@@ -3,6 +3,8 @@ import {
   Eye,
   Flame,
   Focus,
+  Footprints,
+  Gift,
   Heart,
   MessageCircle,
   Moon,
@@ -17,9 +19,18 @@ import {
 import { useEffect, useState } from 'react'
 import { CONSTELLATIONS } from '../config/constellations'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
-import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
 import {
+  generateVisitorDialogue,
+  SNACK_CATALOG,
+  VISITOR_BY_BIOME,
+  type DialogueTopic,
+  type SnackId,
+} from '../engine/BiomeVisitorSystem'
+import {
+  getAnimalBondLevel,
+  getAnimalBondTitle,
   useGameStore,
+  type AnimalBehaviorMode,
   type CoffeeBlendType,
   type FireColorMode,
   type PotDishType,
@@ -29,7 +40,11 @@ import { BiomeMiniGames } from './BiomeMiniGames'
 interface ActivityPanelProps {
   onInteract: () => void
   onCelebrateVisitor: () => void
+  onFeedAnimal: (snackId: SnackId) => void
+  onPetAnimal: () => { reply: string; leveledUp: boolean; nextLevel: number } | undefined
+  onSetAnimalBehavior: (mode: AnimalBehaviorMode) => void
   onPlayNote: (freq: number) => void
+  onBondLevelUpSound: () => void
   onFireWhoosh: () => void
   onAimSky: (yaw: number, pitch: number) => void
 }
@@ -54,14 +69,31 @@ const COFFEE_OPTIONS: Array<{ id: CoffeeBlendType; label: string; aroma: string 
   { id: 'herbal', label: '캐모마일 티', aroma: '밤에도 편안한 은은한 허브 향' },
 ]
 
+const DIALOGUE_TOPICS: Array<{ id: DialogueTopic; label: string }> = [
+  { id: 'scenery', label: '풍경 이야기' },
+  { id: 'mood', label: '기분 묻기' },
+  { id: 'secret', label: '비밀 이야기' },
+]
+
+const BEHAVIOR_OPTIONS: Array<{ id: AnimalBehaviorMode; label: string }> = [
+  { id: 'patrol', label: '자유 산책' },
+  { id: 'follow', label: '같이 걷기' },
+  { id: 'rest', label: '불멍 휴식' },
+]
+
 export function ActivityPanel({
   onInteract,
   onCelebrateVisitor,
+  onFeedAnimal,
+  onPetAnimal,
+  onSetAnimalBehavior,
   onPlayNote,
+  onBondLevelUpSound,
   onFireWhoosh,
   onAimSky,
 }: ActivityPanelProps) {
   const nearby = useGameStore((s) => s.nearbyInteraction)
+  const nearbyAnimal = useGameStore((s) => s.nearbyAnimal)
   const hoveredGear = useGameStore((s) => s.hoveredGear)
   const activeActivity = useGameStore((s) => s.activeActivity)
   const cameraMode = useGameStore((s) => s.cameraMode)
@@ -76,6 +108,13 @@ export function ActivityPanel({
   const coffeeBrewProgress = useGameStore((s) => s.coffeeBrewProgress)
   const coffeeReady = useGameStore((s) => s.coffeeReady)
   const discoveredConstellations = useGameStore((s) => s.discoveredConstellations)
+  const animalBonds = useGameStore((s) => s.animalBonds)
+  const animalGiftsClaimed = useGameStore((s) => s.animalGiftsClaimed)
+  const animalBehavior = useGameStore((s) => s.animalBehavior)
+  const animalStatusLabel = useGameStore((s) => s.animalStatusLabel)
+  const animalFocusMode = useGameStore((s) => s.animalFocusMode)
+  const wearingRaincoat = useGameStore((s) => s.wearingRaincoat)
+  const snowmanBuilt = useGameStore((s) => s.snowmanBuilt)
   const biomeId = useGameStore((s) => s.biomeId)
   const hour = useGameStore((s) => s.hour)
   const weather = useGameStore((s) => s.weather)
@@ -86,6 +125,8 @@ export function ActivityPanel({
   const stokeFire = useGameStore((s) => s.stokeFire)
   const throwFirePowder = useGameStore((s) => s.throwFirePowder)
   const setFireFocusMode = useGameStore((s) => s.setFireFocusMode)
+  const setAnimalFocusMode = useGameStore((s) => s.setAnimalFocusMode)
+  const claimAnimalGift = useGameStore((s) => s.claimAnimalGift)
   const togglePotCooking = useGameStore((s) => s.togglePotCooking)
   const setPotDish = useGameStore((s) => s.setPotDish)
   const setCoffeeBlend = useGameStore((s) => s.setCoffeeBlend)
@@ -101,11 +142,23 @@ export function ActivityPanel({
   const [roastingHeld, setRoastingHeld] = useState(false)
   const [pouringHeld, setPouringHeld] = useState(false)
   const [wishText, setWishText] = useState('')
-  const [visitorReply, setVisitorReply] = useState<string | null>(null)
+  const [replyState, setReplyState] = useState<{ biomeId: string; text: string } | null>(null)
   const [selectedConstId, setSelectedConstId] = useState<string>(CONSTELLATIONS[0].id)
 
   const currentVisitor = VISITOR_BY_BIOME[biomeId] ?? VISITOR_BY_BIOME.mountain
   const selectedConst = CONSTELLATIONS.find((c) => c.id === selectedConstId) ?? CONSTELLATIONS[0]
+  const bondPoints = animalBonds[biomeId] ?? 0
+  const bondLevel = getAnimalBondLevel(bondPoints)
+  const bondTitle = getAnimalBondTitle(bondLevel)
+  const giftClaimed = animalGiftsClaimed.includes(biomeId)
+  const visitorReply = replyState?.biomeId === biomeId ? replyState.text : null
+
+  // Determine highest-priority diegetic [E] prompt between nearby roaming animal and nearby gear
+  const promptAnimal =
+    nearbyAnimal && (!nearby || nearbyAnimal.distance <= nearby.distance + 0.6) ? nearbyAnimal : null
+  const promptLabel = promptAnimal
+    ? `${promptAnimal.emoji} ${promptAnimal.name}와 교감하기`
+    : nearby?.label ?? null
 
   useEffect(() => {
     if (!roastingHeld || activeActivity !== 'marshmallow') return
@@ -126,7 +179,7 @@ export function ActivityPanel({
         setCoffeeReady(true)
         onPlayNote(659.25)
         const blendInfo = COFFEE_OPTIONS.find((b) => b.id === useGameStore.getState().coffeeBlend)
-        showToast(`☕ ${blendInfo?.label ?? '핸드드립'} 완성! 1인칭 시점에서는 머그컵을 손에 들고 감상할 수 있어요`)
+        showToast(`☕ ${blendInfo?.label ?? '핸드드립'} 완성! 1인칭 시점에서는 김이 모락모락 나는 머그컵을 볼 수 있어요`)
       }
     }, 50)
     return () => window.clearInterval(id)
@@ -151,7 +204,7 @@ export function ActivityPanel({
     <>
       {hoveredGear && !activeActivity && (
         <div className="hover-gear-badge glass-panel">
-          <span>클릭 · {hoveredGear.label}</span>
+          <span>{hoveredGear.isVisitor ? hoveredGear.label : `클릭 · ${hoveredGear.label}`}</span>
         </div>
       )}
 
@@ -194,8 +247,8 @@ export function ActivityPanel({
         </div>
       )}
 
-      {/* Diegetic World Interaction Prompt */}
-      {nearby && !activeActivity && cameraMode !== 'seated' && cameraMode !== 'tent_rest' && (
+      {/* Diegetic World Interaction Prompt (Prioritizes closest of Animal Companion or Camping Gear) */}
+      {promptLabel && !activeActivity && cameraMode !== 'seated' && cameraMode !== 'tent_rest' && (
         <button
           id="btn-interact-nearby"
           type="button"
@@ -203,7 +256,7 @@ export function ActivityPanel({
           onClick={onInteract}
         >
           <span className="key-cap">E</span>
-          <span>{nearby.label}</span>
+          <span>{promptLabel}</span>
         </button>
       )}
 
@@ -564,21 +617,24 @@ export function ActivityPanel({
         </aside>
       )}
 
-      {/* Serendipitous Biome Animal Visitor Dialogue Card */}
+      {/* v2.2 Deep Animal Companion Card: Autonomous Roaming, 3D Snack Toss, Petting, Context Chat, Behavior & Keepsake */}
       {activeActivity === 'visitor' && (
-        <aside className="activity-card glass-strong" id="activity-visitor" aria-label="동물 친구 대화">
-          <div className="activity-header">
+        <aside className="activity-card glass-strong" id="activity-visitor" aria-label="동물 친구 교감">
+          <div className="activity-header" style={{ marginBottom: 8 }}>
             <div className="activity-title">
-              <span style={{ fontSize: 19 }}>{currentVisitor.emoji}</span>
-              <span>
-                {currentVisitor.name} · {currentVisitor.species}
-              </span>
+              <span style={{ fontSize: 20 }}>{currentVisitor.emoji}</span>
+              <div>
+                <div>
+                  {currentVisitor.name} · {currentVisitor.species}
+                </div>
+                <div className="animal-live-status">{animalStatusLabel}</div>
+              </div>
             </div>
             <button
               type="button"
               className="close-btn"
               onClick={() => {
-                setVisitorReply(null)
+                setAnimalFocusMode(false)
                 setActiveActivity(null)
               }}
               aria-label="닫기"
@@ -586,7 +642,22 @@ export function ActivityPanel({
               <X size={15} />
             </button>
           </div>
-          <div className="visitor-reply-box">
+
+          {/* Friendship Bond Gauge */}
+          <div className="bond-box">
+            <div className="bond-top">
+              <span>
+                💛 친밀도 Lv.{bondLevel} · {bondTitle}
+              </span>
+              <span className="bond-pts">{bondPoints}/100</span>
+            </div>
+            <div className="bond-bar-track">
+              <div className="bond-bar-fill" style={{ width: `${bondPoints}%` }} />
+            </div>
+          </div>
+
+          {/* Speech Bubble */}
+          <div className="visitor-reply-box" id="visitor-dialogue-box">
             {visitorReply ?? (
               <>
                 “{currentVisitor.greetings[0]}”
@@ -595,45 +666,160 @@ export function ActivityPanel({
               </>
             )}
           </div>
-          <div className="activity-actions">
+
+          {/* Animal Close-Up Focus Camera */}
+          <button
+            id="btn-animal-focus"
+            type="button"
+            className={`act-btn ${animalFocusMode ? 'primary' : ''}`}
+            style={{ marginBottom: 10 }}
+            onClick={() => setAnimalFocusMode(!animalFocusMode)}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <Focus size={14} />
+              {animalFocusMode ? `${currentVisitor.name} 가까이 보기 중 (해제)` : `${currentVisitor.name} 가까이 보기`}
+            </span>
+          </button>
+
+          {/* 3D Snack Tossing Section */}
+          <div className="sub-label">🍽️ 3D 간식 던져주기 (달려가서 먹고 반응해요!)</div>
+          <div className="snack-grid">
+            {currentVisitor.snackOptions.map((snackId) => {
+              const snack = SNACK_CATALOG[snackId]
+              const isFav = snackId === currentVisitor.favoriteSnack
+              return (
+                <button
+                  key={snackId}
+                  id={`btn-snack-${snackId}`}
+                  type="button"
+                  className="snack-btn"
+                  title={snack.desc}
+                  onClick={() => {
+                    onFeedAnimal(snackId)
+                    setReplyState({
+                      biomeId,
+                      text: isFav
+                        ? `“${currentVisitor.favoriteReply}”`
+                        : `“${currentVisitor.likedReply}”`,
+                    })
+                  }}
+                >
+                  <span className="snack-emoji">{snack.emoji}</span>
+                  <span className="snack-name">{snack.name}</span>
+                  {isFav && bondLevel >= 2 && <span className="snack-fav-tag">★ 최애</span>}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Petting + Multi-Topic Context Dialogue */}
+          <div className="activity-actions" style={{ marginTop: 10 }}>
             <button
+              id="btn-pet-animal"
               type="button"
               className="act-btn primary"
               onClick={() => {
-                onCelebrateVisitor()
-                setVisitorReply(`“${currentVisitor.treatReply}”`)
+                const res = onPetAnimal()
+                if (res) {
+                  setReplyState({ biomeId, text: `“${res.reply}”` })
+                }
               }}
             >
               <Heart size={15} />
-              <span>{currentVisitor.treatLabel}</span>
+              <span>따뜻하게 쓰다듬어 주기 (+8)</span>
             </button>
-            <button
-              type="button"
-              className="act-btn"
-              onClick={() => {
-                onCelebrateVisitor()
-                setVisitorReply(`“${currentVisitor.chatReply}”`)
-              }}
-            >
-              <span>조금 더 이야기 나누기</span>
-              <MessageCircle size={14} />
-            </button>
-            <button
-              type="button"
-              className="act-btn"
-              onClick={() => {
-                addJournalEntry({
-                  biomeId,
-                  biomeName: BiomeRegistry.get(biomeId).name,
-                  hour,
-                  weather,
-                  note: currentVisitor.journalMemory,
-                })
-              }}
-            >
-              <span>이 만남을 캠핑 일지에 기록</span>
-              <Sparkles size={14} />
-            </button>
+
+            <div className="sub-label" style={{ marginTop: 4 }}>
+              <MessageCircle size={11} style={{ display: 'inline', marginRight: 4 }} />
+              날씨·시간·불꽃에 반응하는 대화 주제
+            </div>
+            <div className="mini-tab-row" style={{ marginBottom: 4 }}>
+              {DIALOGUE_TOPICS.map((t) => (
+                <button
+                  key={t.id}
+                  id={`btn-talk-${t.id}`}
+                  type="button"
+                  className="mini-tab"
+                  onClick={() => {
+                    onCelebrateVisitor()
+                    const line = generateVisitorDialogue({
+                      biomeId,
+                      topic: t.id,
+                      weather,
+                      hour,
+                      fireColorMode,
+                      bondLevel,
+                      wearingRaincoat,
+                      snowmanBuilt,
+                    })
+                    setReplyState({ biomeId, text: `“${line}”` })
+                  }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Companion Behavior Mode Switcher */}
+            <div className="sub-label" style={{ marginTop: 2 }}>
+              <Footprints size={11} style={{ display: 'inline', marginRight: 4 }} />
+              {currentVisitor.name}의 행동
+            </div>
+            <div className="mini-tab-row" style={{ marginBottom: 4 }}>
+              {BEHAVIOR_OPTIONS.map((b) => (
+                <button
+                  key={b.id}
+                  id={`btn-animal-mode-${b.id}`}
+                  type="button"
+                  className={`mini-tab ${animalBehavior === b.id ? 'active' : ''}`}
+                  onClick={() => onSetAnimalBehavior(b.id)}
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Lv.3+ Keepsake Gift */}
+            {bondLevel >= 3 && !giftClaimed ? (
+              <button
+                id="btn-claim-gift"
+                type="button"
+                className="act-btn primary"
+                onClick={() => {
+                  const ok = claimAnimalGift(
+                    biomeId,
+                    currentVisitor.keepsake.name,
+                    currentVisitor.keepsake.emoji
+                  )
+                  if (ok) {
+                    onBondLevelUpSound()
+                    onCelebrateVisitor()
+                    setReplyState({
+                      biomeId,
+                      text: `“우리 소중한 우정의 증표야! ${currentVisitor.keepsake.emoji} [${currentVisitor.keepsake.name}] — ${currentVisitor.keepsake.story}”`,
+                    })
+                    addJournalEntry({
+                      biomeId,
+                      biomeName: BiomeRegistry.get(biomeId).name,
+                      hour,
+                      weather,
+                      note: `${currentVisitor.keepsake.emoji} ${currentVisitor.name}에게 보답 선물 [${currentVisitor.keepsake.name}]을(를) 받았다!`,
+                    })
+                  }
+                }}
+              >
+                <Gift size={15} />
+                <span>
+                  {currentVisitor.keepsake.emoji} {currentVisitor.keepsake.name} 선물 받기!
+                </span>
+              </button>
+            ) : (
+              <div className="keepsake-hint">
+                {giftClaimed
+                  ? `${currentVisitor.keepsake.emoji} 보답 선물 [${currentVisitor.keepsake.name}] 보관 중`
+                  : `🎁 친밀도 Lv.3 달성 시 ${currentVisitor.name}의 특별한 보답 선물이 열립니다`}
+              </div>
+            )}
           </div>
         </aside>
       )}

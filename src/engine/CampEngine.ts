@@ -6,16 +6,23 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { SoundscapeEngine } from '../audio/SoundscapeEngine'
 import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
-import { useGameStore, type PhotoFilter, type PlacedGearItem } from '../store/gameStore'
+import {
+  getAnimalBondTitle,
+  useGameStore,
+  type AnimalBehaviorMode,
+  type PhotoFilter,
+  type PlacedGearItem,
+} from '../store/gameStore'
 import { createCampSnowman } from './assets/AvatarFactory'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
 import { disposeObjectTree } from './biomes/paletteHelper'
 import type { BiomePlugin, BiomeRuntimeHandle } from './biomes/types'
-import { BiomeVisitorSystem } from './BiomeVisitorSystem'
+import { BiomeVisitorSystem, SNACK_CATALOG, type SnackId } from './BiomeVisitorSystem'
 import { CameraRig } from './CameraRig'
 import { PlayerController } from './PlayerController'
 import { UnpackSystem } from './UnpackSystem'
+import { josa } from '../utils/korean'
 
 export class CampEngine {
   private readonly container: HTMLElement
@@ -112,6 +119,11 @@ export class CampEngine {
         const items = state.biomeGearMap[state.biomeId] ?? []
         this.unpack.syncFromStore(items)
       }
+      if (state.animalFocusMode && !prev.animalFocusMode) {
+        // Swing smoothly to an adorable front-3/4 portrait angle facing the animal!
+        const frontYaw = this.visitor.getFacingYaw() + Math.PI - 0.35
+        this.cameraRig.setYawPitch(frontYaw, -0.04)
+      }
       if (state.pendingPhotoCapture && !prev.pendingPhotoCapture) {
         this.handlePhotoCapture(state.photoFilter)
       }
@@ -137,6 +149,11 @@ export class CampEngine {
       this.activeBiomeHandle.dispose()
       this.activeBiomeHandle = null
     }
+    if (this.campSnowman) {
+      this.scene.remove(this.campSnowman)
+      disposeObjectTree(this.campSnowman)
+      this.campSnowman = null
+    }
 
     this.activeBiome = BiomeRegistry.get(biomeId)
     this.activeBiomeId = this.activeBiome.id
@@ -155,7 +172,64 @@ export class CampEngine {
   public celebrateVisitor(): void {
     this.visitor.triggerHappyJump()
     this.audio.unlock()
+    this.audio.playAnimalVoice(this.activeBiome.id, 'happy')
+  }
+
+  public feedAnimal(snackId: SnackId): void {
+    const store = useGameStore.getState()
+    const profile = this.visitor.getProfile()
+    const snack = SNACK_CATALOG[snackId]
+    this.audio.unlock()
+    this.audio.playSnackToss()
+    this.visitor.tossSnack(this.player.position, snackId, (x, z) =>
+      this.activeBiome.getTerrainHeight(x, z)
+    )
+    store.showToast(`${snack.emoji} ${profile.name}에게 ${josa(snack.name, '을', '를')} 던져주었습니다!`)
+  }
+
+  public petAnimal(): { reply: string; leveledUp: boolean; nextLevel: number } {
+    const store = useGameStore.getState()
+    const profile = this.visitor.getProfile()
+    this.audio.unlock()
+    this.audio.playAnimalVoice(this.activeBiome.id, 'pet')
+    this.visitor.triggerPetReaction()
+    const res = store.addAnimalBond(this.activeBiome.id, 8)
+    const leveledUp = res.nextLevel > res.prevLevel
+    if (leveledUp) {
+      this.audio.playBondLevelUp()
+      this.visitor.spawnEmoteBurst('⭐', 5)
+      store.showToast(
+        `${profile.emoji} ${josa(profile.name, '과', '와')} 친밀도 Lv.${res.nextLevel} [${getAnimalBondTitle(res.nextLevel)}] 달성!`
+      )
+    }
+    const reply = profile.petReplies[Math.floor(Math.random() * profile.petReplies.length)]
+    return { reply, leveledUp, nextLevel: res.nextLevel }
+  }
+
+  public setAnimalBehaviorMode(mode: AnimalBehaviorMode): void {
+    const store = useGameStore.getState()
+    const profile = this.visitor.getProfile()
+    store.setAnimalBehavior(mode)
+    this.audio.unlock()
+    this.audio.playAnimalVoice(this.activeBiome.id, 'greet')
+    const nameSubject = josa(profile.name, '이', '가')
+    const labels: Record<AnimalBehaviorMode, string> = {
+      patrol: `${profile.emoji} ${nameSubject} 캠핑장 산책로를 자유롭게 거닙니다`,
+      follow: `${profile.emoji} ${nameSubject} 당신 곁을 따라 함께 산책합니다!`,
+      rest: `${profile.emoji} ${nameSubject} 모닥불 옆에서 포근하게 쉬러 갑니다`,
+    }
+    store.showToast(labels[mode])
+  }
+
+  public removeGearById(instanceId: string): void {
+    const store = useGameStore.getState()
+    const items = store.biomeGearMap[this.activeBiome.id] ?? []
+    const found = items.find((g) => g.instanceId === instanceId)
+    if (!found) return
+    store.removePlacedGear(instanceId)
+    this.audio.unlock()
     this.audio.playUnpackPop()
+    store.showToast(`${josa(GEAR_BY_ID[found.itemId].name, '을', '를')} 가방에 수납했습니다`)
   }
 
   public applyRecommendedPreset(): void {
@@ -173,9 +247,10 @@ export class CampEngine {
       placedAt: now + idx,
     }))
     store.replaceCurrentBiomeGear(items)
+    store.unlockCozyMoment('first_camp')
     this.audio.unlock()
     this.audio.playUnpackPop()
-    store.showToast(`${this.activeBiome.name} 추천 감성 캠프 세팅을 펼쳤습니다! 의자나 텐트를 직접 클릭해 보세요`)
+    store.showToast(`${this.activeBiome.name} 추천 감성 캠프 세팅을 펼쳤습니다! 장비를 클릭하거나 우클릭으로 수납하세요`)
   }
 
   /** Direct interaction handler used by both 3D clicking AND [E] key */
@@ -222,11 +297,24 @@ export class CampEngine {
     this.cameraRig.setYawPitch(yaw, pitch)
   }
 
+  public openVisitorInteraction(): void {
+    const store = useGameStore.getState()
+    this.audio.unlock()
+    this.audio.playAnimalVoice(this.activeBiome.id, 'greet')
+    this.visitor.spawnEmoteBurst('🎵', 2)
+    store.setActiveActivity('visitor')
+  }
+
   public triggerNearbyInteraction(): void {
     const store = useGameStore.getState()
-    const near = store.nearbyInteraction
-    if (!near) return
-    this.interactWithGear(near.instanceId, near.itemId)
+    const nearGear = store.nearbyInteraction
+    const nearAnimal = store.nearbyAnimal
+    if (nearAnimal && (!nearGear || nearAnimal.distance <= nearGear.distance + 0.6)) {
+      this.openVisitorInteraction()
+      return
+    }
+    if (!nearGear) return
+    this.interactWithGear(nearGear.instanceId, nearGear.itemId)
   }
 
   public setVirtualJoystick(x: number, z: number): void {
@@ -258,23 +346,32 @@ export class CampEngine {
       ctx.drawImage(srcCanvas, 0, 0, out.width, out.height)
       ctx.filter = 'none'
 
-      ctx.fillStyle = 'rgba(255, 250, 240, 0.78)'
+      ctx.fillStyle = 'rgba(255, 250, 240, 0.82)'
       ctx.font = '600 16px "Fraunces", serif'
       ctx.textAlign = 'right'
       ctx.fillText(`CAMPORIA · ${this.activeBiome.name}`, out.width - 22, out.height - 18)
 
-      const dataUrl = out.toDataURL('image/jpeg', 0.86)
+      const fullDownloadUrl = out.toDataURL('image/jpeg', 0.88)
+
+      // Compact thumbnail for localStorage persistence so photo saves never exhaust storage quota
+      const thumb = document.createElement('canvas')
+      thumb.width = Math.min(720, out.width)
+      thumb.height = Math.round((thumb.width / Math.max(1, out.width)) * out.height)
+      const tCtx = thumb.getContext('2d')
+      tCtx?.drawImage(out, 0, 0, thumb.width, thumb.height)
+      const journalThumbUrl = tCtx ? thumb.toDataURL('image/jpeg', 0.72) : fullDownloadUrl
+
       store.addJournalEntry({
         biomeId: this.activeBiome.id,
         biomeName: this.activeBiome.name,
         hour: store.hour,
         weather: store.weather,
         note: `${this.activeBiome.name}에서 기록한 캠핑의 한 순간`,
-        imageDataUrl: dataUrl,
+        imageDataUrl: journalThumbUrl,
       })
 
       const a = document.createElement('a')
-      a.href = dataUrl
+      a.href = fullDownloadUrl
       a.download = `camporia-${this.activeBiome.id}-${Date.now()}.jpg`
       a.click()
     }
@@ -311,6 +408,8 @@ export class CampEngine {
       this.pointerMoved = true
       return
     }
+
+    if (e.button === 2) return
 
     this.isPointerDown = true
     this.pointerMoved = false
@@ -358,21 +457,25 @@ export class CampEngine {
           store.setHoveredGear({
             instanceId: hoveredVisitor.id,
             itemId: 'chair',
-            label: `${hoveredVisitor.emoji} ${hoveredVisitor.name} (${hoveredVisitor.species})와 대화하기`,
+            label: `${hoveredVisitor.emoji} ${hoveredVisitor.name} (${hoveredVisitor.species}) · 클릭하여 간식·교감`,
+            isVisitor: true,
           })
         }
         return
       }
 
-      const hit = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera)
+      const hit = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera, true)
       this.unpack.setHoveredInstance(hit?.instanceId ?? null)
       const prevHover = store.hoveredGear
       if (hit) {
         if (prevHover?.instanceId !== hit.instanceId) {
+          const spec = GEAR_BY_ID[hit.itemId]
           store.setHoveredGear({
             instanceId: hit.instanceId,
             itemId: hit.itemId,
-            label: GEAR_BY_ID[hit.itemId].interactionLabel ?? GEAR_BY_ID[hit.itemId].name,
+            label: spec.interactionLabel
+              ? `${spec.interactionLabel} · 우클릭 수납`
+              : `${spec.name} · 우클릭 수납`,
           })
         }
       } else if (prevHover) {
@@ -384,6 +487,25 @@ export class CampEngine {
     }
   }
 
+  private readonly onContextMenu = (e: MouseEvent): void => {
+    e.preventDefault()
+    const store = useGameStore.getState()
+    if (!store.hasEnteredWorld || store.activeModal || store.cameraMode === 'photo') return
+    if (store.selectedGearToPlace) {
+      store.selectGearToPlace(null)
+      return
+    }
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
+      -((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1
+    )
+    const picked = this.unpack.pickGearAt(ndc, this.cameraRig.camera, true)
+    if (picked) {
+      this.removeGearById(picked.instanceId)
+    }
+  }
+
   private readonly onPointerUp = (e: PointerEvent): void => {
     this.activeTouches.delete(e.pointerId)
     if (this.activeTouches.size < 2) {
@@ -392,7 +514,7 @@ export class CampEngine {
     if (!this.isPointerDown) return
     this.isPointerDown = false
 
-    if (this.pointerMoved) return
+    if (e.button === 2 || this.pointerMoved) return
 
     const store = useGameStore.getState()
     if (!store.hasEnteredWorld || store.activeModal || store.cameraMode === 'photo') return
@@ -426,11 +548,10 @@ export class CampEngine {
       return
     }
 
-    // 2. Direct 3D click on biome's serendipitous animal visitor!
+    // 2. Direct 3D click on biome's roaming animal companion!
     const pickedVisitor = this.visitor.pickVisitorAt(this.pointerNdc, this.cameraRig.camera)
     if (pickedVisitor) {
-      this.celebrateVisitor()
-      store.setActiveActivity('visitor')
+      this.openVisitorInteraction()
       return
     }
 
@@ -540,6 +661,7 @@ export class CampEngine {
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.onBlur)
     el.addEventListener('pointerdown', this.onPointerDown)
+    el.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('pointermove', this.onPointerMove)
     window.addEventListener('pointerup', this.onPointerUp)
     el.addEventListener('wheel', this.onWheel, { passive: false })
@@ -575,6 +697,8 @@ export class CampEngine {
 
     if (!store.hasEnteredWorld) {
       this.cameraRig.yaw += dt * 0.08
+    } else if (store.zenAutoOrbit && !this.isPointerDown) {
+      this.cameraRig.yaw += dt * 0.095
     }
 
     const isSeated = store.cameraMode === 'seated' && !!store.seatedChairId
@@ -601,7 +725,8 @@ export class CampEngine {
       store.headBobEnabled,
       (x, z) => this.activeBiome.getTerrainHeight(x, z),
       (x, z) => this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16,
-      store.wearingRaincoat
+      store.wearingRaincoat,
+      this.activeBiome.id === 'space'
     )
 
     // Weather- and biome-aware procedural footsteps synced to walk stride
@@ -630,6 +755,47 @@ export class CampEngine {
     }
 
     const firePos = this.unpack.getFirstFirepitPosition()
+
+    // Autonomous roaming animal companion AI + 3D snack eating & emotion reactions
+    this.visitor.update({
+      dt,
+      elapsed: this.elapsed,
+      hasEnteredWorld: store.hasEnteredWorld,
+      playerPos: this.player.position,
+      firePos,
+      behaviorMode: store.animalBehavior,
+      getTerrainHeight: (x, z) => this.activeBiome.getTerrainHeight(x, z),
+      onArrive: (profile) => {
+        store.showToast(profile.arrivalToast)
+      },
+      onEatStart: () => {
+        this.audio.playAnimalVoice(this.activeBiome.id, 'eat')
+      },
+      onEatComplete: (_snackId, isFavorite) => {
+        const profile = this.visitor.getProfile()
+        this.audio.playAnimalVoice(this.activeBiome.id, 'happy')
+        const delta = isFavorite ? 18 : 10
+        const res = store.addAnimalBond(this.activeBiome.id, delta)
+        if (res.nextLevel > res.prevLevel) {
+          this.audio.playBondLevelUp()
+          store.showToast(
+            `${profile.emoji} ${josa(profile.name, '과', '와')} 친밀도 Lv.${res.nextLevel} [${getAnimalBondTitle(res.nextLevel)}] 달성!`
+          )
+        } else {
+          store.showToast(
+            isFavorite
+              ? `${profile.emoji} ${profile.name}: “${profile.favoriteReply}” (+${delta})`
+              : `${profile.emoji} ${profile.name}: “${profile.likedReply}” (+${delta})`
+          )
+        }
+      },
+      onStatusChange: (label) => {
+        store.setAnimalStatusLabel(label)
+      },
+    })
+
+    const animalPos = this.visitor.getPosition()
+
     this.cameraRig.update(dt, {
       mode: store.cameraMode,
       seatedPerspective: store.seatedPerspective,
@@ -638,6 +804,8 @@ export class CampEngine {
       tentTransform,
       firePos,
       fireGazeActive: store.fireFocusMode,
+      animalPos,
+      animalFocusActive: store.animalFocusMode,
       stargazeActive: store.activeActivity === 'stargaze',
       headBobOffset: this.player.headBobOffset,
       getTerrainHeight: (x, z) => this.activeBiome.getTerrainHeight(x, z),
@@ -672,19 +840,6 @@ export class CampEngine {
       auroraBoost: store.auroraBoost,
     })
 
-    // Serendipitous animal visitor approach & greeting notification
-    this.visitor.update(
-      dt,
-      this.elapsed,
-      store.hasEnteredWorld,
-      items.length,
-      this.player.position,
-      (x, z) => this.activeBiome.getTerrainHeight(x, z),
-      (profile) => {
-        store.showToast(profile.arrivalToast)
-      }
-    )
-
     this.unpack.updateGhost(
       store.selectedGearToPlace,
       this.pointerNdc,
@@ -703,12 +858,34 @@ export class CampEngine {
       coffeeReady: store.coffeeReady,
     })
 
+    // Sync nearby gear & nearby roaming animal for diegetic [E] prompt
     const nearest =
       store.hasEnteredWorld && !store.selectedGearToPlace
         ? this.unpack.findNearestInteraction(this.player.position, items)
         : null
     if (nearest?.instanceId !== store.nearbyInteraction?.instanceId) {
       store.setNearbyInteraction(nearest)
+    }
+
+    if (store.hasEnteredWorld && !store.selectedGearToPlace && animalPos) {
+      const aDist = Math.hypot(this.player.position.x - animalPos.x, this.player.position.z - animalPos.z)
+      if (aDist <= 4.5) {
+        const profile = this.visitor.getProfile()
+        if (store.nearbyAnimal?.id !== profile.id || Math.abs((store.nearbyAnimal?.distance ?? 99) - aDist) > 0.4) {
+          store.setNearbyAnimal({
+            biomeId: profile.biomeId,
+            id: profile.id,
+            name: profile.name,
+            emoji: profile.emoji,
+            species: profile.species,
+            distance: aDist,
+          })
+        }
+      } else if (store.nearbyAnimal) {
+        store.setNearbyAnimal(null)
+      }
+    } else if (store.nearbyAnimal) {
+      store.setNearbyAnimal(null)
     }
 
     // Distance-attenuated fire loudness for subtle spatial immersion
@@ -744,6 +921,7 @@ export class CampEngine {
     window.removeEventListener('keyup', this.onKeyUp)
     window.removeEventListener('blur', this.onBlur)
     el.removeEventListener('pointerdown', this.onPointerDown)
+    el.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('pointerup', this.onPointerUp)
     el.removeEventListener('wheel', this.onWheel)

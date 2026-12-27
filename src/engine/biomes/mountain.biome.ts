@@ -462,9 +462,11 @@ export const mountainBiome: BiomePlugin = {
     ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3))
     const ffMat = new THREE.PointsMaterial({
       color: '#ffe37a',
-      size: 0.24,
+      map: textures.softGlowMap,
+      size: 0.34,
       transparent: true,
       opacity: 0,
+      alphaTest: 0.02,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })

@@ -54,10 +54,16 @@ export function GearDock({ onQuickSetup }: GearDockProps) {
 
   return (
     <div className="gear-dock-wrap" aria-label="캠핑 장비 언패킹 독">
+      {!selectedGearToPlace && !dockCollapsed && placed.length === 0 && (
+        <div className="arrival-hint-pill glass-panel">
+          ⛺ 아래에서 장비를 골라 지면을 클릭하거나 <strong>추천 세팅</strong>으로 1초 만에 캠프를 펼쳐보세요
+        </div>
+      )}
+
       {selectedGearToPlace && (
         <div className="placement-banner glass-strong">
           <span>
-            <strong>{GEAR_BY_ID[selectedGearToPlace].name}</strong> 설치 중 · 지면 클릭으로 펼치기
+            <strong>{GEAR_BY_ID[selectedGearToPlace].name}</strong> 설치 중 · 지면 클릭으로 펼치기 (우클릭 취소)
           </span>
           <button
             type="button"

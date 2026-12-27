@@ -289,14 +289,32 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3))
     const emberMat = new THREE.PointsMaterial({
       color: '#ffcf66',
-      size: 0.11,
+      map: textures.softGlowMap,
+      size: 0.17,
       transparent: true,
-      opacity: 0.95,
+      opacity: 0.96,
+      alphaTest: 0.02,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
     const embers = new THREE.Points(emberGeo, emberMat)
     root.add(embers)
+
+    // Subtle rising campfire woodsmoke wisps for cozy atmospheric depth
+    const smokeGroup = new THREE.Group()
+    const smokePuffs: THREE.Mesh[] = []
+    const smokeMat = new THREE.MeshBasicMaterial({
+      color: '#d8dde6',
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    })
+    for (let i = 0; i < 6; i++) {
+      const puff = new THREE.Mesh(new THREE.SphereGeometry(0.18, 7, 6), smokeMat)
+      smokeGroup.add(puff)
+      smokePuffs.push(puff)
+    }
+    root.add(smokeGroup)
 
     // Optional cooking tripod + boiling pot (with dish color!)
     const potRig = new THREE.Group()
@@ -346,6 +364,7 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
       const active = level > 0
       flameGroup.visible = active
       embers.visible = active
+      smokeGroup.visible = active
       potRig.visible = ctx.potCooking
 
       if (ctx.firePowderBurstSeq !== lastBurstSeq) {
@@ -411,6 +430,17 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
           attr.setY(i, y)
         }
         attr.needsUpdate = true
+
+        // Gentle curling woodsmoke wisps drifting high above the flames
+        smokePuffs.forEach((p, idx) => {
+          const t = (elapsed * 0.24 + idx / smokePuffs.length) % 1
+          p.position.set(
+            Math.sin(elapsed * 0.9 + idx * 1.3) * (0.14 + t * 0.45),
+            1.35 + t * 2.8,
+            Math.cos(elapsed * 0.75 + idx) * (0.12 + t * 0.35)
+          )
+          p.scale.setScalar(0.65 + t * 1.65)
+        })
       } else {
         ashMat.emissiveIntensity = 0.05
         fireLight.intensity = 0

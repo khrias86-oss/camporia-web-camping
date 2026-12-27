@@ -19,10 +19,12 @@ import {
   VolumeX,
 } from 'lucide-react'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
-import { useGameStore } from '../store/gameStore'
+import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
+import { getAnimalBondLevel, useGameStore } from '../store/gameStore'
 
 interface TopBarProps {
   onToggleZenMode: () => void
+  onOpenVisitor: () => void
 }
 
 function formatHour(hour: number): string {
@@ -31,7 +33,14 @@ function formatHour(hour: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
-export function TopBar({ onToggleZenMode }: TopBarProps) {
+function blurClick(fn: () => void) {
+  return (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.currentTarget.blur()
+    fn()
+  }
+}
+
+export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
   const biomeId = useGameStore((s) => s.biomeId)
   const cameraMode = useGameStore((s) => s.cameraMode)
   const seatedPerspective = useGameStore((s) => s.seatedPerspective)
@@ -39,6 +48,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
   const weather = useGameStore((s) => s.weather)
   const audioMuted = useGameStore((s) => s.audioMuted)
   const activeActivity = useGameStore((s) => s.activeActivity)
+  const animalBonds = useGameStore((s) => s.animalBonds)
 
   const setPerspective = useGameStore((s) => s.setPerspective)
   const setCameraMode = useGameStore((s) => s.setCameraMode)
@@ -46,9 +56,10 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
   const setWeather = useGameStore((s) => s.setWeather)
   const setActiveModal = useGameStore((s) => s.setActiveModal)
   const setActiveActivity = useGameStore((s) => s.setActiveActivity)
-  const toggleMute = useGameStore((s) => s.toggleMute)
 
   const biome = BiomeRegistry.get(biomeId)
+  const visitor = VISITOR_BY_BIOME[biomeId] ?? VISITOR_BY_BIOME.mountain
+  const bondLevel = getAnimalBondLevel(animalBonds[biomeId] ?? 0)
   const isFirstPerson =
     cameraMode === 'first_person' ||
     cameraMode === 'tent_rest' ||
@@ -62,7 +73,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-open-maps"
           type="button"
           className="pill-btn glass-panel"
-          onClick={() => setActiveModal('maps')}
+          onClick={blurClick(() => setActiveModal('maps'))}
           title="캠핑장 변경"
         >
           <span className="biome-pill-dot" style={{ background: biome.accentColor }} />
@@ -86,7 +97,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           <button
             type="button"
             className={`mini-seg-btn ${hour >= 5 && hour < 9 ? 'active' : ''}`}
-            onClick={() => setHour(6.0)}
+            onClick={blurClick(() => setHour(6.0))}
             title="새벽"
           >
             <Sunrise size={15} />
@@ -94,7 +105,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           <button
             type="button"
             className={`mini-seg-btn ${hour >= 9 && hour < 16.5 ? 'active' : ''}`}
-            onClick={() => setHour(13.0)}
+            onClick={blurClick(() => setHour(13.0))}
             title="낮"
           >
             <Sun size={15} />
@@ -102,7 +113,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           <button
             type="button"
             className={`mini-seg-btn ${hour >= 16.5 && hour < 20 ? 'active' : ''}`}
-            onClick={() => setHour(18.0)}
+            onClick={blurClick(() => setHour(18.0))}
             title="노을"
           >
             <Sunset size={15} />
@@ -110,7 +121,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           <button
             type="button"
             className={`mini-seg-btn ${hour >= 20 || hour < 5 ? 'active' : ''}`}
-            onClick={() => setHour(22.5)}
+            onClick={blurClick(() => setHour(22.5))}
             title="별밤"
           >
             <Moon size={15} />
@@ -122,7 +133,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-weather-clear"
             type="button"
             className={`mini-seg-btn ${weather === 'clear' ? 'active' : ''}`}
-            onClick={() => setWeather('clear')}
+            onClick={blurClick(() => setWeather('clear'))}
             title="맑음"
           >
             <Sun size={15} />
@@ -131,7 +142,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-weather-rain"
             type="button"
             className={`mini-seg-btn ${weather === 'rain' ? 'active' : ''}`}
-            onClick={() => setWeather('rain')}
+            onClick={blurClick(() => setWeather('rain'))}
             title="우중 캠핑 (비)"
           >
             <CloudRain size={15} />
@@ -140,7 +151,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-weather-mist"
             type="button"
             className={`mini-seg-btn ${weather === 'mist' ? 'active' : ''}`}
-            onClick={() => setWeather('mist')}
+            onClick={blurClick(() => setWeather('mist'))}
             title="물안개"
           >
             <CloudFog size={15} />
@@ -149,7 +160,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-weather-snow"
             type="button"
             className={`mini-seg-btn ${weather === 'snow' ? 'active' : ''}`}
-            onClick={() => setWeather('snow')}
+            onClick={blurClick(() => setWeather('snow'))}
             title="설경 캠핑 (함박눈)"
           >
             <Snowflake size={15} />
@@ -157,7 +168,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
         </div>
       </div>
 
-      {/* Right: [3인칭 | 1인칭], 힐링 놀이, 별자리, 방치 힐링, 자연음, 포토, 일지, 설정 */}
+      {/* Right: [3인칭 | 1인칭], 동물 친구, 힐링 놀이, 별자리, 방치 힐링, 자연음, 포토, 일지, 설정 */}
       <div className="hud-group">
         <div
           className="perspective-switch glass-panel"
@@ -169,7 +180,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-cam-3p"
             type="button"
             className={`persp-seg ${!isFirstPerson ? 'active' : ''}`}
-            onClick={() => setPerspective('third_person')}
+            onClick={blurClick(() => setPerspective('third_person'))}
           >
             <User size={14} />
             <span>3인칭</span>
@@ -178,7 +189,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
             id="btn-cam-1p"
             type="button"
             className={`persp-seg ${isFirstPerson ? 'active' : ''}`}
-            onClick={() => setPerspective('first_person')}
+            onClick={blurClick(() => setPerspective('first_person'))}
           >
             <Eye size={14} />
             <span>1인칭</span>
@@ -186,12 +197,30 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
         </div>
 
         <button
+          id="btn-open-visitor"
+          type="button"
+          className={`pill-btn glass-panel ${activeActivity === 'visitor' ? 'active' : ''}`}
+          onClick={blurClick(() => {
+            if (activeActivity === 'visitor') {
+              setActiveActivity(null)
+            } else {
+              onOpenVisitor()
+            }
+          })}
+          title={`${visitor.name} (${visitor.species})와 간식·대화·산책 교감`}
+        >
+          <span>{visitor.emoji}</span>
+          <span>{visitor.name}</span>
+          <span className="bond-mini-badge">Lv.{bondLevel}</span>
+        </button>
+
+        <button
           id="btn-biome-game"
           type="button"
           className={`pill-btn glass-panel ${activeActivity === 'biome_game' ? 'active' : ''}`}
-          onClick={() =>
+          onClick={blurClick(() =>
             setActiveActivity(activeActivity === 'biome_game' ? null : 'biome_game')
-          }
+          )}
           title="이 캠핑장의 소소한 힐링 놀이"
         >
           <Gamepad2 size={15} />
@@ -202,14 +231,14 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-stargaze"
           type="button"
           className={`pill-btn glass-panel ${activeActivity === 'stargaze' ? 'active' : ''}`}
-          onClick={() => {
+          onClick={blurClick(() => {
             if (activeActivity === 'stargaze') {
               setActiveActivity(null)
             } else {
               if (hour > 5 && hour < 20) setHour(22.6)
               setActiveActivity('stargaze')
             }
-          }}
+          })}
           title="별자리 도감 & 은하수 관측"
         >
           <Sparkles size={15} />
@@ -220,7 +249,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-zen-mode"
           type="button"
           className="pill-btn glass-panel"
-          onClick={onToggleZenMode}
+          onClick={blurClick(onToggleZenMode)}
           title="장시간 방치 힐링 & 집중 타이머 모드"
         >
           <Hourglass size={15} />
@@ -231,7 +260,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-open-mixer"
           type="button"
           className="pill-btn pill-icon-only glass-panel"
-          onClick={() => setActiveModal('mixer')}
+          onClick={blurClick(() => setActiveModal('mixer'))}
           title="자연음 ASMR 믹서"
           aria-label="자연음 믹서"
         >
@@ -239,22 +268,10 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
         </button>
 
         <button
-          id="btn-mute-quick"
-          type="button"
-          className="pill-btn pill-icon-only glass-panel hide-xs"
-          onClick={toggleMute}
-          title="음소거 토글 (M)"
-          aria-label="음소거 토글"
-          style={{ display: 'none' }}
-        >
-          {audioMuted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-        </button>
-
-        <button
           id="btn-photo-mode"
           type="button"
           className="pill-btn pill-icon-only glass-panel"
-          onClick={() => setCameraMode('photo')}
+          onClick={blurClick(() => setCameraMode('photo'))}
           title="포토 모드 (P)"
           aria-label="포토 모드"
         >
@@ -265,8 +282,8 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-open-journal"
           type="button"
           className="pill-btn pill-icon-only glass-panel"
-          onClick={() => setActiveModal('journal')}
-          title="캠핑 일지"
+          onClick={blurClick(() => setActiveModal('journal'))}
+          title="캠핑 일지 및 동물·별자리 도감"
           aria-label="캠핑 일지"
         >
           <BookOpen size={16} />
@@ -276,7 +293,7 @@ export function TopBar({ onToggleZenMode }: TopBarProps) {
           id="btn-open-settings"
           type="button"
           className="pill-btn pill-icon-only glass-panel"
-          onClick={() => setActiveModal('settings')}
+          onClick={blurClick(() => setActiveModal('settings'))}
           title="설정 및 조작법"
           aria-label="설정"
         >

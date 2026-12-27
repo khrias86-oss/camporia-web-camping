@@ -20,6 +20,39 @@ export type FireColorMode = 'natural' | 'aurora' | 'sapphire' | 'rose' | 'prism'
 export type PotDishType = 'ramen' | 'oden' | 'stew'
 export type CoffeeBlendType = 'ethiopia' | 'colombia' | 'herbal'
 export type GarlandMusicMode = 'guitar' | 'kalimba' | 'off'
+export type AnimalBehaviorMode = 'patrol' | 'follow' | 'rest'
+
+export interface NearbyAnimal {
+  biomeId: string
+  id: string
+  name: string
+  emoji: string
+  species: string
+  distance: number
+}
+
+export function getAnimalBondLevel(points: number): number {
+  if (points >= 100) return 5
+  if (points >= 75) return 4
+  if (points >= 45) return 3
+  if (points >= 20) return 2
+  return 1
+}
+
+export function getAnimalBondTitle(level: number): string {
+  switch (level) {
+    case 5:
+      return '영원한 자연의 벗'
+    case 4:
+      return '캠핑 소울메이트'
+    case 3:
+      return '마음을 연 단짝'
+    case 2:
+      return '다가온 숲친구'
+    default:
+      return '수줍은 첫 만남'
+  }
+}
 
 export interface PlacedGearItem {
   instanceId: string
@@ -65,12 +98,30 @@ export interface HoveredGear {
   instanceId: string
   itemId: GearId
   label: string
+  isVisitor?: boolean
 }
 
 export interface ToastNotice {
   id: number
   message: string
 }
+
+export interface CozyMomentSpec {
+  id: string
+  emoji: string
+  title: string
+  desc: string
+}
+
+export const COZY_MOMENTS_CATALOG: CozyMomentSpec[] = [
+  { id: 'first_camp', emoji: '⛺', title: '첫 캠프의 시작', desc: '캠핑장에 첫 장비를 펼쳤습니다' },
+  { id: 'magic_fire', emoji: '🌈', title: '마법 불꽃 불멍', desc: '화로대에 오로라·프리즘 마법 가루를 던졌습니다' },
+  { id: 'rain_coffee', emoji: '☕', title: '우중 감성 바리스타', desc: '비 오는 날 따뜻한 핸드드립 커피를 완성했습니다' },
+  { id: 'animal_friend', emoji: '🐾', title: '자연의 첫 친구', desc: '캠핑장 동물 친구에게 간식을 나눠주고 교감했습니다' },
+  { id: 'snowman_night', emoji: '⛄', title: '함박눈과 3D 눈사람', desc: '눈 오는 캠핑장에 귀여운 눈사람을 완성했습니다' },
+  { id: 'star_weaver', emoji: '⭐', title: '밤하늘 별자리 여행', desc: '첫 별자리를 밤하늘에 연결했습니다' },
+  { id: 'moon_earth', emoji: '🌕', title: '달에서 바라본 지구', desc: '달 고요의 바다 캠프에 도착했습니다' },
+]
 
 interface PersistedData {
   biomeGearMap: Record<string, PlacedGearItem[]>
@@ -79,6 +130,9 @@ interface PersistedData {
   quality: GraphicsQuality
   discoveredConstellations: string[]
   biomeBestScores: Record<string, number>
+  animalBonds: Record<string, number>
+  animalGiftsClaimed: string[]
+  cozyMoments: string[]
 }
 
 const STORAGE_KEY = 'camporia_save_v2'
@@ -97,7 +151,20 @@ function savePersisted(data: PersistedData): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
   } catch {
-    // Ignore storage quota issues
+    // Graceful quota protection: trim older photo thumbnails first so bonds, gear & constellations never drop
+    try {
+      const trimmedJournal = data.journal.map((entry, idx) =>
+        idx < 3 ? entry : { ...entry, imageDataUrl: undefined }
+      )
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...data, journal: trimmedJournal }))
+    } catch {
+      try {
+        const textOnlyJournal = data.journal.map((entry) => ({ ...entry, imageDataUrl: undefined }))
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...data, journal: textOnlyJournal }))
+      } catch {
+        // Ignore if storage is disabled
+      }
+    }
   }
 }
 
@@ -124,6 +191,7 @@ export interface GameState {
   seatedChairId: string | null
   restingTentId: string | null
   headBobEnabled: boolean
+  zenAutoOrbit: boolean
 
   hour: number
   autoTimeCycle: boolean
@@ -141,12 +209,21 @@ export interface GameState {
   coffeeReady: boolean
   garlandMusicMode: GarlandMusicMode
 
-  // Constellations & Biome Mini-Games
+  // Constellations, Biome Mini-Games & Cozy Moments
   discoveredConstellations: string[]
   biomeBestScores: Record<string, number>
+  cozyMoments: string[]
   auroraBoost: number
   wearingRaincoat: boolean
   snowmanBuilt: boolean
+
+  // Animal Companions & Autonomous Patrol
+  animalBonds: Record<string, number>
+  animalGiftsClaimed: string[]
+  animalBehavior: AnimalBehaviorMode
+  animalStatusLabel: string
+  animalFocusMode: boolean
+  nearbyAnimal: NearbyAnimal | null
 
   nearbyInteraction: NearbyInteraction | null
   hoveredGear: HoveredGear | null
@@ -198,9 +275,17 @@ export interface GameState {
   setCoffeeBlend: (blend: CoffeeBlendType) => void
   discoverConstellation: (id: string, title: string) => void
   recordBiomeScore: (biomeId: string, score: number) => void
+  unlockCozyMoment: (momentId: string) => void
   setAuroraBoost: (boost: number) => void
   toggleRaincoat: (force?: boolean) => void
   setSnowmanBuilt: (built: boolean) => void
+  addAnimalBond: (biomeId: string, delta: number) => { prevLevel: number; nextLevel: number; points: number }
+  claimAnimalGift: (biomeId: string, giftName: string, giftEmoji: string) => boolean
+  setAnimalBehavior: (behavior: AnimalBehaviorMode) => void
+  setAnimalStatusLabel: (label: string) => void
+  setAnimalFocusMode: (focus: boolean) => void
+  setNearbyAnimal: (animal: NearbyAnimal | null) => void
+  setZenAutoOrbit: (orbit: boolean) => void
   setNearbyInteraction: (interaction: NearbyInteraction | null) => void
   setHoveredGear: (hovered: HoveredGear | null) => void
   setActiveActivity: (activity: ActivityType) => void
@@ -220,6 +305,7 @@ export interface GameState {
   setHeadBobEnabled: (enabled: boolean) => void
   setFps: (fps: number) => void
   showToast: (message: string) => void
+  resetAllProgress: () => void
 }
 
 let toastSeq = 1
@@ -233,6 +319,9 @@ function persistSnapshot(state: GameState): void {
     quality: state.quality,
     discoveredConstellations: state.discoveredConstellations,
     biomeBestScores: state.biomeBestScores,
+    animalBonds: state.animalBonds,
+    animalGiftsClaimed: state.animalGiftsClaimed,
+    cozyMoments: state.cozyMoments,
   })
 }
 
@@ -247,6 +336,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   seatedChairId: null,
   restingTentId: null,
   headBobEnabled: false,
+  zenAutoOrbit: false,
 
   hour: TUNING.time.defaultHour,
   autoTimeCycle: true,
@@ -266,9 +356,17 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   discoveredConstellations: initialPersisted.discoveredConstellations ?? [],
   biomeBestScores: initialPersisted.biomeBestScores ?? {},
+  cozyMoments: initialPersisted.cozyMoments ?? [],
   auroraBoost: 0,
   wearingRaincoat: false,
   snowmanBuilt: false,
+
+  animalBonds: initialPersisted.animalBonds ?? {},
+  animalGiftsClaimed: initialPersisted.animalGiftsClaimed ?? [],
+  animalBehavior: 'patrol',
+  animalStatusLabel: '캠핑장 산책 중',
+  animalFocusMode: false,
+  nearbyAnimal: null,
 
   nearbyInteraction: null,
   hoveredGear: null,
@@ -290,26 +388,42 @@ export const useGameStore = create<GameState>((set, get) => ({
   fps: 60,
   toast: null,
 
-  enterWorld: (biomeId) =>
-    set((s) => ({
+  enterWorld: (biomeId) => {
+    const targetBiome = biomeId ?? get().biomeId
+    set({
       hasEnteredWorld: true,
-      biomeId: biomeId ?? s.biomeId,
+      biomeId: targetBiome,
       activeModal: null,
-    })),
+    })
+    if (targetBiome === 'space') {
+      get().unlockCozyMoment('moon_earth')
+    }
+  },
 
-  setBiome: (biomeId) =>
+  setBiome: (biomeId) => {
     set({
       biomeId,
       selectedGearToPlace: null,
       activeActivity: null,
       fireFocusMode: false,
+      animalFocusMode: false,
       seatedChairId: null,
       restingTentId: null,
       hoveredGear: null,
+      nearbyInteraction: null,
+      nearbyAnimal: null,
+      snowmanBuilt: false,
+      auroraBoost: 0,
+      animalBehavior: 'patrol',
+      animalStatusLabel: '캠핑장 산책 중',
       cameraMode: 'third_person',
       previousStandingMode: 'third_person',
       activeModal: null,
-    }),
+    })
+    if (biomeId === 'space') {
+      get().unlockCozyMoment('moon_earth')
+    }
+  },
 
   toggleCameraMode: () => {
     const s = get()
@@ -428,13 +542,22 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   setHour: (hour) => set({ hour: ((hour % 24) + 24) % 24 }),
   toggleAutoTimeCycle: () => set((s) => ({ autoTimeCycle: !s.autoTimeCycle })),
-  setWeather: (weather) => set({ weather }),
+  setWeather: (weather) => {
+    const wasRaincoat = get().wearingRaincoat
+    if (weather === 'clear' && wasRaincoat) {
+      set({ weather, wearingRaincoat: false })
+      get().showToast('비가 그쳐 맑은 하늘이 열렸어요 · 노란 우비를 벗었습니다')
+      return
+    }
+    set({ weather })
+  },
 
   selectGearToPlace: (gearId) =>
     set((s) => ({
       selectedGearToPlace: s.selectedGearToPlace === gearId ? null : gearId,
       activeActivity: null,
       fireFocusMode: false,
+      animalFocusMode: false,
       activeModal: null,
     })),
 
@@ -449,6 +572,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       persistSnapshot(nextState)
       return { biomeGearMap: nextMap, selectedGearToPlace: null }
     })
+    get().unlockCozyMoment('first_camp')
   },
 
   removePlacedGear: (instanceId) => {
@@ -588,9 +712,12 @@ export const useGameStore = create<GameState>((set, get) => ({
       prism: '🌈 프리즘 가루 투하! 불꽃 색이 무지개처럼 끝없이 변합니다',
     }
     get().showToast(labels[mode])
+    if (mode !== 'natural') {
+      get().unlockCozyMoment('magic_fire')
+    }
   },
 
-  setFireFocusMode: (fireFocusMode) => set({ fireFocusMode }),
+  setFireFocusMode: (fireFocusMode) => set({ fireFocusMode, animalFocusMode: false }),
 
   togglePotCooking: () => {
     set((s) => ({ potCooking: !s.potCooking }))
@@ -618,6 +745,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { discoveredConstellations: next }
     })
     get().showToast(`⭐ 새로운 별자리 [${title}]을(를) 밤하늘에 연결했습니다!`)
+    get().unlockCozyMoment('star_weaver')
   },
 
   recordBiomeScore: (biomeId, score) => {
@@ -627,6 +755,15 @@ export const useGameStore = create<GameState>((set, get) => ({
       const next = { ...s.biomeBestScores, [biomeId]: score }
       persistSnapshot({ ...s, biomeBestScores: next })
       return { biomeBestScores: next }
+    })
+  },
+
+  unlockCozyMoment: (momentId) => {
+    if (get().cozyMoments.includes(momentId)) return
+    set((s) => {
+      const next = [...s.cozyMoments, momentId]
+      persistSnapshot({ ...s, cozyMoments: next })
+      return { cozyMoments: next }
     })
   },
 
@@ -646,8 +783,40 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({ snowmanBuilt })
     if (snowmanBuilt) {
       get().showToast('⛄ 캠핑장에 귀여운 3D 눈사람이 완성되었습니다!')
+      get().unlockCozyMoment('snowman_night')
     }
   },
+
+  addAnimalBond: (biomeId, delta) => {
+    const prevPoints = get().animalBonds[biomeId] ?? 0
+    const prevLevel = getAnimalBondLevel(prevPoints)
+    const nextPoints = Math.max(0, Math.min(100, prevPoints + delta))
+    const nextLevel = getAnimalBondLevel(nextPoints)
+    set((s) => {
+      const nextBonds = { ...s.animalBonds, [biomeId]: nextPoints }
+      persistSnapshot({ ...s, animalBonds: nextBonds })
+      return { animalBonds: nextBonds }
+    })
+    get().unlockCozyMoment('animal_friend')
+    return { prevLevel, nextLevel, points: nextPoints }
+  },
+
+  claimAnimalGift: (biomeId, giftName, giftEmoji) => {
+    if (get().animalGiftsClaimed.includes(biomeId)) return false
+    set((s) => {
+      const nextGifts = [...s.animalGiftsClaimed, biomeId]
+      persistSnapshot({ ...s, animalGiftsClaimed: nextGifts })
+      return { animalGiftsClaimed: nextGifts }
+    })
+    get().showToast(`${giftEmoji} 보답 선물 [${giftName}]을(를) 캠핑 도감에 소중히 보관했습니다!`)
+    return true
+  },
+
+  setAnimalBehavior: (animalBehavior) => set({ animalBehavior }),
+  setAnimalStatusLabel: (animalStatusLabel) => set({ animalStatusLabel }),
+  setAnimalFocusMode: (animalFocusMode) => set({ animalFocusMode, fireFocusMode: false }),
+  setNearbyAnimal: (nearbyAnimal) => set({ nearbyAnimal }),
+  setZenAutoOrbit: (zenAutoOrbit) => set({ zenAutoOrbit }),
 
   setNearbyInteraction: (nearbyInteraction) => set({ nearbyInteraction }),
   setHoveredGear: (hoveredGear) => set({ hoveredGear }),
@@ -656,10 +825,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeActivity,
       fireFocusMode:
         activeActivity === 'fire_gaze' || activeActivity === 'marshmallow' ? s.fireFocusMode : false,
+      animalFocusMode: activeActivity === 'visitor' ? s.animalFocusMode : false,
     })),
   setMarshmallowRoast: (marshmallowRoast) => set({ marshmallowRoast }),
   setCoffeeBrewProgress: (coffeeBrewProgress) => set({ coffeeBrewProgress }),
-  setCoffeeReady: (coffeeReady) => set({ coffeeReady }),
+  setCoffeeReady: (coffeeReady) => {
+    set({ coffeeReady })
+    if (coffeeReady && get().weather === 'rain') {
+      get().unlockCozyMoment('rain_coffee')
+    }
+  },
   setPhotoFilter: (photoFilter) => set({ photoFilter }),
   requestPhotoCapture: (pendingPhotoCapture) => set({ pendingPhotoCapture }),
 
@@ -716,5 +891,37 @@ export const useGameStore = create<GameState>((set, get) => ({
         }
       }, 3400)
     }
+  },
+
+  resetAllProgress: () => {
+    if (typeof window !== 'undefined') {
+      try {
+        localStorage.removeItem(STORAGE_KEY)
+        localStorage.removeItem('camporia_save_v1')
+      } catch {
+        // Ignore storage errors
+      }
+    }
+    set({
+      biomeGearMap: {},
+      journal: [],
+      discoveredConstellations: [],
+      biomeBestScores: {},
+      cozyMoments: [],
+      animalBonds: {},
+      animalGiftsClaimed: [],
+      snowmanBuilt: false,
+      wearingRaincoat: false,
+      animalBehavior: 'patrol',
+      animalFocusMode: false,
+      fireFocusMode: false,
+      activeActivity: null,
+      activeModal: null,
+      seatedChairId: null,
+      restingTentId: null,
+      cameraMode: 'third_person',
+      previousStandingMode: 'third_person',
+    })
+    get().showToast('모든 캠핑 기록과 장비를 초기화했습니다 · 새로운 여행을 시작해 보세요!')
   },
 }))
