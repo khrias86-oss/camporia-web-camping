@@ -8,6 +8,9 @@
 - **힐링 놀이 13종**과 놀이마다 남는 3D 기념품, 물고기 8종 도감
 - **캠퍼 레벨·오늘의 위시·아늑함 별점**: 장비의 개수가 아니라 배치를 읽어 점수를 매김
 - **하늘 이벤트**: 맑은 밤의 유성우, 비 갠 뒤 무지개
+- **손으로 하는 놀이**: 물줄기를 직접 그리는 핸드드립(원두 3종), 꾹 눌러 굽는 마시멜로, 손끝으로 튕기는 물수제비, 동물 쓰다듬기
+- **텐트 안**: 눕멍과 천창, 직접 쓴 짧은 책 22권, 그림자놀이, 낮잠, 일기
+- **몸짓 5가지**: 눕기·앉기·인사·춤·기지개
 - **동물 친구 6마리**, 포토 모드(`P`), 캠핑 일지, 6채널 ASMR 믹서
 
 ## 조작
@@ -19,12 +22,15 @@
 | `src/engine/CampEngine.ts` | 게임 루프, 입력, 각 시스템 연결 |
 | `src/engine/biomes/` | 캠핑장 플러그인. `BiomePlugin` 하나를 등록하면 새 캠핑장이 추가됨 |
 | `src/engine/render/` | 하늘, 물, 지형, 털, 후처리 셰이더. 시간·바람·젖음·눈은 `worldUniforms.ts`로 공유 |
+| `src/engine/play/` | 활동 진행(`ActivityDirector`): 손동작, 전용 카메라, 커피·마시멜로·텐트 |
+| `src/components/stage/` | 활동 화면. 가운데를 비우고 위 한 줄, 아래 한 줄만 쓰며 쉬면 사라짐 |
+| `src/diagnostics/` | 기기 안 오류 기록, 기기 판별, 비정상 종료 감지 |
 | `src/engine/vegetation/`, `fx/` | 풀·꽃·나무·바위, 불·비·안개·유성·발자국 |
 | `src/engine/gear/` | 장비별 모델. `index.ts`의 `BUILDERS`에 등록 |
 | `src/engine/navigation.ts` | 장애물 회피와 다리 우회 길찾기 |
 | `src/game/`, `src/store/progressStore.ts` | 위시·레벨·별점·물고기 규칙. 게임 상태의 변화를 구독만 하므로 엔진과 독립적 |
 
-그래픽 품질은 `src/config/tuning.ts`에서 조절합니다. 휴대폰은 `standard`가 기본이며 화면 해상도는 프레임 속도에 맞춰 자동으로 바뀝니다.
+그래픽 품질은 `src/config/tuning.ts`에서 조절합니다. 휴대폰·태블릿은 `standard`가 기본입니다. `QualityGovernor`는 단계를 낮춰 실제로 빨라졌을 때만 유지하므로, 저전력 모드의 30fps 고정에서도 화면이 흐려지지 않습니다. iPadOS 15 이상(WebGL 2)에서 실행됩니다.
 
 ## 실행과 검사
 ```bash
@@ -32,3 +38,13 @@ npm install
 npm run dev
 npm run lint && npm test && npm run build
 ```
+
+고장 주입·기기 크기·성능 검사는 개발 서버와 Playwright가 필요합니다.
+```bash
+npm run dev -- --port 5174
+node qa/stress.mjs http://127.0.0.1:5174/ all 8   # 저장 손상, 그래픽 끊김, 임의 조작
+node qa/devices.mjs http://127.0.0.1:5174/          # 휴대폰·태블릿·PC 10종 크기
+node qa/perf.mjs http://127.0.0.1:5174/             # 수정 전후 상대 비교
+```
+
+작업용 프롬프트: `docs/DEBUG_PROMPT.md`, `docs/DESIGN_PROMPT.md`, `docs/GRAPHICS_PROMPT.md`, `docs/PERFORMANCE_PROMPT.md`

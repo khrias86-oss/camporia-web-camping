@@ -267,6 +267,19 @@ export class SoundscapeEngine {
     rainSrc.connect(this.rainFilter).connect(this.rainGain).connect(this.masterGain)
     rainSrc.start()
 
+    // 6. Water leaving the kettle spout: brighter as the cup fills
+    const pourSrc = ctx.createBufferSource()
+    pourSrc.buffer = whiteBuf
+    pourSrc.loop = true
+    this.pourFilter = ctx.createBiquadFilter()
+    this.pourFilter.type = 'bandpass'
+    this.pourFilter.frequency.value = 900
+    this.pourFilter.Q.value = 2.2
+    this.pourGain = ctx.createGain()
+    this.pourGain.gain.value = 0
+    pourSrc.connect(this.pourFilter).connect(this.pourGain).connect(this.masterGain)
+    pourSrc.start()
+
     // Periodic biome-specific nature sound events
     let tick = 0
     this.pulseTimer = window.setInterval(() => {
@@ -324,6 +337,21 @@ export class SoundscapeEngine {
         )
       }
     }, 420)
+  }
+
+  private pourGain: GainNode | null = null
+  private pourFilter: BiquadFilterNode | null = null
+  private pourLevel = 0
+
+  /** @param level 0 = not pouring, up to about 0.8 as the cup fills */
+  public setPour(level: number): void {
+    if (!this.ctx || !this.pourGain || !this.pourFilter) return
+    // Small steps can't be heard; skipping them keeps the audio thread quiet
+    if (Math.abs(level - this.pourLevel) < 0.02 && level > 0 === this.pourLevel > 0) return
+    this.pourLevel = level
+    const now = this.ctx.currentTime
+    this.pourGain.gain.setTargetAtTime(level > 0 ? 0.1 + level * 0.1 : 0, now, 0.05)
+    if (level > 0) this.pourFilter.frequency.setTargetAtTime(700 + level * 1900, now, 0.1)
   }
 
   public syncState(params: {
@@ -706,6 +734,28 @@ export class SoundscapeEngine {
     osc.start(now)
     osc.stop(now + 0.5)
     this.playNote(784, 1.1)
+  }
+
+  /** A dry, papery brush */
+  public playPage(): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const ctx = this.ctx
+    const now = ctx.currentTime
+    const len = Math.floor(ctx.sampleRate * 0.26)
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate)
+    const d = buf.getChannelData(0)
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI) ** 2
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const band = ctx.createBiquadFilter()
+    band.type = 'bandpass'
+    band.frequency.setValueAtTime(2200, now)
+    band.frequency.linearRampToValueAtTime(5200, now + 0.24)
+    const g = ctx.createGain()
+    g.gain.value = 0.11
+    src.connect(band).connect(g).connect(this.masterGain)
+    src.start(now)
   }
 
   /** Gentle wind-chime triad when Zen Focus Timer finishes */

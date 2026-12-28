@@ -22,6 +22,12 @@ export type CampEvent =
   | { type: 'meteor_wish' }
   | { type: 'rainbow_seen' }
   | { type: 'arrived'; biomeId: string }
+  | { type: 'sky_gazed' }
+  | { type: 'waved' }
+  | { type: 'flicked' }
+  | { type: 'perfect_swirl' }
+  | { type: 'book_read' }
+  | { type: 'shadow_played' }
 
 export interface CampContext {
   biomeId: string

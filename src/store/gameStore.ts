@@ -10,6 +10,19 @@ import {
 } from '../config/wardrobeCatalog'
 import type { WeatherType } from '../engine/biomes/types'
 
+import { defaultQuality, lastBootCrashed } from '../diagnostics/device'
+import {
+  finite,
+  isDict,
+  keepBackup,
+  numberMap,
+  parseSave,
+  sanitizeGearMap,
+  sanitizeOutfit,
+  sanitizeQuality,
+  strings,
+} from './saveGuard'
+
 export type CameraMode = 'third_person' | 'first_person' | 'seated' | 'tent_rest' | 'photo'
 export type StandingPerspective = 'third_person' | 'first_person'
 export type ActivityType =
@@ -28,6 +41,19 @@ export type FireColorMode = 'natural' | 'aurora' | 'sapphire' | 'rose' | 'prism'
 export type PotDishType = 'ramen' | 'oden' | 'stew'
 export type CoffeeBlendType = 'ethiopia' | 'colombia' | 'herbal'
 export type GarlandMusicMode = 'guitar' | 'kalimba' | 'off'
+/** Ways to spend time inside the tent. */
+export type TentPose = 'door' | 'lie' | 'read' | 'shadow'
+export type PuppetId = 'rabbit' | 'bird' | 'fox' | 'snail' | 'whale'
+/** Things the camper can do anywhere, with no gear at all. */
+export type EmoteId = 'sit' | 'lie' | 'wave' | 'dance' | 'stretch'
+
+export interface BrewState {
+  phase: 'bloom' | 'rest' | 'swirl' | 'done'
+  onGuide: boolean
+  /** 0 until the cup is finished, then 1..3. */
+  grade: 0 | 1 | 2 | 3
+}
+
 export type AnimalBehaviorMode = 'patrol' | 'follow' | 'rest'
 
 export interface NearbyAnimal {
@@ -173,11 +199,11 @@ export const COZY_MOMENTS_CATALOG: CozyMomentSpec[] = [
   { id: 'magic_fire', emoji: '🌈', title: '마법 불꽃 불멍', desc: '화로대에 오로라·프리즘 마법 가루를 던졌습니다' },
   { id: 'rain_coffee', emoji: '☕', title: '우중 감성 바리스타', desc: '비 오는 날 따뜻한 핸드드립 커피를 완성했습니다' },
   { id: 'animal_friend', emoji: '🐾', title: '자연의 첫 친구', desc: '캠핑장 동물 친구에게 간식을 나눠주고 교감했습니다' },
-  { id: 'snowman_night', emoji: '⛄', title: '함박눈과 3D 눈사람', desc: '눈 오는 캠핑장에 귀여운 눈사람을 완성했습니다' },
+  { id: 'snowman_night', emoji: '⛄', title: '함박눈과 눈사람', desc: '눈 오는 캠핑장에 귀여운 눈사람을 완성했습니다' },
   { id: 'star_weaver', emoji: '⭐', title: '밤하늘 별자리 여행', desc: '첫 별자리를 밤하늘에 연결했습니다' },
   { id: 'sakura_bloom', emoji: '🌸', title: '벚꽃 달빛 아래서', desc: '벚꽃 달빛 언덕에 도착해 흩날리는 꽃잎을 감상했습니다' },
   { id: 'moon_earth', emoji: '🌕', title: '달에서 바라본 지구', desc: '달 고요의 바다 캠프에 도착했습니다' },
-  { id: 'world_souvenir', emoji: '🏺', title: '캠핑장의 추억 오브제', desc: '3D 월드 미니게임으로 첫 인터랙티브 기념품을 세웠습니다' },
+  { id: 'world_souvenir', emoji: '🏺', title: '캠핑장의 추억 오브제', desc: '월드 미니게임으로 첫 인터랙티브 기념품을 세웠습니다' },
 ]
 
 interface PersistedData {
@@ -198,14 +224,75 @@ interface PersistedData {
 
 const STORAGE_KEY = 'camporia_save_v2'
 
+const SNOWMAN_STYLES: readonly SnowmanStyle[] = ['classic', 'star_hat', 'lantern']
+const WORLD_REWARD_IDS: readonly WorldRewardId[] = [
+  'firefly_jar', 'clover_vase', 'creek_cairn', 'beach_kite', 'bottle_lamp', 'shell_chime', 'sakura_tea',
+  'cloud_mobile', 'aurora_prism', 'moon_telescope', 'rain_chime', 'ice_lantern', 'mist_bell',
+]
+
+function sanitizeRewards(v: unknown): Record<string, WorldRewardId[]> {
+  if (!isDict(v)) return {}
+  return Object.fromEntries(
+    Object.entries(v).map(([biome, list]) => [biome, WORLD_REWARD_IDS.filter((id) => strings(list).includes(id))])
+  )
+}
+
+function sanitizeVolumes(v: unknown): AudioVolumes {
+  const out = { ...DEFAULT_VOLUMES }
+  if (isDict(v)) for (const k of Object.keys(out) as Array<keyof AudioVolumes>) out[k] = finite(v[k], out[k], 0, 1)
+  return out
+}
+
+function sanitizeJournal(v: unknown): JournalEntry[] {
+  if (!Array.isArray(v)) return []
+  return v.filter(isDict).flatMap((e, i): JournalEntry[] => {
+    if (typeof e.note !== 'string') return []
+    const weather = (['clear', 'rain', 'mist', 'snow'] as const).find((w) => w === e.weather) ?? 'clear'
+    const image = typeof e.imageDataUrl === 'string' && e.imageDataUrl.startsWith('data:image/') ? e.imageDataUrl : undefined
+    return [
+      {
+        id: typeof e.id === 'string' ? e.id : `j_restored_${i}`,
+        biomeId: typeof e.biomeId === 'string' ? e.biomeId : 'mountain',
+        biomeName: typeof e.biomeName === 'string' ? e.biomeName : '캠핑장',
+        hour: finite(e.hour, 12, 0, 24),
+        weather,
+        note: e.note,
+        imageDataUrl: image,
+        createdAt: typeof e.createdAt === 'string' ? e.createdAt : '',
+      },
+    ]
+  })
+}
+
 function loadPersisted(): Partial<PersistedData> {
+  let raw: string | null = null
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('camporia_save_v1')
-    if (!raw) return {}
-    return JSON.parse(raw) as Partial<PersistedData>
+    raw = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem('camporia_save_v1')
   } catch {
-    return {}
+    // Storage blocked: play on without a save
   }
+  const d = parseSave(raw)
+  const clean: Partial<PersistedData> = {
+    biomeGearMap: sanitizeGearMap(d.biomeGearMap),
+    journal: sanitizeJournal(d.journal),
+    audioVolumes: sanitizeVolumes(d.audioVolumes),
+    quality: sanitizeQuality(d.quality),
+    discoveredConstellations: strings(d.discoveredConstellations),
+    biomeBestScores: numberMap(d.biomeBestScores, 0),
+    animalBonds: numberMap(d.animalBonds, 0, 100),
+    animalGiftsClaimed: strings(d.animalGiftsClaimed),
+    cozyMoments: strings(d.cozyMoments),
+    worldRewards: sanitizeRewards(d.worldRewards),
+    cairnTiers: Math.round(finite(d.cairnTiers, 2, 2, 99)),
+    snowmanStyle: SNOWMAN_STYLES.find((s) => s === d.snowmanStyle) ?? 'classic',
+    outfit: sanitizeOutfit(d.outfit),
+  }
+  // If anything had to be dropped, keep the original beside the repaired save
+  const before = isDict(d.biomeGearMap) ? Object.values(d.biomeGearMap).reduce<number>((n, l) => n + (Array.isArray(l) ? l.length : 1), 0) : 0
+  const after = Object.values(clean.biomeGearMap ?? {}).reduce((n, l) => n + l.length, 0)
+  const unreadable = raw !== null && Object.keys(d).length === 0
+  if (unreadable || before > after) keepBackup(STORAGE_KEY, raw)
+  return clean
 }
 
 function savePersisted(data: PersistedData): void {
@@ -303,6 +390,16 @@ export interface GameState {
   hoveredGear: HoveredGear | null
   activeActivity: ActivityType
   marshmallowRoast: number
+  /** The skewer is in the flame right now. */
+  roasting: boolean
+  brew: BrewState
+  tentPose: TentPose
+  tentLight: 0 | 1 | 2
+  tentRoofOpen: boolean
+  puppet: PuppetId
+  emote: EmoteId | null
+  /** A stone is flying: the interface steps aside. */
+  actionInFlight: boolean
   coffeeBrewProgress: number
 
   photoFilter: PhotoFilter
@@ -318,6 +415,8 @@ export interface GameState {
   quality: GraphicsQuality
   fps: number
   toast: ToastNotice | null
+  /** Set while the browser has taken the graphics context away. */
+  graphicsNotice: null | 'restoring' | 'stuck'
 
   enterWorld: (biomeId?: string) => void
   setBiome: (biomeId: string) => void
@@ -379,6 +478,14 @@ export interface GameState {
   setHoveredGear: (hovered: HoveredGear | null) => void
   setActiveActivity: (activity: ActivityType) => void
   setMarshmallowRoast: (val: number) => void
+  setRoasting: (held: boolean) => void
+  setBrew: (brew: BrewState) => void
+  setTentPose: (pose: TentPose) => void
+  setTentLight: (level: 0 | 1 | 2) => void
+  toggleTentRoof: () => void
+  setPuppet: (id: PuppetId) => void
+  setEmote: (emote: EmoteId | null) => void
+  setActionInFlight: (flying: boolean) => void
   setCoffeeBrewProgress: (val: number) => void
   setCoffeeReady: (ready: boolean) => void
   setPhotoFilter: (filter: PhotoFilter) => void
@@ -393,6 +500,7 @@ export interface GameState {
   setQuality: (quality: GraphicsQuality) => void
   setHeadBobEnabled: (enabled: boolean) => void
   setFps: (fps: number) => void
+  setGraphicsNotice: (notice: GameState['graphicsNotice']) => void
   showToast: (message: string) => void
   resetAllProgress: () => void
 }
@@ -477,6 +585,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   hoveredGear: null,
   activeActivity: null,
   marshmallowRoast: 0,
+  roasting: false,
+  brew: { phase: 'bloom', onGuide: false, grade: 0 },
+  tentPose: 'door',
+  tentLight: 1,
+  tentRoofOpen: false,
+  puppet: 'rabbit',
+  emote: null,
+  actionInFlight: false,
   coffeeBrewProgress: 0,
 
   photoFilter: 'natural',
@@ -490,11 +606,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   activeModal: null,
   dockCollapsed: false,
   // Phones start on the balanced preset; the choice is remembered once changed
-  quality:
-    initialPersisted.quality ??
-    (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'standard' : 'high'),
+  quality: lastBootCrashed() ? 'low' : (initialPersisted.quality ?? defaultQuality()),
   fps: 60,
   toast: null,
+  graphicsNotice: null,
 
   enterWorld: (biomeId) => {
     const targetBiome = biomeId ?? get().biomeId
@@ -527,6 +642,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       hoveredGear: null,
       nearbyInteraction: null,
       nearbyAnimal: null,
+      emote: null,
+      roasting: false,
+      tentPose: 'door',
+      tentRoofOpen: false,
       snowmanBuilt: false,
       snowmanStep: 0,
       auroraBoost: 0,
@@ -613,6 +732,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cameraMode: 'seated',
       seatedChairId: chairInstanceId,
       restingTentId: null,
+      emote: null,
       selectedGearToPlace: null,
       activeActivity: null,
       fireFocusMode: false,
@@ -627,6 +747,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       cameraMode: s.previousStandingMode,
       seatedChairId: null,
       restingTentId: null,
+      tentPose: 'door',
+      tentRoofOpen: false,
       fireFocusMode: false,
       activeActivity: s.activeActivity === 'fire_gaze' || s.activeActivity === 'tent' ? null : s.activeActivity,
     })
@@ -640,12 +762,14 @@ export const useGameStore = create<GameState>((set, get) => ({
       previousStandingMode: currentStanding,
       cameraMode: 'tent_rest',
       restingTentId: tentInstanceId,
+      tentPose: 'door',
+      emote: null,
       seatedChairId: null,
       selectedGearToPlace: null,
       fireFocusMode: false,
       activeActivity: 'tent',
     })
-    get().showToast('아늑한 텐트 안으로 들어왔습니다 · 바깥 풍경을 보며 쉬어가세요')
+    get().showToast('텐트 안으로 들어왔어요 · 눕거나, 책을 읽거나, 그림자놀이를 해 보세요')
   },
 
   exitTent: () => {
@@ -653,6 +777,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     set({
       cameraMode: s.previousStandingMode,
       restingTentId: null,
+      tentPose: 'door',
+      tentRoofOpen: false,
       activeActivity: s.activeActivity === 'tent' ? null : s.activeActivity,
     })
     get().showToast('텐트 밖으로 나왔습니다')
@@ -969,7 +1095,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       snowmanStep: snowmanBuilt ? 4 : Math.min(s.snowmanStep, 3),
     }))
     if (snowmanBuilt) {
-      get().showToast('⛄ 캠핑장에 귀여운 3D 눈사람이 완성되었습니다!')
+      get().showToast('⛄ 캠핑장에 귀여운 눈사람이 완성되었습니다!')
       get().unlockCozyMoment('snowman_night')
     }
   },
@@ -1052,9 +1178,19 @@ export const useGameStore = create<GameState>((set, get) => ({
       animalFocusMode: activeActivity === 'visitor' ? s.animalFocusMode : false,
       activeWorldGame: activeActivity === 'biome_game' ? s.activeWorldGame : null,
       kiteHoldActive: activeActivity === 'biome_game' ? s.kiteHoldActive : false,
+      roasting: false,
+      emote: activeActivity ? null : s.emote,
       fishingPhase: activeActivity === 'biome_game' ? s.fishingPhase : 'idle',
     })),
   setMarshmallowRoast: (marshmallowRoast) => set({ marshmallowRoast }),
+  setRoasting: (roasting) => set({ roasting }),
+  setBrew: (brew) => set({ brew }),
+  setTentPose: (tentPose) => set({ tentPose }),
+  setTentLight: (tentLight) => set({ tentLight }),
+  toggleTentRoof: () => set((s) => ({ tentRoofOpen: !s.tentRoofOpen })),
+  setPuppet: (puppet) => set({ puppet }),
+  setActionInFlight: (actionInFlight) => set({ actionInFlight }),
+  setEmote: (emote) => set(emote ? { emote, activeActivity: null, selectedGearToPlace: null, activeModal: null } : { emote }),
   setCoffeeBrewProgress: (coffeeBrewProgress) => set({ coffeeBrewProgress }),
   setCoffeeReady: (coffeeReady) => {
     set({ coffeeReady })
@@ -1107,6 +1243,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
   setHeadBobEnabled: (headBobEnabled) => set({ headBobEnabled }),
   setFps: (fps) => set({ fps }),
+  setGraphicsNotice: (graphicsNotice) => set({ graphicsNotice }),
 
   showToast: (message) => {
     const id = ++toastSeq

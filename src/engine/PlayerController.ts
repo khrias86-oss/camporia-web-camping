@@ -1,3 +1,4 @@
+import type { EmoteId } from '../store/gameStore'
 import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
 import type { CamperOutfit } from '../config/wardrobeCatalog'
@@ -125,7 +126,8 @@ export class PlayerController {
     canWalkAt: (x: number, z: number) => boolean,
     wearingRaincoat = false,
     isSpaceBiome = false,
-    nightFactor = 0
+    nightFactor = 0,
+    emote: EmoteId | null = null
   ): void {
     this.avatar.setVisible(!hideAvatar)
 
@@ -262,8 +264,14 @@ export class PlayerController {
       holdingMarshmallow,
       wearingRaincoat,
       isSpaceBiome,
-      nightFactor
+      nightFactor,
+      emote
     )
+  }
+
+  /** True while the camper is being steered or is on the way somewhere. */
+  public get isGoingSomewhere(): boolean {
+    return this.walkTarget !== null || this.hasMoveInput()
   }
 
   public dispose(scene: THREE.Scene): void {

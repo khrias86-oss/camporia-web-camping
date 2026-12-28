@@ -103,6 +103,9 @@ export function samplePaletteByHour(
 
 export function disposeObjectTree(root: THREE.Object3D): void {
   root.traverse((obj) => {
+    // A shadow-casting light owns its shadow map; forgetting it here leaked a cube map per campfire
+    if ((obj as THREE.Light).isLight) (obj as THREE.Light).dispose()
+    if ((obj as THREE.InstancedMesh).isInstancedMesh) (obj as THREE.InstancedMesh).dispose()
     const mesh = obj as THREE.Mesh
     if (mesh.geometry) {
       mesh.geometry.dispose()

@@ -42,7 +42,8 @@ export class SkyDome {
         varying vec3 vDir;
         void main() {
           vDir = position;
-          gl_Position = projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0);
+          // Pinned to the far plane and drawn after everything solid, so hidden sky costs nothing
+          gl_Position = (projectionMatrix * viewMatrix * modelMatrix * vec4(position, 1.0)).xyww;
         }
       `,
       fragmentShader: /* glsl */ `
@@ -54,12 +55,18 @@ export class SkyDome {
 
         float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 
-        float cloudField(vec2 p) {
-          vec2 w = uWind * uTime * 0.0011;
-          float base = texture2D(uNoise, p * 0.055 + w).r;
-          float mid = texture2D(uNoise, p * 0.17 + w * 1.7).a;
-          float fine = texture2D(uNoise, p * 0.52 + w * 2.6).g;
-          return base * 0.62 + mid * 0.27 + fine * 0.13;
+        // Where a line of sight meets a cloud layer over a curved horizon: the same detail overhead as further out,
+        // with no pole to pinch at
+        vec2 layer(vec3 d) { float b = d.y * 9.0; return d.xz * (sqrt(b * b + 19.0) - b); }
+
+        float cloudField(vec2 p, float detail) {
+          vec2 w = uWind * uTime * 0.0021;
+          vec2 bend = texture2D(uNoise, p * 0.11 + w * 0.6).ga - 0.5;
+          float n = texture2D(uNoise, p * 0.14 + bend * 0.05 + w).r * 0.6 + texture2D(uNoise, p * 0.37 + bend * 0.11 + w * 1.6).a * 0.26;
+          if (detail < 0.5) return n + 0.07;
+          // Small billows eat into the edges, so silhouettes stay crisp however close to overhead
+          float curl = texture2D(uNoise, p * 0.93 + w * 2.4).g * 0.6 + texture2D(uNoise, p * 2.3 - bend * 0.2 + w * 3.4).r * 0.4;
+          return n + curl * 0.14;
         }
 
         vec3 stars(vec3 d) {
@@ -80,6 +87,12 @@ export class SkyDome {
           return acc;
         }
 
+        vec4 triplanar(vec3 p) {
+          vec3 w = abs(normalize(p)); w *= w; w *= w;
+          w /= w.x + w.y + w.z;
+          return texture2D(uNoise, p.yz) * w.x + texture2D(uNoise, p.zx) * w.y + texture2D(uNoise, p.xy) * w.z;
+        }
+
         void main() {
           vec3 d = normalize(vDir);
           vec3 sun = normalize(uSunDir);
@@ -91,19 +104,46 @@ export class SkyDome {
           // Forward scattering: warmth pools around a low sun, along the horizon first
           float low = 1.0 - smoothstep(0.1, 0.62, sun.y);
           float haze = exp(-up * 5.5);
-          col += uSunColor * (pow(sd, 5.0) * 0.3 * haze * low + pow(sd, 34.0) * 0.36) * mix(0.4, 1.0, day);
+          // Without air there is nothing to glow: on the moon the sky stays black right up to the sun
+          float air = 0.12 + 0.88 * min(1.0, uCloudAmount * 4.0);
+          col += uSunColor * (pow(sd, 5.0) * 0.3 * haze * low + pow(sd, 34.0) * 0.36 * air) * mix(0.4, 1.0, day);
           col = mix(col, uSkyHorizon * 1.08, exp(-up * 15.0) * 0.55);
 
           float night = uStars;
           if (night > 0.01 && uEnvPass < 0.5) {
+            // Sampled from three sides and blended, so the sky has no pole to pinch at and no seam to hide
             vec3 gn = normalize(vec3(0.45, 0.42, 0.78));
-            float band = exp(-pow(dot(d, gn) * 3.1, 2.0));
-            vec2 gp = vec2(atan(d.z, d.x), d.y) * vec2(0.35, 0.8);
-            float dust = texture2D(uNoise, gp * 1.1).r;
-            float cloud = texture2D(uNoise, gp * 2.7 + 0.3).a;
-            float lane = smoothstep(0.35, 0.68, texture2D(uNoise, gp * 1.9 + 0.7).a);
-            vec3 gal = mix(vec3(0.16, 0.2, 0.42), vec3(0.5, 0.36, 0.42), cloud) * band * (0.25 + dust * 1.1) * (0.35 + lane * 0.9);
-            col += (gal * uGalaxy * 0.62 + stars(d) * (1.0 + band * 0.8)) * night * smoothstep(0.0, 0.16, d.y);
+            float h = dot(d, gn);
+            float band = exp(-h * h * 11.0);
+            vec3 gal = vec3(0.0);
+            float dense = 0.0;
+            if (band > 0.012 && uGalaxy > 0.01) {
+              // Squash across the plane: clouds stretch along the band
+              vec3 gp = d + gn * h * 1.4;
+              vec4 wide = triplanar(gp * 0.34 + 0.17);
+              vec4 mid = triplanar(gp * 0.95 + wide.r * 0.07 + 0.63);
+              vec4 fine = triplanar(gp * 2.7 + mid.a * 0.05 + 0.31);
+              float core = pow(max(dot(d, normalize(vec3(-0.62, 0.72, -0.03))), 0.0), 4.0);
+              // The plane wanders a little, and thins to nothing at the edges in wisps
+              float spine = exp(-pow((h + (wide.r - 0.5) * 0.16) * 6.4, 2.0));
+              float mass = wide.r * 0.5 + mid.r * 0.32 + fine.r * 0.18;
+              float body = smoothstep(0.22, 1.0, mass) * band * 0.75 + spine * (0.1 + mass * 0.42);
+              // Dark rifts run along the middle, with torn edges
+              float rift = smoothstep(0.38, 0.82, mid.a * 0.45 + wide.a * 0.35 + fine.r * 0.2) * exp(-h * h * 46.0);
+              vec3 tint = mix(vec3(0.16, 0.22, 0.46), vec3(0.4, 0.3, 0.48), smoothstep(0.4, 0.7, wide.a));
+              tint = mix(tint, vec3(0.74, 0.55, 0.42), clamp(core * 0.9 * spine + spine * 0.18, 0.0, 1.0));
+              dense = body * (1.0 - rift * 0.9);
+              gal = tint * dense * (0.3 + core * 0.4);
+              // Unresolved suns: a fine grain that thickens toward the plane
+              gal += vec3(0.75, 0.8, 1.0) * pow(fine.r, 3.0) * dense * 0.1;
+            }
+            vec3 st = stars(d) * (1.0 + dense * 1.4);
+            // A third, finer sheet of stars belongs to the band alone
+            if (dense > 0.12) {
+              vec3 g = d * 330.0; vec3 c = floor(g); float hs = hash(c + 5.0);
+              if (hs > 0.82) st += vec3(0.8, 0.86, 1.0) * smoothstep(0.45, 0.0, length(fract(g) - 0.5)) * pow(fract(hs * 77.0), 2.0) * dense * 1.5;
+            }
+            col += (gal * uGalaxy * night + st) * night * smoothstep(0.0, 0.16, d.y);
           }
 
           if (uDisc > 0.5 && uEnvPass < 0.5) {
@@ -128,18 +168,28 @@ export class SkyDome {
           }
 
           if (uCloudAmount > 0.01 && d.y > 0.0) {
-            vec2 p = d.xz / (d.y + 0.11) * 1.25;
-            float n = cloudField(p);
-            float th = mix(0.7, 0.36, uCover);
-            float dens = smoothstep(th, th + 0.2, n);
+            vec2 p = layer(d);
+            float seen = uCloudAmount * smoothstep(0.012, 0.16, d.y);
+            vec3 litC = mix(uSkyHorizon * 0.5 + uSunColor * 0.78, vec3(0.13, 0.16, 0.24) + uSkyHorizon * 0.7, uNight);
+            // High ice cloud: long combed wisps, far above the rest
+            vec2 q = p * 0.6 + 3.7; vec2 wh = uWind * uTime * 0.0007;
+            float comb = texture2D(uNoise, vec2(q.x * 0.09 + q.y * 0.05, q.y * 0.5 - q.x * 0.32) + wh).a;
+            float veil = texture2D(uNoise, q * 0.12 + wh * 1.4).r;
+            float wisp = smoothstep(0.5, 0.86, veil * 0.55 + comb * 0.5) * (0.35 + comb * 0.65);
+            col = mix(col, litC * 1.02 + uSunColor * pow(sd, 6.0) * 0.25, wisp * seen * mix(0.42, 0.16, uNight) * (1.0 - uCover * 0.6));
+
+            float n = cloudField(p, 1.0);
+            float th = mix(0.735, 0.36, uCover);
+            float dens = smoothstep(th, th + 0.12, n);
             if (dens > 0.0) {
-              vec2 toSun = normalize(sun.xz + 1e-4) * 0.55;
-              float shade = smoothstep(th - 0.05, th + 0.34, cloudField(p + toSun));
-              vec3 litC = mix(uSkyHorizon * 0.55 + uSunColor * 0.72, vec3(0.13, 0.16, 0.24) + uSkyHorizon * 0.7, uNight);
+              vec2 toSun = normalize(sun.xz + 1e-4) * 0.2;
+              float thick = smoothstep(th, th + 0.32, n);
+              float shade = smoothstep(th - 0.04, th + 0.24, cloudField(p + toSun, 0.0)) * 0.7 + smoothstep(th, th + 0.3, cloudField(p + toSun * 2.4, 0.0)) * 0.3;
               vec3 darkC = mix(mix(uSkyZenith, uSkyHorizon, 0.55) * 0.74, uSkyZenith * 0.8 + 0.012, uNight);
-              vec3 cc = mix(litC, darkC, clamp(shade * 0.85 + dens * 0.18 + uCover * uCover * 0.25, 0.0, 1.0));
-              cc += uSunColor * pow(sd, 9.0) * (1.0 - dens * 0.8) * mix(0.75, 0.22, uNight);
-              col = mix(col, cc, dens * uCloudAmount * smoothstep(0.015, 0.2, d.y) * 0.94);
+              vec3 cc = mix(litC, darkC, clamp(shade * 0.62 + thick * 0.3 + uCover * uCover * 0.25, 0.0, 1.0));
+              // Thin rims glow where the sun or moon stands behind them
+              cc += uSunColor * pow(sd, 9.0) * (1.0 - thick * 0.85) * mix(0.75, 0.22, uNight);
+              col = mix(col, cc, dens * seen * 0.95);
             }
           }
 
@@ -164,7 +214,7 @@ export class SkyDome {
       `,
     })
     this.mesh = new THREE.Mesh(new THREE.SphereGeometry(230, 40, 28), this.material)
-    this.mesh.renderOrder = -10
+    this.mesh.renderOrder = 100
     this.mesh.frustumCulled = false
     this.envMesh = new THREE.Mesh(this.mesh.geometry, this.material)
     this.envScene.add(this.envMesh)

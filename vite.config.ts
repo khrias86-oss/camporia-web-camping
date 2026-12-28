@@ -5,6 +5,9 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   build: {
+    // iPads that stopped at iPadOS 15 can still run WebGL 2; the default target would leave them with a blank page
+    target: ['es2020', 'safari15', 'chrome94', 'firefox93'],
+    cssTarget: ['safari15', 'chrome94'],
     rollupOptions: {
       output: {
         manualChunks(id) {

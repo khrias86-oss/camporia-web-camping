@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { contactShadow } from '../gear/modelKit'
 import { DEFAULT_CAMPER_OUTFIT, type CamperOutfit } from '../../config/wardrobeCatalog'
-import type { SnowmanStyle } from '../../store/gameStore'
+import type { SnowmanStyle, EmoteId } from '../../store/gameStore'
 import { disposeObjectTree } from '../biomes/paletteHelper'
 import { getProceduralTextures } from './TextureFactory'
 
@@ -17,7 +17,8 @@ export interface CamperAvatarHandle {
     holdingMarshmallow: boolean,
     wearingRaincoat?: boolean,
     isSpaceBiome?: boolean,
-    nightFactor?: number
+    nightFactor?: number,
+    emote?: EmoteId | null
   ): void
   dispose(): void
 }
@@ -769,7 +770,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
       holdingMarshmallow,
       wearingRaincoat = false,
       isSpaceBiome = false,
-      nightFactor = 0
+      nightFactor = 0,
+      emote = null
     ) {
       const showRaincoat = wearingRaincoat && !isSpaceBiome
       skewerGroup.visible = holdingMarshmallow
@@ -820,6 +822,41 @@ export function createCamperAvatar(): CamperAvatarHandle {
         headGroup.rotation.y = Math.sin(elapsed * 0.65) * 0.09
         return
       }
+
+      // Body language that needs no gear at all
+      const posing = emote !== null && moveSpeed <= 0.15
+      const pk = Math.min(1, dt * 8)
+      const pose = (o: THREE.Object3D, axis: 'x' | 'y' | 'z', v: number) => {
+        o.rotation[axis] = THREE.MathUtils.lerp(o.rotation[axis], v, pk)
+      }
+      const beat = elapsed * 6.4
+      pose(bodyPivot, 'y', posing && emote === 'dance' ? Math.sin(beat * 0.5) * 0.55 : 0)
+      pose(bodyPivot, 'x', posing && emote === 'stretch' ? -0.13 : 0)
+      pose(bodyPivot, 'z', posing && emote === 'dance' ? Math.sin(beat) * 0.07 : 0)
+      const spread = posing && emote === 'sit' ? 0.3 : 0
+      pose(leftLegObj.pivot, 'z', -spread)
+      pose(rightLegObj.pivot, 'z', spread)
+      const raise = posing && (emote === 'stretch' || emote === 'dance')
+      pose(leftArmObj.pivot, 'z', raise ? -0.32 + (emote === 'dance' ? Math.sin(beat) * 0.4 : 0) : 0)
+      pose(
+        rightArmObj.pivot,
+        'z',
+        posing && emote === 'wave' ? 0.35 + Math.sin(elapsed * 9) * 0.42 : raise ? 0.32 + (emote === 'dance' ? Math.sin(beat) * 0.4 : 0) : 0
+      )
+      if (posing) {
+        const sit = emote === 'sit'
+        const legs = sit ? -1.5 : 0
+        pose(leftLegObj.pivot, 'x', emote === 'dance' ? Math.max(0, Math.sin(beat)) * -0.5 : legs)
+        pose(rightLegObj.pivot, 'x', emote === 'dance' ? Math.max(0, -Math.sin(beat)) * -0.5 : legs)
+        pose(leftArmObj.pivot, 'x', raise ? (emote === 'dance' ? -2.2 + Math.sin(beat) * 0.5 : -2.95) : sit ? 0.42 : 0)
+        pose(rightArmObj.pivot, 'x', emote === 'wave' ? -2.7 : raise ? (emote === 'dance' ? -2.2 - Math.sin(beat) * 0.5 : -2.95) : sit ? 0.42 : 0)
+        const y = sit ? -0.47 : emote === 'dance' ? Math.abs(Math.sin(beat)) * 0.09 : emote === 'stretch' ? 0.03 : 0
+        bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, y, pk)
+        pose(headGroup, 'x', emote === 'stretch' || sit ? -0.16 : 0)
+        pose(headGroup, 'z', emote === 'wave' ? 0.12 : 0)
+        return
+      }
+      pose(headGroup, 'x', 0)
 
       if (moveSpeed > 0.15) {
         walkPhase += dt * (4.5 + moveSpeed * 1.15)

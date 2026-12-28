@@ -43,11 +43,11 @@ function createEmberMaterial(ash: string, reach: number): { mat: THREE.MeshStand
           float crack = smoothstep(0.3, 0.62, cell * 0.75 + fine * 0.42);
           float h = crack * near * breath * uHeat;
           diffuseColor.rgb *= 0.75 + 0.6 * fine;
-          totalEmissiveRadiance += mix(uGlow * vec3(0.75, 0.32, 0.25), uGlow * 1.5 + vec3(0.25, 0.16, 0.02), smoothstep(0.35, 0.95, h)) * h * 2.4;
+          totalEmissiveRadiance += mix(uGlow * vec3(0.75, 0.32, 0.25), uGlow * 1.5 + vec3(0.25, 0.16, 0.02), smoothstep(0.35, 0.95, h)) * h * 1.75;
         }`
       )
   }
-  mat.customProgramCacheKey = () => 'ember-v1'
+  mat.customProgramCacheKey = () => 'ember-v2'
   return { mat, heat, glow }
 }
 

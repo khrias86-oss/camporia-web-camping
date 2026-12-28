@@ -40,9 +40,10 @@ export const TUNING = {
     promptRange: 3.8,
   },
   graphics: {
-    high: { maxDpr: 2.0, shadowMapSize: 2048, particleScale: 1.0, grassDensity: 1.0, msaa: 4, postProcessing: true },
-    standard: { maxDpr: 1.5, shadowMapSize: 1024, particleScale: 0.65, grassDensity: 0.6, msaa: 2, postProcessing: true },
-    low: { maxDpr: 1.0, shadowMapSize: 512, particleScale: 0.3, grassDensity: 0.25, msaa: 0, postProcessing: false },
+    // pixelBudget caps cost on big tablets and 4K monitors; minDpr keeps the picture readable on dense phone screens
+    high: { pixelBudget: 5.2e6, maxDpr: 2, minDpr: 1, shadowMapSize: 2048, shadowEvery: 1, particleScale: 1.0, grassDensity: 1.0, msaa: 4, postProcessing: true },
+    standard: { pixelBudget: 2.3e6, maxDpr: 2, minDpr: 1.2, shadowMapSize: 1024, shadowEvery: 2, particleScale: 0.65, grassDensity: 0.6, msaa: 2, postProcessing: true },
+    low: { pixelBudget: 1.1e6, maxDpr: 1.25, minDpr: 1, shadowMapSize: 512, shadowEvery: 4, particleScale: 0.3, grassDensity: 0.25, msaa: 0, postProcessing: false },
   },
 } as const
 

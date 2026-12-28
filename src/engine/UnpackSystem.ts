@@ -227,6 +227,10 @@ export class UnpackSystem {
     }
   }
 
+  public getNode(instanceId: string | null): GearRuntimeNode | null {
+    return (instanceId && this.nodes.get(instanceId)) || null
+  }
+
   public getGearWorldTransform(instanceId: string): { pos: THREE.Vector3; rotY: number } | null {
     const node = this.nodes.get(instanceId)
     if (!node) return null
@@ -314,6 +318,9 @@ export class UnpackSystem {
       potCooking: boolean
       potDish: 'ramen' | 'oden' | 'stew'
       coffeeReady: boolean
+      tentLight: 0 | 1 | 2
+      tentRoofOpen: boolean
+      tentSettled: boolean
     }
   ): void {
     const itemById = new Map(items.map((i) => [i.instanceId, i]))

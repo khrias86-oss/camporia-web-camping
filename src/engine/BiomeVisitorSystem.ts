@@ -370,7 +370,7 @@ export function generateVisitorDialogue(params: {
     }
     if (weather === 'snow') {
       return snowmanBuilt
-        ? '네가 만든 3D 눈사람 옆에 슬쩍 서 봤어! 당근 코랑 목도리가 우리 캠프의 마스코트 같아 ⛄❄️'
+        ? '네가 만든 눈사람 옆에 슬쩍 서 봤어! 당근 코랑 목도리가 우리 캠프의 마스코트 같아 ⛄❄️'
         : '함박눈이 사박사박 쌓이니까 세상이 하얀 도화지 같아! 힐링 놀이에서 같이 눈사람 만들어 볼래? ❄️'
     }
     if (weather === 'mist') {
@@ -414,11 +414,11 @@ export function generateVisitorDialogue(params: {
       '사실 바다해초를 제일 좋아해! 모래사장에서 아삭아삭 먹으면 바다의 기운이 가득 차오르거든 🌿',
     ],
     sakura: [
-      '언덕 위를 춤추듯 떠다니는 빛나는 3D 벚꽃잎 5송이를 모으면 캠핑장에 향긋한 벚꽃 다도상이 차려진대 🌸🍵',
+      '언덕 위를 춤추듯 떠다니는 빛나는 벚꽃잎 5송이를 모으면 캠핑장에 향긋한 벚꽃 다도상이 차려진대 🌸🍵',
       '내가 가장 좋아하는 간식은 말랑하고 달콤한 벚꽃 화과자야! 한 입 먹으면 봄바람을 탄 것처럼 행복해져 🌸',
     ],
     'cloud-sea': [
-      '구름 위 3D 크리스탈 풍경을 울리면 내 천사 날개가 더 눈부시게 반짝이며 천공 모빌이 걸린대 🪽🔔',
+      '구름 위 크리스탈 풍경을 울리면 내 천사 날개가 더 눈부시게 반짝이며 천공 모빌이 걸린대 🪽🔔',
       '구름 이슬이 맺힌 꿀클로버는 내 최애 간식이야! 한 입 먹으면 천사 날개로 둥실둥실 춤추고 싶어져 🍀',
     ],
     antarctica: [
@@ -1012,7 +1012,8 @@ function buildVisitorRig(biomeId: string): AnimalRig {
   // Forgiving invisible hit sphere so clicking/tapping moving animals feels effortless on desktop & mobile
   const hitSphere = new THREE.Mesh(
     new THREE.SphereGeometry(0.95, 20, 14),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    // Hit-testing ignores this flag; the GPU doesn't
+    new THREE.MeshBasicMaterial({ visible: false })
   )
   hitSphere.position.y = 0.65
   hitSphere.name = 'visitor_hitbox'
@@ -1165,6 +1166,8 @@ export interface VisitorUpdateParams {
   playerPos: THREE.Vector3
   firePos: THREE.Vector3 | null
   behaviorMode: AnimalBehaviorMode
+  /** The player is already with the animal, so it needs no marker over its head. */
+  engaged: boolean
   getTerrainHeight: (x: number, z: number) => number
   onArrive: (profile: VisitorProfile) => void
   onEatStart: (snackId: SnackId, isFavorite: boolean) => void
@@ -1666,6 +1669,7 @@ export class BiomeVisitorSystem {
     // Subtle floating marker above animal
     this.rig.marker.position.y = 1.56 + hopY * 0.5 + Math.sin(elapsed * 3.1) * 0.08
     this.rig.marker.rotation.y = elapsed * 1.6
+    this.rig.marker.visible = !params.engaged
   }
 
   private updateEmotes(dt: number, elapsed: number): void {

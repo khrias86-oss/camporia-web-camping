@@ -35,6 +35,13 @@ export const WISHES: WishSpec[] = [
   { id: 'play', emoji: '🎮', title: '힐링 놀이', hint: '힐링 놀이에서 6점 얻기', goal: 6, warmth: 20, progress: once('play_score') },
   { id: 'fish', emoji: '🎣', title: '오늘의 손맛', hint: '해변에서 물고기 2마리 낚기', goal: 2, warmth: 26, progress: once('fish') },
   { id: 'souvenir', emoji: '🏺', title: '추억 하나 더', hint: '힐링 놀이로 새 기념품 얻기', goal: 1, warmth: 26, progress: once('souvenir') },
+  { id: 'swirl', emoji: '🌀', title: '회오리의 달인', hint: '손끝으로 회오리를 맞춰 별 셋짜리 커피 내리기', goal: 1, warmth: 26, progress: once('perfect_swirl') },
+  { id: 'read', emoji: '📖', title: '텐트 속 한 권', hint: '텐트에서 짧은 책을 끝까지 읽기', goal: 1, warmth: 16, progress: once('book_read') },
+  { id: 'rain_read', emoji: '☔', title: '빗소리 독서', hint: '비 오는 날 텐트에서 책 읽기', goal: 1, warmth: 24, progress: once('book_read', (c) => c.weather === 'rain') },
+  { id: 'lie', emoji: '🌌', title: '밤하늘 이불', hint: '밤에 땅이나 텐트에 누워 하늘 보기', goal: 1, warmth: 18, progress: once('sky_gazed', (c) => night(c.hour)) },
+  { id: 'shadow', emoji: '🐇', title: '그림자 극장', hint: '텐트에서 그림자 동물 3가지 만들기', goal: 3, warmth: 16, progress: once('shadow_played') },
+  { id: 'wave', emoji: '👋', title: '먼저 건네는 인사', hint: '동물 친구 가까이에서 손 흔들기', goal: 1, warmth: 12, progress: once('waved') },
+  { id: 'flick', emoji: '🪨', title: '손목의 감각', hint: '물수제비를 손끝으로 반듯하게 2번 튕기기', goal: 2, warmth: 18, progress: once('flicked') },
   { id: 'travel', emoji: '🗺️', title: '다른 하늘 아래', hint: '다른 캠핑장으로 떠나기', goal: 1, warmth: 14, progress: once('arrived') },
 ]
 

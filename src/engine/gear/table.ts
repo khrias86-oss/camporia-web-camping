@@ -20,21 +20,43 @@ export function buildTable(): GearBuild {
   for (const z of [-0.33, 0.33]) p.bar([-0.61, 0.64, z], [0.61, 0.64, z], 0.014, m.walnut, 0.014, 10)
   p.bar([-0.6, 0.12, 0.23], [0.6, 0.12, 0.23], 0.011, m.walnut, 0.011, 8)
 
-  // Gooseneck kettle
+  // Gooseneck kettle, modelled around the tip of its spout so it can be picked up and poured
+  const kettleHome = new THREE.Vector3(-0.175, top + 0.185, -0.1)
+  const kettle = new THREE.Group()
+  kettle.position.copy(kettleHome)
   const steel = new THREE.MeshStandardMaterial({ color: '#39434b', metalness: 0.85, roughness: 0.3 })
-  p.add(lathe([[0, 0], [0.108, 0.002], [0.116, 0.014], [0.108, 0.06], [0.086, 0.13], [0.072, 0.158], [0.07, 0.168], [0.045, 0.182], [0.012, 0.188], [0, 0.188]], 34), steel, [-0.38, top, -0.1])
-  p.add(lathe([[0, 0], [0.012, 0.002], [0.017, 0.014], [0.012, 0.028], [0, 0.032]], 14), m.walnut, [-0.38, top + 0.186, -0.1])
-  p.tube([[-0.285, top + 0.045, -0.1], [-0.245, top + 0.06, -0.1], [-0.238, top + 0.12, -0.1], [-0.215, top + 0.18, -0.1], [-0.175, top + 0.185, -0.1]], 0.0085, steel, 26, 9)
-  p.tube([[-0.452, top + 0.15, -0.1], [-0.52, top + 0.155, -0.1], [-0.535, top + 0.1, -0.1], [-0.5, top + 0.045, -0.1]], 0.0115, m.walnut, 22, 9)
+  const k = new PartBatcher()
+  const at = (x: number, y: number): [number, number, number] => [x - kettleHome.x, y - 0.185, 0]
+  k.add(lathe([[0, 0], [0.108, 0.002], [0.116, 0.014], [0.108, 0.06], [0.086, 0.13], [0.072, 0.158], [0.07, 0.168], [0.045, 0.182], [0.012, 0.188], [0, 0.188]], 34), steel, at(-0.38, 0))
+  k.add(lathe([[0, 0], [0.012, 0.002], [0.017, 0.014], [0.012, 0.028], [0, 0.032]], 14), m.walnut, at(-0.38, 0.186))
+  k.tube([at(-0.285, 0.045), at(-0.245, 0.06), at(-0.238, 0.12), at(-0.215, 0.18), at(-0.175, 0.185)], 0.0085, steel, 26, 9)
+  k.tube([at(-0.452, 0.15), at(-0.52, 0.155), at(-0.535, 0.1), at(-0.5, 0.045)], 0.0115, m.walnut, 22, 9)
+  k.build(kettle)
 
   // Dripper, filter and carafe
-  p.add(lathe([[0, 0.003], [0.072, 0.004], [0.08, 0.02], [0.074, 0.075], [0.042, 0.118], [0.045, 0.142], [0.05, 0.145]], 30), m.glass, [0.02, top, -0.04])
+  p.add(lathe([[0, 0.003], [0.072, 0.004], [0.08, 0.02], [0.074, 0.075], [0.042, 0.118], [0.045, 0.142], [0.05, 0.145]], 48), m.glass, [0.02, top, -0.04])
   const coffee = new THREE.MeshStandardMaterial({ color: '#2c1408', roughness: 0.12 })
-  p.add(lathe([[0, 0.006], [0.07, 0.007], [0.076, 0.022], [0.071, 0.062], [0, 0.062]], 26), coffee, [0.02, top, -0.04])
-  p.add(lathe([[0.03, 0], [0.066, 0.004], [0.068, 0.012], [0.034, 0.016], [0.03, 0.03], [0.078, 0.108], [0.082, 0.108], [0.034, 0.024]], 30), m.ceramic, [0.02, top + 0.146, -0.04])
+  p.add(lathe([[0.03, 0], [0.066, 0.004], [0.068, 0.012], [0.034, 0.016], [0.03, 0.03], [0.078, 0.108], [0.082, 0.108], [0.034, 0.024]], 72), m.ceramic, [0.02, top + 0.146, -0.04])
   const paper = new THREE.MeshStandardMaterial({ color: '#efe2c8', roughness: 1, side: THREE.DoubleSide })
-  p.add(new THREE.CylinderGeometry(0.083, 0.03, 0.105, 26, 1, true), paper, [0.02, top + 0.224, -0.04])
-  p.add(new THREE.CircleGeometry(0.06, 22), coffee, [0.02, top + 0.245, -0.04], [-Math.PI / 2, 0, 0])
+  p.add(new THREE.CylinderGeometry(0.083, 0.03, 0.105, 72, 1, true), paper, [0.02, top + 0.224, -0.04])
+  // The bed of grounds is its own dished surface: water is painted onto it while pouring
+  const bedRadius = 0.066
+  const bedGeo = new THREE.CircleGeometry(bedRadius, 72)
+  bedGeo.rotateX(-Math.PI / 2)
+  const bp = bedGeo.attributes.position as THREE.BufferAttribute
+  for (let i = 0; i < bp.count; i++) {
+    const r = Math.hypot(bp.getX(i), bp.getZ(i)) / bedRadius
+    bp.setY(i, r * r * 0.006 - 0.004)
+  }
+  bedGeo.computeVertexNormals()
+  const bed = new THREE.Mesh(bedGeo, new THREE.MeshStandardMaterial({ color: '#4a2c18', roughness: 0.62 }))
+  bed.position.set(0.02, top + 0.252, -0.04)
+  bed.receiveShadow = true
+  const carafe = new THREE.Mesh(
+    lathe([[0, 0], [0.07, 0.001], [0.076, 0.016], [0.071, 0.056], [0, 0.056]], 26),
+    new THREE.MeshStandardMaterial({ color: '#2c1408', roughness: 0.12 })
+  )
+  carafe.position.set(0.02, top + 0.006, -0.04)
 
   // Speckled enamel mugs
   const mug = (x: number, z: number, body: THREE.Material, turn: number) => {
@@ -86,12 +108,14 @@ export function buildTable(): GearBuild {
     p.add(new THREE.SphereGeometry(0.0072, 9, 7), pollen, [tx, top + h + 0.004, tz])
   }
   p.build(root)
+  root.add(kettle, bed, carafe)
 
   const steam = createSteam({ width: 0.11, height: 0.42, puffs: 6, strength: 0.5 })
   steam.mesh.position.set(0.27, top + 0.1, 0.13)
   root.add(steam.mesh, contactShadow(0.95, 0.7, 0.4))
   return {
     root,
+    brew: { bed, bedRadius, kettle, kettleHome, carafe },
     update(_dt, _elapsed, ctx) {
       steam.setVisible(ctx.coffeeReady)
     },

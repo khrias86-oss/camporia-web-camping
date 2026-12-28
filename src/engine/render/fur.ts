@@ -12,11 +12,23 @@ export interface Coat {
 }
 
 const SHELLS = 14
+/** Shells drawn right now. Shared by every coat so strands stay full length however few layers there are. */
+const shellCount = { value: SHELLS }
+const coatMeshes = new Set<THREE.InstancedMesh>()
+
+/** Fewer layers when the animal is far away or the device is busy. @param share 0..1 */
+export function setFurDetail(share: number): void {
+  const n = THREE.MathUtils.clamp(Math.round(SHELLS * share), 4, SHELLS)
+  if (n === shellCount.value) return
+  shellCount.value = n
+  for (const m of coatMeshes) m.count = n
+}
 
 function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE.MeshLambertMaterial {
   const mat = new THREE.MeshLambertMaterial({ color: base.color })
   mat.onBeforeCompile = (shader) => {
     bindWorldUniforms(shader.uniforms, ['uNoise', 'uTime', 'uWind', 'uSunDir', 'uSunColor', 'uNight', 'uSkyHorizon'])
+    shader.uniforms.uShells = shellCount
     shader.uniforms.uLen = { value: coat.length }
     shader.uniforms.uDensity = { value: coat.density / 24 }
     shader.uniforms.uCurl = { value: coat.curl ?? 0 }
@@ -24,12 +36,12 @@ function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE
       .replace(
         '#include <common>',
         `#include <common>
-        uniform float uLen; uniform float uTime; uniform vec2 uWind;
+        uniform float uLen; uniform int uShells; uniform float uTime; uniform vec2 uWind;
         varying float vH; varying vec3 vRoot; varying vec3 vRootN; varying vec3 vFurPos;`
       )
       .replace(
         '#include <begin_vertex>',
-        `float shellH = (float(gl_InstanceID) + 1.0) / ${SHELLS.toFixed(1)};
+        `float shellH = (float(gl_InstanceID) + 1.0) / float(uShells);
         vH = shellH; vRoot = position; vRootN = normal;
         vec3 sc = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
         vec3 transformed = position + normal * uLen * shellH / sc;
@@ -69,7 +81,7 @@ function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE
         }`
       )
   }
-  mat.customProgramCacheKey = () => 'fur-v1'
+  mat.customProgramCacheKey = () => 'fur-v2'
   return mat
 }
 
@@ -86,6 +98,9 @@ export function growFur(root: THREE.Object3D, coats: Coat[]): void {
   for (const [mesh, mat] of targets) {
     const shells = new THREE.InstancedMesh(mesh.geometry, mat, SHELLS)
     for (let i = 0; i < SHELLS; i++) shells.setMatrixAt(i, identity)
+    shells.count = shellCount.value
+    coatMeshes.add(shells)
+    shells.addEventListener('dispose', () => coatMeshes.delete(shells))
     shells.receiveShadow = true
     shells.frustumCulled = false
     shells.raycast = () => {}

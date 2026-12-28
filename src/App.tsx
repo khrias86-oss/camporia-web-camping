@@ -1,41 +1,64 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityPanel } from './components/ActivityPanel'
 import { CampMoments, CampProgress } from './components/CampProgress'
 import { GearDock } from './components/GearDock'
 import { Modals } from './components/Modals'
+import { ErrorBoundary, GraphicsNotice, NoGraphics } from './components/Notices'
 import { PhotoOverlay } from './components/PhotoOverlay'
+import { ActivityLayer } from './components/stage/ActivityLayer'
 import { TitleOverlay } from './components/TitleOverlay'
 import { TopBar } from './components/TopBar'
 import { VirtualJoystick } from './components/VirtualJoystick'
 import { ZenCompanionOverlay } from './components/ZenCompanionOverlay'
+import { getDeviceClass, markBoot } from './diagnostics/device'
+import { recordError, setDiagnosticFact } from './diagnostics/errorLog'
 import { CampEngine } from './engine/CampEngine'
+import { EngineContext } from './engine/EngineContext'
 import { useGameStore } from './store/gameStore'
 import { startProgression } from './store/progressStore'
+
+/** Games where you still walk around and need the thumb stick. */
+const WALKING_GAMES = new Set(['fireflies', 'clover', 'sakura_petals', 'snowflakes', 'meteors'])
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null)
   const engineRef = useRef<CampEngine | null>(null)
   const [zenMode, setZenMode] = useState(false)
+  const [noGraphics, setNoGraphics] = useState(false)
 
   const hasEnteredWorld = useGameStore((s) => s.hasEnteredWorld)
-  const cameraMode = useGameStore((s) => s.cameraMode)
-  const selectedGearToPlace = useGameStore((s) => s.selectedGearToPlace)
-  const hoveredGear = useGameStore((s) => s.hoveredGear)
+  const isPhotoMode = useGameStore((s) => s.cameraMode === 'photo')
   const photoFilter = useGameStore((s) => s.photoFilter)
+  const placing = useGameStore((s) => !!s.selectedGearToPlace)
+  const hovering = useGameStore((s) => !!s.hoveredGear)
   const toast = useGameStore((s) => s.toast)
+  const activity = useGameStore((s) => s.activeActivity)
+  const lying = useGameStore((s) => s.emote === 'lie')
+  const walkingGame = useGameStore((s) => !!s.activeWorldGame && WALKING_GAMES.has(s.activeWorldGame))
+  const blocked = useGameStore((s) => !!s.activeModal || !!s.activeScenario || !!s.selectedGearToPlace)
+  const silent = useGameStore((s) => !s.audioUnlocked && !s.audioMuted)
 
   const enterWorld = useGameStore((s) => s.enterWorld)
-  const audioUnlocked = useGameStore((s) => s.audioUnlocked)
-  const audioMuted = useGameStore((s) => s.audioMuted)
   const setZenAutoOrbit = useGameStore((s) => s.setZenAutoOrbit)
   const showToast = useGameStore((s) => s.showToast)
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const engine = new CampEngine(host)
+    const booted = markBoot()
+    setDiagnosticFact('기기', getDeviceClass())
+    let engine: CampEngine
+    try {
+      engine = new CampEngine(host)
+    } catch (error) {
+      recordError('engine/start', error)
+      booted()
+      host.replaceChildren()
+      setNoGraphics(true)
+      return
+    }
     engineRef.current = engine
     return () => {
+      booted()
       engine.dispose()
       engineRef.current = null
     }
@@ -50,97 +73,72 @@ export function App() {
 
   const handleZenComplete = useCallback(() => {
     engineRef.current?.audio.playZenBell()
-    showToast('🔔 휴식 타이머가 완료되었습니다. 따뜻한 차 한 잔과 함께 스트레칭해 보세요!')
+    showToast('🔔 휴식 타이머가 끝났어요. 따뜻한 차 한 잔과 함께 기지개를 켜 보세요!')
   }, [showToast])
+
+  const handleStick = useCallback((x: number, z: number) => engineRef.current?.setVirtualJoystick(x, z), [])
 
   const handleCloseZen = useCallback(() => {
     setZenMode(false)
     setZenAutoOrbit(false)
   }, [setZenAutoOrbit])
 
-  const activeActivity = useGameStore((s) => s.activeActivity)
-  const activeModal = useGameStore((s) => s.activeModal)
-  const activeScenario = useGameStore((s) => s.activeScenario)
-  const isPhotoMode = cameraMode === 'photo'
-  const filterClass = isPhotoMode ? `filter-${photoFilter}` : ''
-  const cursorClass = selectedGearToPlace ? 'placing' : hoveredGear ? 'hovering' : ''
+  const absorbed = (!!activity && activity !== 'wardrobe') || lying
+  const canvasClass = [
+    'camp-canvas-host',
+    placing ? 'placing' : hovering ? 'hovering' : '',
+    isPhotoMode ? `filter-${photoFilter}` : '',
+  ].join(' ')
 
   return (
-    <main className="camp-app">
-      <div
-        ref={hostRef}
-        className={`camp-canvas-host ${cursorClass} ${filterClass}`}
-        aria-label="3D 캠핑 월드 캔버스"
-      />
+    <EngineContext value={engineRef}>
+      <main className={`camp-app ${absorbed ? 'focus' : ''}`}>
+        <div ref={hostRef} className={canvasClass} aria-label="3D 캠핑 월드 캔버스" />
 
-      {!hasEnteredWorld && <TitleOverlay onStart={handleStart} />}
+        {noGraphics ? (
+          <NoGraphics />
+        ) : (
+          <ErrorBoundary>
+            {!hasEnteredWorld && <TitleOverlay onStart={handleStart} />}
 
-      {hasEnteredWorld && !isPhotoMode && !zenMode && (
-        <>
-          <TopBar
-            onToggleZenMode={() => setZenMode(true)}
-            onOpenVisitor={() => engineRef.current?.openVisitorInteraction()}
-          />
-          <CampProgress onCallShower={() => engineRef.current?.callMeteorShower()} />
-          <CampMoments />
-          {!audioUnlocked && !audioMuted && !activeActivity && (
-            <button
-              id="btn-audio-unlock"
-              type="button"
-              className="audio-unlock-badge glass-strong"
-              onClick={() => engineRef.current?.audio.unlock()}
-            >
-              🔈 한 번 탭하면 자연의 소리가 켜져요
-            </button>
-          )}
-          <ActivityPanel
-            onInteract={() => engineRef.current?.triggerNearbyInteraction()}
-            onCelebrateVisitor={() => engineRef.current?.celebrateVisitor()}
-            onFeedAnimal={(snackId) => engineRef.current?.feedAnimal(snackId)}
-            onPetAnimal={() => engineRef.current?.petAnimal()}
-            onSetAnimalBehavior={(mode) => engineRef.current?.setAnimalBehaviorMode(mode)}
-            onPlayNote={(freq) => engineRef.current?.audio.playNote(freq)}
-            onBondLevelUpSound={() => engineRef.current?.audio.playBondLevelUp()}
-            onFireWhoosh={() => engineRef.current?.audio.playFireWhoosh()}
-            onAimSky={(yaw, pitch) => engineRef.current?.aimSkyAt(yaw, pitch)}
-            onTriggerWorldGame={(action, val) => engineRef.current?.triggerWorldGameAction(action, val)}
-            onChooseScenario={(choiceId) => engineRef.current?.chooseScenarioOption(choiceId)}
-            onPackGear={(itemId) => engineRef.current?.packGearByType(itemId)}
-          />
-          <VirtualJoystick
-            onMove={(x, z) => engineRef.current?.setVirtualJoystick(x, z)}
-            hidden={
-              !!activeModal ||
-              !!activeScenario ||
-              !!selectedGearToPlace ||
-              (!!activeActivity && activeActivity !== 'biome_game')
-            }
-          />
-          <GearDock
-            onQuickSetup={() => engineRef.current?.applyRecommendedPreset()}
-            onConfirmPlacement={() => engineRef.current?.confirmSelectedGearPlacement()}
-          />
-        </>
-      )}
+            {hasEnteredWorld && !isPhotoMode && !zenMode && (
+              <>
+                <TopBar onToggleZenMode={() => setZenMode(true)} onOpenVisitor={() => engineRef.current?.openVisitorInteraction()} />
+                <CampProgress onCallShower={() => engineRef.current?.callMeteorShower()} />
+                <CampMoments />
+                {silent && !activity && (
+                  <button
+                    id="btn-audio-unlock"
+                    type="button"
+                    className="audio-unlock-badge glass-strong"
+                    onClick={() => engineRef.current?.audio.unlock()}
+                  >
+                    🔈 한 번 탭하면 자연의 소리가 켜져요
+                  </button>
+                )}
+                {!blocked && !lying && (!activity || (activity === 'biome_game' && walkingGame)) && <VirtualJoystick onMove={handleStick} />}
+                <GearDock
+                  onQuickSetup={() => engineRef.current?.applyRecommendedPreset()}
+                  onConfirmPlacement={() => engineRef.current?.confirmSelectedGearPlacement()}
+                />
+                <ActivityLayer />
+              </>
+            )}
 
-      {hasEnteredWorld && zenMode && (
-        <ZenCompanionOverlay
-          active={zenMode}
-          onClose={handleCloseZen}
-          onTimerComplete={handleZenComplete}
-        />
-      )}
+            {hasEnteredWorld && zenMode && <ZenCompanionOverlay active={zenMode} onClose={handleCloseZen} onTimerComplete={handleZenComplete} />}
+            {hasEnteredWorld && isPhotoMode && <PhotoOverlay />}
+            {hasEnteredWorld && <Modals />}
+            <GraphicsNotice />
 
-      {hasEnteredWorld && isPhotoMode && <PhotoOverlay />}
-
-      {hasEnteredWorld && <Modals />}
-
-      {toast && (
-        <div key={toast.id} className={`toast-pill glass-strong ${activeActivity === 'biome_game' ? 'low' : ''}`} role="status">
-          {toast.message}
-        </div>
-      )}
-    </main>
+            {toast && (
+              <div key={toast.id} className="toast-pill glass-strong" role="status">
+                {toast.message}
+              </div>
+            )}
+          </ErrorBoundary>
+        )}
+      </main>
+    </EngineContext>
   )
 }
 

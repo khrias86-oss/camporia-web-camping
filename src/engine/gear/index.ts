@@ -25,11 +25,11 @@ const BUILDERS: Record<GearId, () => GearBuild> = {
 }
 
 export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeNode {
-  const { root, update } = BUILDERS[itemId]()
+  const { root, update, brew } = BUILDERS[itemId]()
   root.name = `gear_${itemId}_${instanceId}`
   root.traverse((o) => {
     o.userData.gearInstanceId = instanceId
     o.userData.gearItemId = itemId
   })
-  return { instanceId, itemId, root, springTime: 0, update: update ?? (() => {}) }
+  return { instanceId, itemId, root, springTime: 0, brew, update: update ?? (() => {}) }
 }

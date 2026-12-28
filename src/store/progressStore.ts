@@ -6,6 +6,7 @@ import { FISH, type FishSpec } from '../game/fish'
 import { CAMPER_LEVELS, gearUnlockedAt, levelForWarmth } from '../game/levels'
 import { drawWishes, STARTER_WISHES, WISH_BY_ID } from '../game/wishes'
 import { useGameStore } from './gameStore'
+import { finite, isDict, keepBackup, numberMap, parseSave, strings } from './saveGuard'
 
 const KEY = 'camporia_progress_v1'
 
@@ -24,6 +25,10 @@ interface Persisted {
   wishSetsDone: number
   bestStars: Record<string, number>
   fishLog: Record<string, number>
+  /** Best pour for each blend, 1..3. */
+  brewStars: Record<string, number>
+  /** Ids of the little books finished so far. */
+  booksRead: string[]
 }
 
 interface ProgressState extends Persisted {
@@ -36,6 +41,9 @@ interface ProgressState extends Persisted {
   setSkyEvent: (e: SkyEventKind | null) => void
   makeMeteorWish: () => void
   logFish: (fish: FishSpec, size: number) => { isNew: boolean; isRecord: boolean }
+  recordBrew: (blend: string, grade: number) => void
+  /** @returns true the first time a book is finished */
+  finishBook: (id: string) => boolean
   redrawWishes: () => void
   reset: () => void
 }
@@ -46,26 +54,40 @@ const starter = (): Persisted => ({
   wishSetsDone: 0,
   bestStars: {},
   fishLog: {},
+  brewStars: {},
+  booksRead: [],
 })
 
 function load(): Persisted {
   const base = starter()
+  let raw: string | null = null
   try {
-    const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)
-    if (!raw) return base
-    const data = { ...base, ...(JSON.parse(raw) as Partial<Persisted>) }
-    data.wishes = data.wishes.filter((w) => WISH_BY_ID.has(w.id))
-    if (data.wishes.length === 0) data.wishes = base.wishes
-    return data
+    raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(KEY)
   } catch {
     return base
+  }
+  if (!raw) return base
+  const d = parseSave(raw)
+  if (Object.keys(d).length === 0) keepBackup(KEY, raw)
+  const wishes = (Array.isArray(d.wishes) ? d.wishes : []).filter(isDict).flatMap((w) => {
+    const spec = typeof w.id === 'string' ? WISH_BY_ID.get(w.id) : undefined
+    return spec ? [{ id: spec.id, got: finite(w.got, 0, 0, spec.goal) }] : []
+  })
+  return {
+    warmth: finite(d.warmth, 0, 0, 1e6),
+    wishes: wishes.length ? wishes.slice(0, 3) : base.wishes,
+    wishSetsDone: Math.round(finite(d.wishSetsDone, 0, 0, 1e6)),
+    bestStars: numberMap(d.bestStars, 0, 5),
+    fishLog: numberMap(d.fishLog, 0, 1e4),
+    brewStars: numberMap(d.brewStars, 0, 3),
+    booksRead: strings(d.booksRead),
   }
 }
 
 function save(s: Persisted): void {
   try {
-    const { warmth, wishes, wishSetsDone, bestStars, fishLog } = s
-    localStorage.setItem(KEY, JSON.stringify({ warmth, wishes, wishSetsDone, bestStars, fishLog }))
+    const { warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead } = s
+    localStorage.setItem(KEY, JSON.stringify({ warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead }))
   } catch {
     // Private browsing: progress simply lasts for this visit
   }
@@ -115,6 +137,18 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
     }
     return { isNew, isRecord }
   },
+  recordBrew: (blend, grade) => {
+    if (grade <= (get().brewStars[blend] ?? 0)) return
+    set((s) => ({ brewStars: { ...s.brewStars, [blend]: grade } }))
+    save(get())
+  },
+  finishBook: (id) => {
+    emitCampEvent({ type: 'book_read' })
+    if (get().booksRead.includes(id)) return false
+    set((s) => ({ booksRead: [...s.booksRead, id] }))
+    save(get())
+    return true
+  },
   redrawWishes: () => {
     const g = useGameStore.getState()
     const ids = drawWishes(
@@ -154,6 +188,14 @@ function baseWarmth(e: CampEvent): number {
     case 'photo':
       return 3
     case 'play_score':
+      return 1
+    case 'perfect_swirl':
+      return 5
+    case 'book_read':
+      return 4
+    case 'waved':
+    case 'flicked':
+    case 'shadow_played':
       return 1
     default:
       return 0

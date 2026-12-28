@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { ActiveScenario, SnowmanStyle, WorldGameMode, WorldRewardId } from '../store/gameStore'
+import { BurstFx } from './fx/BurstFx'
 import { createCampSnowman } from './assets/AvatarFactory'
 import { getProceduralTextures } from './assets/TextureFactory'
 import { shorelineZ } from './biomes/beach.biome'
@@ -51,15 +52,6 @@ export interface WorldMiniGameCallbacks {
   onCatchFish: () => string
   onAddJournal: (note: string) => void
   onSnowmanStepChange: (step: number) => void
-}
-
-interface BurstParticle {
-  mesh: THREE.Mesh
-  vel: THREE.Vector3
-  age: number
-  maxAge: number
-  gravity: number
-  expandRing?: boolean
 }
 
 interface FloatingTarget {
@@ -155,7 +147,6 @@ export class WorldMiniGameSystem {
   private teaSteamMeshes: THREE.Mesh[] = []
 
   // Short-lived 3D effects (sparkles, expanding water/sound ripples, earth beacon)
-  private bursts: BurstParticle[] = []
   private beaconBeam: { mesh: THREE.Mesh; age: number } | null = null
 
   constructor(scene: THREE.Scene) {
@@ -163,7 +154,7 @@ export class WorldMiniGameSystem {
     this.activeGameGroup.name = 'world_minigame_active'
     this.rewardsGroup.name = 'world_minigame_rewards'
     this.fxGroup.name = 'world_minigame_fx'
-    this.scene.add(this.activeGameGroup, this.rewardsGroup, this.fxGroup)
+    this.scene.add(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.burst.group)
   }
 
   public loadForBiome(biomeId: string, getTerrainHeight: (x: number, z: number) => number): void {
@@ -213,7 +204,6 @@ export class WorldMiniGameSystem {
   private clearBursts(): void {
     disposeObjectTree(this.fxGroup)
     this.fxGroup.clear()
-    this.bursts = []
     this.beaconBeam = null
   }
 
@@ -258,7 +248,7 @@ export class WorldMiniGameSystem {
       mesh,
       'reward',
       'snowman',
-      step >= 4 ? '⛄ 완성된 3D 눈사람 · 클릭해 눈꽃 인사' : `⛄ 만드는 중인 눈사람 (${step}/4)`
+      step >= 4 ? '⛄ 완성된 눈사람 · 클릭해 눈꽃 인사' : `⛄ 만드는 중인 눈사람 (${step}/4)`
     )
     this.scene.add(mesh)
     this.snowmanMesh = mesh
@@ -340,8 +330,8 @@ export class WorldMiniGameSystem {
       g.position.set(bx, by, bz)
 
       const id = `ff_${i}`
-      this.addHitSphere(g, 0.55, 'target', id, '✨ 3D 반딧불이 · 클릭해서 유리병에 담기')
-      this.tagPickable(g, 'target', id, '✨ 3D 반딧불이 · 클릭해서 유리병에 담기')
+      this.addHitSphere(g, 0.55, 'target', id, '✨ 반딧불이 · 클릭해서 유리병에 담기')
+      this.tagPickable(g, 'target', id, '✨ 반딧불이 · 클릭해서 유리병에 담기')
       this.activeGameGroup.add(g)
       this.targets.push({
         id,
@@ -535,14 +525,16 @@ export class WorldMiniGameSystem {
   private spawnPebblePreview(): void {
     // Glowing target ring on the mountain creek showing where stones will skip!
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.45, 0.62, 24),
+      new THREE.RingGeometry(0.5, 0.55, 48),
       new THREE.MeshBasicMaterial({
         color: '#a8ecff',
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.65,
+        opacity: 0.4,
+        depthWrite: false,
       })
     )
+    ring.name = 'skip_guide'
     ring.rotation.x = -Math.PI / 2
     ring.position.set(streamCenterX(SKIP_START_Z - 4), CREEK_SURFACE_Y + 0.05, SKIP_START_Z - 4)
     this.activeGameGroup.add(ring)
@@ -794,8 +786,8 @@ export class WorldMiniGameSystem {
       new THREE.MeshBasicMaterial({ color: '#b494ff', transparent: true, opacity: 0.75 })
     )
     g.add(core, halo)
-    this.addHitSphere(g, 0.85, 'target', 'aurora_core', '✨ 3D 오로라 빙정 · 클릭해서 오로라 파동 깨우기!')
-    this.tagPickable(g, 'target', 'aurora_core', '✨ 3D 오로라 빙정 · 클릭해서 오로라 파동 깨우기!')
+    this.addHitSphere(g, 0.85, 'target', 'aurora_core', '✨ 오로라 빙정 · 클릭해서 오로라 파동 깨우기!')
+    this.tagPickable(g, 'target', 'aurora_core', '✨ 오로라 빙정 · 클릭해서 오로라 파동 깨우기!')
     this.auroraCrystal = g
     this.activeGameGroup.add(g)
   }
@@ -982,8 +974,9 @@ export class WorldMiniGameSystem {
         new THREE.MeshStandardMaterial({ color: '#c49844', metalness: 0.8, roughness: 0.3 })
       )
       lid.position.y = 0.74
-      const light = new THREE.PointLight('#c8ff75', 1.4, 5.2, 1.8)
-      light.position.y = 0.54
+      // High enough to clear the stump: close up, a point light burns hard patches into the bark
+      const light = new THREE.PointLight('#cfff86', 0.42, 4.2, 1.6)
+      light.position.y = 1.15
       g.add(stump, jar, lid, light)
       for (let i = 0; i < 6; i++) {
         const dot = new THREE.Mesh(
@@ -1417,7 +1410,7 @@ export class WorldMiniGameSystem {
       )
       if (this.score === 5 && !this.scenarioShownForMode.has('fireflies')) {
         this.scenarioShownForMode.add('fireflies')
-        cb.onUnlockReward('firefly_jar', '✨ 반딧불이 5마리를 모았어요! 캠핑장에 [3D 반딧불이 유리병]이 놓였습니다')
+        cb.onUnlockReward('firefly_jar', '✨ 반딧불이 5마리를 모았어요! 캠핑장에 [반딧불이 유리병]이 놓였습니다')
         cb.onTriggerScenario({
           id: 'firefly_scenario',
           emoji: '✨',
@@ -1432,7 +1425,7 @@ export class WorldMiniGameSystem {
             {
               id: 'firefly_keep',
               label: '🏮 캠핑장 반딧불이 무드등으로 간직하기',
-              desc: '그루터기 위 3D 반딧불이 유리병이 밤새 포근하게 빛나고 일지에 기록됩니다',
+              desc: '그루터기 위 반딧불이 유리병이 밤새 포근하게 빛나고 일지에 기록됩니다',
             },
           ],
         })
@@ -1451,7 +1444,7 @@ export class WorldMiniGameSystem {
       cb.onRecordBest('mountain-clover', this.score)
       cb.onPlayNote(587.33 + (this.score % 4) * 95)
       this.spawnSparkleBurst(pos, '#7cff8a', 12)
-      cb.onToast(`🍀 행운의 3D 네잎클로버를 발견했습니다! (${this.score}개)`)
+      cb.onToast(`🍀 행운의 네잎클로버를 발견했습니다! (${this.score}개)`)
       // Respawn clover field with a fresh lucky position
       const found = this.score
       this.clearActiveGame()
@@ -1474,7 +1467,7 @@ export class WorldMiniGameSystem {
             {
               id: 'clover_vase_keep',
               label: '🏺 캠핑장 행운 화병에 정성껏 꽂아두기',
-              desc: '언제든 클릭하면 행운의 하프 선율이 울리는 3D 화병으로 간직합니다',
+              desc: '언제든 클릭하면 행운의 하프 선율이 울리는 화병으로 간직합니다',
             },
           ],
         })
@@ -1495,7 +1488,7 @@ export class WorldMiniGameSystem {
       )
       if (this.score === 5 && !this.scenarioShownForMode.has('sakura')) {
         this.scenarioShownForMode.add('sakura')
-        cb.onUnlockReward('sakura_tea', '🌸 벚꽃잎 5송이를 담았어요! 언덕에 [3D 벚꽃 달빛 다도상]이 차려졌습니다')
+        cb.onUnlockReward('sakura_tea', '🌸 벚꽃잎 5송이를 담았어요! 언덕에 [벚꽃 달빛 다도상]이 차려졌습니다')
         cb.onTriggerScenario({
           id: 'sakura_scenario',
           emoji: '🌸',
@@ -1505,7 +1498,7 @@ export class WorldMiniGameSystem {
             {
               id: 'sakura_tea_party',
               label: '🍵 달빛 벚꽃 다도상 차리고 차 한 잔',
-              desc: '김이 모락모락 나는 3D 벚꽃 다도상이 캠프에 놓이고 추억이 일지에 기록됩니다',
+              desc: '김이 모락모락 나는 벚꽃 다도상이 캠프에 놓이고 추억이 일지에 기록됩니다',
             },
             {
               id: 'sakura_hana_crown',
@@ -1532,7 +1525,7 @@ export class WorldMiniGameSystem {
       this.spawnExpandingRing(pos, '#b6e6ff')
       if (this.score === 6 && !this.scenarioShownForMode.has('cloud_chime')) {
         this.scenarioShownForMode.add('cloud_chime')
-        cb.onUnlockReward('cloud_mobile', '🔔 천공 하모니 완성! 캠핑장에 회전하는 [3D 크리스탈 모빌]이 걸렸습니다')
+        cb.onUnlockReward('cloud_mobile', '🔔 천공 하모니 완성! 캠핑장에 회전하는 [크리스탈 모빌]이 걸렸습니다')
         cb.onTriggerScenario({
           id: 'cloud_scenario',
           emoji: '🔔',
@@ -1542,7 +1535,7 @@ export class WorldMiniGameSystem {
             {
               id: 'cloud_mobile_keep',
               label: '✨ 천공 모빌로 구름 바람 선율 간직하기',
-              desc: '3D 크리스탈 모빌이 바람에 천천히 돌며 클릭할 때마다 화음을 들려줍니다',
+              desc: '크리스탈 모빌이 바람에 천천히 돌며 클릭할 때마다 화음을 들려줍니다',
             },
             {
               id: 'cloud_angel_sing',
@@ -1565,7 +1558,7 @@ export class WorldMiniGameSystem {
       cb.onToast(`🌠 별빛 조각을 모았습니다! (${this.score}개)`)
       if (this.score === 4 && !this.scenarioShownForMode.has('meteors')) {
         this.scenarioShownForMode.add('meteors')
-        cb.onUnlockReward('moon_telescope', '🔭 별빛 4개를 모았어요! 달 캠프에 [3D 지구 관측 망원경]이 세워졌습니다')
+        cb.onUnlockReward('moon_telescope', '🔭 별빛 4개를 모았어요! 달 캠프에 [지구 관측 망원경]이 세워졌습니다')
         cb.onTriggerScenario({
           id: 'moon_scenario',
           emoji: '🌕',
@@ -1611,7 +1604,7 @@ export class WorldMiniGameSystem {
       cb.onPlayNote(target.noteFreq ?? 440)
       this.spawnExpandingRing(pos, '#86d6ff')
       if (this.score === 5) {
-        cb.onUnlockReward('rain_chime', '🎋 빗소리 합주 완성! 캠핑장에 [3D 대나무 빗소리 풍경]이 설치되었습니다')
+        cb.onUnlockReward('rain_chime', '🎋 빗소리 합주 완성! 캠핑장에 [대나무 빗소리 풍경]이 설치되었습니다')
       }
       return
     }
@@ -1625,7 +1618,7 @@ export class WorldMiniGameSystem {
       window.setTimeout(() => cb.onPlayNote(freq * 1.5, 0.5), 340)
       this.spawnExpandingRing(pos.clone().add(new THREE.Vector3(0.55, 1.65, 0)), '#cbe0e8')
       if (this.score === 3) {
-        cb.onUnlockReward('mist_bell', '🎐 고요한 안개 메아리! 캠핑장에 [3D 청동 안개 풍경]이 걸렸습니다')
+        cb.onUnlockReward('mist_bell', '🎐 고요한 안개 메아리! 캠핑장에 [청동 안개 풍경]이 걸렸습니다')
       }
     }
   }
@@ -1701,7 +1694,13 @@ export class WorldMiniGameSystem {
 
   // ================== ACTION TRIGGERS FROM COMPACT HUD ==================
 
-  public launchPebbleSkip(accuracy01: number, cb: WorldMiniGameCallbacks): void {
+  /** Where the thrown stone is right now, so the camera can follow it. */
+  public getPebblePosition(): THREE.Vector3 | null {
+    return this.activePebble && !this.activePebble.done ? this.activePebble.pos : null
+  }
+
+  /** @param aim −1..1 sideways lean of the throw */
+  public launchPebbleSkip(accuracy01: number, cb: WorldMiniGameCallbacks, aim = 0): void {
     if (this.activePebble) {
       this.activeGameGroup.remove(this.activePebble.mesh)
       disposeObjectTree(this.activePebble.mesh)
@@ -1724,16 +1723,21 @@ export class WorldMiniGameSystem {
     this.activePebble = {
       mesh,
       pos: mesh.position.clone(),
-      vel: new THREE.Vector3(0, 1.1, -5.6 - accuracy01 * 3.2),
+      vel: new THREE.Vector3(aim * 0.9, 1.1, -5.6 - accuracy01 * 3.2),
       bouncesLeft: skips,
       totalSkips: skips,
       waterY,
       done: false,
     }
-    cb.onPlayNote(330 + skips * 52)
+    cb.onPlayNote(330 + skips * 20)
+    cb.onScoreChange(0)
+  }
+
+  /** The verdict comes when the stone sinks, so the throw itself has the player's full attention. */
+  private finishPebble(skips: number, cb: WorldMiniGameCallbacks): void {
     cb.onRecordBest('mountain', skips)
     cb.onScoreChange(skips)
-    cb.onToast(`💧 3D 계곡 위로 돌멩이가 힘차게 날아가 ${skips}번 퐁당퐁당 튕깁니다!`)
+    cb.onToast(skips >= 7 ? `💧 ${skips}번! 돌이 물 위를 날아가는 것 같았어요` : `💧 퐁당퐁당 ${skips}번 튕겼어요`)
 
     if (skips >= 4) {
       const nextTier = cb.onIncrementCairn()
@@ -1777,7 +1781,7 @@ export class WorldMiniGameSystem {
     this.spawnExpandingRing(this.fishingBobber.position, '#a6eeff')
     cb.onFishingPhase('casting')
     cb.onPlayNote(392)
-    cb.onToast('🎣 바다 파도 위로 3D 찌를 던졌습니다! 찌가 출렁이면 낚아채세요')
+    cb.onToast('🎣 바다 파도 위로 찌를 던졌습니다! 찌가 출렁이면 낚아채세요')
   }
 
   public reelFishingLine(cb: WorldMiniGameCallbacks): void {
@@ -1785,7 +1789,8 @@ export class WorldMiniGameSystem {
     this.fishingState = 'idle'
     cb.onFishingPhase('idle')
     if (this.fishingBobber) {
-      this.spawnSparkleBurst(this.fishingBobber.position.clone().add(new THREE.Vector3(0, 0.4, 0)), '#ffe88a', 16)
+      this.burst.splash(this.fishingBobber.position, 1.4)
+      this.spawnSparkleBurst(this.fishingBobber.position.clone().add(new THREE.Vector3(0, 0.4, 0)), '#ffe88a', 12)
       this.fishingBobber.visible = false
     }
     if (this.fishingLine) this.fishingLine.visible = false
@@ -1809,12 +1814,12 @@ export class WorldMiniGameSystem {
         {
           id: 'fish_bottle_lamp',
           label: '🍾 유리병 편지에 답장 적고 무드등으로 세우기',
-          desc: '해변 모래사장에 따뜻한 [3D 유리병 편지 무드등]이 세워지고 일지에 남습니다',
+          desc: '해변 모래사장에 따뜻한 [유리병 편지 무드등]이 세워지고 일지에 남습니다',
         },
         {
           id: 'fish_shell_chime',
           label: '🐚 진주 소라를 엮어 해변 풍경 만들기',
-          desc: '클릭할 때마다 바닷바람 화음이 울리는 [3D 진주 소라 풍경]을 설치합니다',
+          desc: '클릭할 때마다 바닷바람 화음이 울리는 [진주 소라 풍경]을 설치합니다',
         },
         {
           id: 'fish_release_coco',
@@ -1839,7 +1844,7 @@ export class WorldMiniGameSystem {
 
     if (this.score === 3 && !this.scenarioShownForMode.has('aurora')) {
       this.scenarioShownForMode.add('aurora')
-      cb.onUnlockReward('aurora_prism', '💎 오로라 공명 성공! 설원 캠프에 [3D 오로라 빙정 프리즘]이 생겼습니다')
+      cb.onUnlockReward('aurora_prism', '💎 오로라 공명 성공! 설원 캠프에 [오로라 빙정 프리즘]이 생겼습니다')
       cb.onTriggerScenario({
         id: 'aurora_scenario',
         emoji: '🌌',
@@ -1849,7 +1854,7 @@ export class WorldMiniGameSystem {
           {
             id: 'aurora_prism_keep',
             label: '💎 오로라 빙정 프리즘을 영원히 간직하기',
-            desc: '클릭할 때마다 남극 밤하늘 오로라를 깨우는 3D 프리즘과 일지 기록을 남깁니다',
+            desc: '클릭할 때마다 남극 밤하늘 오로라를 깨우는 프리즘과 일지 기록을 남깁니다',
           },
           {
             id: 'aurora_pingu_dance',
@@ -1866,12 +1871,12 @@ export class WorldMiniGameSystem {
     cb.onSnowmanStepChange(next)
     cb.onPlayNote(440 + next * 95)
     if (next === 4) {
-      cb.onUnlockReward('ice_lantern', '⛄ 3D 눈사람 완성! 옆에 따뜻한 [3D 얼음 등불]도 함께 켜졌습니다')
+      cb.onUnlockReward('ice_lantern', '⛄ 눈사람 완성! 옆에 따뜻한 [얼음 등불]도 함께 켜졌습니다')
       cb.onTriggerScenario({
         id: 'snowman_scenario',
         emoji: '⛄',
-        title: '함박눈 3D 눈사람 스타일 완성!',
-        prompt: '캠핑장에 완성된 3D 눈사람에게 어떤 마지막 장식을 입혀줄까요? 지금 바로 모습이 바뀝니다!',
+        title: '함박눈 눈사람 스타일 완성!',
+        prompt: '캠핑장에 완성된 눈사람에게 어떤 마지막 장식을 입혀줄까요? 지금 바로 모습이 바뀝니다!',
         choices: [
           {
             id: 'snow_classic',
@@ -1947,47 +1952,15 @@ export class WorldMiniGameSystem {
 
   // ================== 3D VFX HELPERS ==================
 
+  /** Shared by the engine so other activities can celebrate with the same effects. */
+  public readonly burst = new BurstFx()
+
   private spawnSparkleBurst(pos: THREE.Vector3, color: string, count: number, gravity = 1.6): void {
-    const geo = new THREE.OctahedronGeometry(0.06, 0)
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.95 })
-      const mesh = new THREE.Mesh(geo, mat)
-      mesh.position.copy(pos)
-      const angle = Math.random() * Math.PI * 2
-      const spd = 0.7 + Math.random() * 2.1
-      this.fxGroup.add(mesh)
-      this.bursts.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(angle) * spd, 0.8 + Math.random() * 1.9, Math.sin(angle) * spd),
-        age: 0,
-        maxAge: 0.85 + Math.random() * 0.55,
-        gravity,
-      })
-    }
+    this.burst.sparkle(pos, color, Math.round(count * 1.4), gravity < 0 ? 0.6 : 1)
   }
 
   private spawnExpandingRing(pos: THREE.Vector3, color: string): void {
-    const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.18, 0.28, 24),
-      new THREE.MeshBasicMaterial({
-        color,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-      })
-    )
-    ring.rotation.x = -Math.PI / 2
-    ring.position.set(pos.x, pos.y + 0.04, pos.z)
-    this.fxGroup.add(ring)
-    this.bursts.push({
-      mesh: ring,
-      vel: new THREE.Vector3(0, 0, 0),
-      age: 0,
-      maxAge: 0.9,
-      gravity: 0,
-      expandRing: true,
-    })
+    this.burst.ripple(pos, color, 1.1)
   }
 
   // ================== PER-FRAME 3D ANIMATION & PHYSICS ==================
@@ -2045,6 +2018,9 @@ export class WorldMiniGameSystem {
       }
     }
 
+    const guide = this.activeGameGroup.getObjectByName('skip_guide')
+    if (guide) guide.visible = !this.activePebble
+
     // 2. Active 3D Skipping Pebble Physics
     if (this.activePebble && !this.activePebble.done) {
       const p = this.activePebble
@@ -2056,15 +2032,17 @@ export class WorldMiniGameSystem {
       p.mesh.rotation.y += dt * 14
       if (p.pos.y <= p.waterY) {
         p.pos.y = p.waterY
-        this.spawnExpandingRing(p.pos, '#a6ecff')
+        this.burst.splash(p.pos, 0.35 + p.bouncesLeft * 0.08)
         if (p.bouncesLeft > 1) {
           p.bouncesLeft -= 1
           p.vel.y = 1.15 + p.bouncesLeft * 0.2
           p.vel.z *= 0.92
           cb.onPlayNote(360 + (p.totalSkips - p.bouncesLeft) * 65, 0.35)
+          cb.onScoreChange(p.totalSkips - p.bouncesLeft)
         } else {
           p.done = true
-          this.spawnSparkleBurst(p.pos, '#c8f6ff', 8)
+          this.burst.splash(p.pos, 1.3)
+          this.finishPebble(p.totalSkips, cb)
           this.activeGameGroup.remove(p.mesh)
           disposeObjectTree(p.mesh)
           this.activePebble = null
@@ -2101,7 +2079,7 @@ export class WorldMiniGameSystem {
           cb.onRecordBest('beach-kite', secInt)
           if (secInt === 5 && !this.scenarioShownForMode.has('kite')) {
             this.scenarioShownForMode.add('kite')
-            cb.onUnlockReward('beach_kite', '🪁 5초 이상 안정 비행! 모래사장에 [3D 해변 연]이 영원히 띄워졌습니다')
+            cb.onUnlockReward('beach_kite', '🪁 5초 이상 안정 비행! 모래사장에 [해변 연]이 영원히 띄워졌습니다')
             cb.onTriggerScenario({
               id: 'kite_scenario',
               emoji: '🪁',
@@ -2111,7 +2089,7 @@ export class WorldMiniGameSystem {
                 {
                   id: 'kite_anchor_keep',
                   label: '🪁 모래사장에 말뚝 박아 영원히 띄워두기',
-                  desc: '미니게임을 닫아도 해변 하늘에서 3D 연이 펄럭이며 클릭하면 급상승합니다',
+                  desc: '미니게임을 닫아도 해변 하늘에서 연이 펄럭이며 클릭하면 급상승합니다',
                 },
                 {
                   id: 'kite_coco_greet',
@@ -2227,27 +2205,7 @@ export class WorldMiniGameSystem {
     }
 
     // 7. Short-lived 3D Bursts & Expanding Rings & Earth Light Beacon
-    for (let i = this.bursts.length - 1; i >= 0; i--) {
-      const b = this.bursts[i]
-      b.age += dt
-      if (b.age >= b.maxAge) {
-        this.fxGroup.remove(b.mesh)
-        b.mesh.geometry.dispose()
-        ;(b.mesh.material as THREE.Material).dispose()
-        this.bursts.splice(i, 1)
-        continue
-      }
-      const t = b.age / b.maxAge
-      if (b.expandRing) {
-        b.mesh.scale.setScalar(1 + t * 5.2)
-        ;(b.mesh.material as THREE.MeshBasicMaterial).opacity = (1 - t) * 0.8
-      } else {
-        b.vel.y -= b.gravity * dt
-        b.mesh.position.addScaledVector(b.vel, dt)
-        b.mesh.scale.setScalar(1 - t * 0.7)
-        ;(b.mesh.material as THREE.MeshBasicMaterial).opacity = 1 - t
-      }
-    }
+    this.burst.update(dt)
 
     if (this.beaconBeam) {
       this.beaconBeam.age += dt
@@ -2266,6 +2224,7 @@ export class WorldMiniGameSystem {
     this.clearActiveGame()
     this.clearRewards()
     this.clearBursts()
-    this.scene.remove(this.activeGameGroup, this.rewardsGroup, this.fxGroup)
+    this.scene.remove(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.burst.group)
+    this.burst.dispose()
   }
 }

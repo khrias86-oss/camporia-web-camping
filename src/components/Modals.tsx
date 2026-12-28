@@ -1,3 +1,5 @@
+import { readErrorLog } from '../diagnostics/errorLog'
+import { CopyReportButton } from './Notices'
 import { Plus, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { useState } from 'react'
 import { CONSTELLATIONS } from '../config/constellations'
@@ -26,6 +28,7 @@ const AUDIO_LABELS: Array<{ key: keyof AudioVolumes; label: string }> = [
 ]
 
 export function Modals() {
+  const faults = readErrorLog().length
   const activeModal = useGameStore((s) => s.activeModal)
   const biomeId = useGameStore((s) => s.biomeId)
   const audioVolumes = useGameStore((s) => s.audioVolumes)
@@ -342,7 +345,7 @@ export function Modals() {
           {journalTab === 'moments' && (
             <>
               <div className="modal-section-label">
-                3D 인터랙티브 캠핑 추억 오브제 ({unlockedSouvenirs.length}/{Object.keys(WORLD_REWARD_META).length})
+                인터랙티브 캠핑 추억 오브제 ({unlockedSouvenirs.length}/{Object.keys(WORLD_REWARD_META).length})
               </div>
               <div className="collection-grid" style={{ marginBottom: 14 }}>
                 {(Object.keys(WORLD_REWARD_META) as WorldRewardId[]).map((rid) => {
@@ -354,7 +357,7 @@ export function Modals() {
                       <div>
                         <div style={{ fontSize: 12.5, fontWeight: 700 }}>{meta.name}</div>
                         <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
-                          {unlocked ? meta.hint : '3D 월드 놀이 완성 시 캠핑장에 배치'}
+                          {unlocked ? meta.hint : '월드 놀이 완성 시 캠핑장에 배치'}
                         </div>
                       </div>
                     </div>
@@ -421,7 +424,7 @@ export function Modals() {
                     key={q}
                     type="button"
                     className={`dock-action-btn ${quality === q ? 'primary' : ''}`}
-                    style={{ height: 28, padding: '0 10px' }}
+                    style={{ height: 38, padding: '0 12px' }}
                     onClick={() => setQuality(q)}
                   >
                     {q === 'high' ? '높음' : q === 'standard' ? '표준' : '절전'}
@@ -447,11 +450,20 @@ export function Modals() {
             <strong>드래그</strong> 시점 회전 · <strong>휠 / 두 손가락 핀치</strong> 줌
             <br />
             <strong>1~9, 0</strong> 장비 선택 · <strong>좌클릭</strong> 펼치기/상호작용 ·{' '}
-            <strong>우클릭</strong> 개별 장비 수납 · <strong>R</strong> 회전
+            <strong>우클릭 / 길게 누르기</strong> 장비 수납 · <strong>R</strong> 회전
             <br />
             <strong>E / 동물 클릭</strong> 동물 친구 교감 & 주변 장비 사용 · <strong>V</strong> 1인칭/3인칭 전환 ·{' '}
             <strong>P</strong> 포토 모드 · <strong>M</strong> 음소거
           </p>
+
+          <div className="modal-section-label">문제가 생겼나요?</div>
+          <div className="act-btn" style={{ cursor: 'default', marginBottom: 14 }}>
+            <span>
+              {faults === 0 ? '기록된 오류가 없어요' : `이 기기에 오류 ${faults}건이 기록돼 있어요`}
+              <small style={{ display: 'block', opacity: 0.7 }}>기록은 이 기기에만 남고, 복사해야만 밖으로 나가요</small>
+            </span>
+            <CopyReportButton className="dock-action-btn" />
+          </div>
 
           <button
             id="btn-reset-progress"

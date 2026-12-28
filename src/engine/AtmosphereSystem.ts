@@ -275,6 +275,14 @@ export class AtmosphereSystem {
     this.envTarget = next
   }
 
+  /** After a lost WebGL context the baked light is gone and has to be made again. */
+  public rebuildEnvironment(): void {
+    this.scene.environment = null
+    this.envTarget = null
+    this.envKey = ''
+    this.envCooldown = 0
+  }
+
   public dispose(): void {
     this.sky.dispose()
     this.rain.dispose()

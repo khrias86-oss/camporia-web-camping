@@ -45,7 +45,7 @@ export function WardrobePanel({ onClose, onPlayChime }: WardrobePanelProps) {
       </div>
 
       <p className="wardrobe-tip">
-        ✨ 화면을 드래그해 3D 캠퍼를 360° 돌려보며 의상과 색상을 자유롭게 조합해 보세요.
+        ✨ 화면을 드래그해 캠퍼를 360° 돌려보며 의상과 색상을 자유롭게 조합해 보세요.
       </p>
 
       {/* 3 Clean Category Tabs */}

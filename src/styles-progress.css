@@ -252,16 +252,6 @@
 .gear-slot.locked {
   opacity: 0.5;
 }
-.world-all-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 6px;
-  margin-top: 8px;
-}
-.world-all-grid button {
-  min-height: 36px;
-  text-align: left;
-}
 
 /* The toast sits clear of the top bar on every width */
 .toast-pill {

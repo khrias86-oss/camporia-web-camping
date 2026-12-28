@@ -20,6 +20,8 @@ export interface CameraTargetInput {
   stargazeActive?: boolean
   headBobOffset?: number
   getTerrainHeight: (x: number, z: number) => number
+  /** A framing chosen by whatever the camper is doing. Overrides every other mode. */
+  shot?: CameraTargetOutput | null
 }
 
 export interface CameraTargetOutput {
@@ -29,6 +31,7 @@ export interface CameraTargetOutput {
 }
 
 export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutput {
+  if (input.shot && input.mode !== 'photo') return input.shot
   const {
     mode,
     seatedPerspective = 'first_person',
@@ -97,7 +100,9 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
 
   // Deep Fire-Gaze close-up mode: intimate low-angle fireplace framing around glowing embers & sculpted tongues
   if (fireGazeActive && firePos && mode !== 'photo') {
-    const orbitDist = 2.02
+    // Tall screens are narrow: step back so the whole flame fits, and leave room for the controls below it
+    const portrait = aspect < 0.95
+    const orbitDist = portrait ? 2.7 : 2.02
     const camPos = new THREE.Vector3(
       firePos.x - Math.sin(yaw) * orbitDist,
       firePos.y + 0.78 + Math.max(-0.16, -sinPitch * 0.48),
@@ -105,7 +110,7 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     )
     const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.45
     if (camPos.y < minCamY) camPos.y = minCamY
-    const lookAt = new THREE.Vector3(firePos.x, firePos.y + 0.44, firePos.z)
+    const lookAt = new THREE.Vector3(firePos.x, firePos.y + (portrait ? 0.34 : 0.4), firePos.z)
     return { position: camPos, lookAt, fov: 43 }
   }
 
@@ -205,30 +210,13 @@ export class CameraRig {
   private initialized = false
   private glide: { yaw: number; pitch: number } | null = null
 
-  // First-person handheld viewmodel props (marshmallow skewer + steaming ceramic mug)
+  // First-person handheld viewmodel props (steaming ceramic mug)
   private readonly fpGroup = new THREE.Group()
-  private readonly fpSkewer = new THREE.Group()
-  private readonly fpMallowMat: THREE.MeshStandardMaterial
   private readonly fpMug = new THREE.Group()
   private readonly fpMugSteam: THREE.Mesh[] = []
 
   constructor(aspect: number) {
     this.camera = new THREE.PerspectiveCamera(TUNING.camera.thirdPersonFov, aspect, 0.08, 360)
-
-    // Build 1st-person skewer prop attached to camera
-    const stick = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.008, 0.011, 0.72, 6),
-      new THREE.MeshStandardMaterial({ color: '#9c7853', roughness: 0.9 })
-    )
-    stick.rotation.x = Math.PI / 2
-    stick.position.set(0.24, -0.22, -0.52)
-
-    this.fpMallowMat = new THREE.MeshStandardMaterial({ color: '#fff8ec', roughness: 0.72 })
-    const mallow = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.075, 10), this.fpMallowMat)
-    mallow.rotation.x = Math.PI / 2
-    mallow.position.set(0.24, -0.22, -0.88)
-    this.fpSkewer.add(stick, mallow)
-    this.fpSkewer.visible = false
 
     // Build 1st-person cozy ceramic camp mug + gentle rising steam wisps
     const mugBody = new THREE.Mesh(
@@ -257,8 +245,14 @@ export class CameraRig {
     this.fpMug.rotation.set(0.18, 0.25, -0.06)
     this.fpMug.visible = false
 
-    this.fpGroup.add(this.fpSkewer, this.fpMug)
+    this.fpGroup.add(this.fpMug)
     this.camera.add(this.fpGroup)
+  }
+
+  /** Where the player is currently looking, from yaw and pitch. */
+  public getLookDirection(): THREE.Vector3 {
+    const c = Math.cos(this.pitch)
+    return new THREE.Vector3(Math.sin(this.yaw) * c, Math.sin(this.pitch), Math.cos(this.yaw) * c)
   }
 
   public setAspect(aspect: number): void {
@@ -323,24 +317,9 @@ export class CameraRig {
   public updateFirstPersonProps(
     elapsed: number,
     isFirstPersonView: boolean,
-    roastingMarshmallow: boolean,
-    marshmallowRoast: number,
     coffeeReady: boolean
   ): void {
-    this.fpSkewer.visible = isFirstPersonView && roastingMarshmallow
-    this.fpMug.visible = isFirstPersonView && !roastingMarshmallow && coffeeReady
-
-    if (this.fpSkewer.visible) {
-      this.fpSkewer.position.y = Math.sin(elapsed * 2.4) * 0.012
-      // Color transitions smoothly from cream white -> golden brown -> toasted charcoal
-      const c = new THREE.Color('#fff8ec')
-      if (marshmallowRoast < 70) {
-        c.lerp(new THREE.Color('#d98838'), marshmallowRoast / 70)
-      } else {
-        c.set('#d98838').lerp(new THREE.Color('#3b2214'), (marshmallowRoast - 70) / 30)
-      }
-      this.fpMallowMat.color.copy(c)
-    }
+    this.fpMug.visible = isFirstPersonView && coffeeReady
 
     if (this.fpMug.visible) {
       this.fpMug.position.y = -0.22 + Math.sin(elapsed * 1.6) * 0.008

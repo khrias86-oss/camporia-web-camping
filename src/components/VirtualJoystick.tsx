@@ -1,8 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 interface VirtualJoystickProps {
   onMove: (x: number, z: number) => void
-  hidden?: boolean
 }
 
 const MAX_RADIUS = 42
@@ -15,7 +14,7 @@ const DEADZONE = 0.1
  * - Pushing past 85% outer radius smoothly activates cozy sprint/jog with golden rim feedback!
  * - Completely isolated pointerId so right thumb can orbit the 3D camera simultaneously.
  */
-export function VirtualJoystick({ onMove, hidden = false }: VirtualJoystickProps) {
+export function VirtualJoystick({ onMove }: VirtualJoystickProps) {
   const zoneRef = useRef<HTMLDivElement | null>(null)
   const originRef = useRef<{ x: number; y: number } | null>(null)
   const activePointerId = useRef<number | null>(null)
@@ -25,7 +24,8 @@ export function VirtualJoystick({ onMove, hidden = false }: VirtualJoystickProps
   const [baseOffset, setBaseOffset] = useState({ x: 0, y: 0 })
   const [knob, setKnob] = useState({ x: 0, y: 0 })
 
-  if (hidden) return null
+  // A menu can open while the thumb is still down; without this the camper would keep walking behind it
+  useEffect(() => () => onMove(0, 0), [onMove])
 
   const updateFromClient = (clientX: number, clientY: number) => {
     const origin = originRef.current
@@ -60,7 +60,11 @@ export function VirtualJoystick({ onMove, hidden = false }: VirtualJoystickProps
     e.preventDefault()
     const zone = zoneRef.current
     if (!zone) return
-    e.currentTarget.setPointerCapture(e.pointerId)
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId)
+    } catch {
+      // The finger was already gone; the move and up handlers still work without capture
+    }
     activePointerId.current = e.pointerId
 
     const rect = zone.getBoundingClientRect()

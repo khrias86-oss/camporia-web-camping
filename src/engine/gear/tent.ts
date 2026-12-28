@@ -26,7 +26,6 @@ function createShell(): THREE.BufferGeometry {
   const idx: number[] = []
   const cream = new THREE.Color('#f1e6d0')
   const shade = new THREE.Color('#d9c8aa')
-  const clay = new THREE.Color('#bf5733')
   const c = new THREE.Color()
   rows.forEach((y) => {
     const half = doorHalf(y)
@@ -41,10 +40,7 @@ function createShell(): THREE.BufferGeometry {
       const crease = Math.sin(th * 31 + y * 9) * 0.004
       pos.push(Math.cos(th) * (r + eave + crease), y, Math.sin(th) * (r + eave + crease))
       uv.push(u * 5.5, y * 1.15)
-      const scallop = 1.8 + Math.abs(Math.sin(th * 8)) * 0.075
       c.copy(cream).lerp(shade, (1 - rib) * 0.28 + (y < 0.1 ? 0.45 : 0))
-      if (y > scallop) c.copy(clay)
-      else if (y > 0.5 && y < 0.6) c.copy(clay)
       col.push(c.r, c.g, c.b)
     }
   })
@@ -74,6 +70,30 @@ export function buildTent(): GearBuild {
   shellMat.vertexColors = true
   shellMat.emissive.set('#ff9d4a')
   shellMat.emissiveIntensity = 0
+  // The clay bands and the eight seams are drawn per pixel: their edges stay crisp from the bedroll, a metre below
+  shellMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOb;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOb = position;')
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vOb;')
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        {
+          float th = atan(vOb.z, vOb.x);
+          float px = fwidth(vOb.y) + 0.002;
+          float band = max(smoothstep(-px, px, vOb.y - 1.8 - abs(sin(th * 8.0)) * 0.075), smoothstep(-px, px, 0.05 - abs(vOb.y - 0.55)));
+          vec3 weave = diffuseColor.rgb;
+          diffuseColor.rgb = mix(weave, weave * vec3(0.55, 0.115, 0.045), band);
+          // Double-stitched seams along the ribs
+          float seam = abs(sin(th * 4.0)) / 4.0 * length(vOb.xz);
+          float w = fwidth(seam) + 0.0015;
+          diffuseColor.rgb *= 1.0 - 0.2 * smoothstep(0.02 + w, 0.02, seam) + 0.12 * smoothstep(0.003 + w, 0.003, abs(seam - 0.013));
+        }`
+      )
+  }
+  shellMat.customProgramCacheKey = () => 'tent-shell-v2'
   const shell = new THREE.Mesh(createShell(), shellMat)
   shell.castShadow = shell.receiveShadow = true
 
@@ -94,7 +114,11 @@ export function buildTent(): GearBuild {
   }
 
   // Centre pole, turned finial and pennant
-  parts.bar([0, 0, -0.1], [0, PEAK + 0.1, 0], 0.035, m.oak, 0.028, 12)
+  const pole = new THREE.Group()
+  const poleKit = new PartBatcher()
+  poleKit.bar([0, 0, -0.1], [0, PEAK - 0.04, 0], 0.035, m.oak, 0.028, 14)
+  poleKit.build(pole)
+  root.add(pole)
   parts.add(lathe([[0, 0], [0.055, 0.01], [0.062, 0.03], [0.03, 0.055], [0.044, 0.09], [0.036, 0.13], [0, 0.17]]), m.brass, [0, PEAK, 0])
 
   // Guy ropes with sliders and hardwood pegs
@@ -153,16 +177,39 @@ export function buildTent(): GearBuild {
 
   root.add(shell, bulb, light, contactShadow(2.7, 2.7, 0.36))
 
+  let lamp = 1
+  let roof = 1
+  let settled = 0
   return {
     root,
-    update(_dt, elapsed, ctx) {
+    update(dt, elapsed, ctx) {
+      const ease = Math.min(1, dt * 3)
+      // Eyes inside a tent are used to the dark: the same lamp needs far less light
+      settled = THREE.MathUtils.lerp(settled, ctx.tentSettled ? 1 : 0, ease)
+      pole.visible = settled < 0.35
+      const [low, mid, high] = ctx.tentSettled ? [0.02, 0.26, 0.6] : [0.05, 1, 1.9]
+      lamp = THREE.MathUtils.lerp(lamp, [low, mid, high][ctx.tentLight], ease)
       const breathe = 0.95 + Math.sin(elapsed * 1.6) * 0.05
-      const glow = (0.08 + ctx.nightFactor * 0.92) * breathe
+      const glow = (0.08 + ctx.nightFactor * 0.92) * breathe * lamp
       shellMat.emissiveIntensity = glow * 0.21
-      bulbMat.emissiveIntensity = 0.7 + glow * 5
+      bulbMat.emissiveIntensity = (0.7 + glow * 5) * Math.min(1, lamp * (1 + settled * 1.6))
       light.intensity = glow * 5.5
+      // Seen from the bedroll, the light sits over the bed rather than against the rolled-up door
+      light.position.z = 0.75 - settled * 0.8
       shell.rotation.y = Math.sin(elapsed * 0.9) * 0.0015
       shell.scale.x = 1 + Math.sin(elapsed * 1.3) * 0.0028
+
+      const want = ctx.tentRoofOpen ? 0.07 : 1
+      if (roof !== want) {
+        roof = Math.abs(want - roof) < 0.01 ? want : THREE.MathUtils.lerp(roof, want, ease)
+        const clear = roof < 1
+        if (shellMat.transparent !== clear) {
+          shellMat.transparent = clear
+          shellMat.depthWrite = !clear
+          shellMat.needsUpdate = true
+        }
+        shellMat.opacity = roof
+      }
     },
   }
 }
