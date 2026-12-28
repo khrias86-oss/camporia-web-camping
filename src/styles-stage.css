@@ -1026,3 +1026,21 @@ body {
     animation: none;
   }
 }
+
+/* The sound badge and the body-language button share a corner */
+.audio-unlock-badge {
+  right: calc(74px + env(safe-area-inset-right, 0px));
+  bottom: calc(114px + env(safe-area-inset-bottom, 0px));
+}
+@media (max-width: 768px) {
+  .audio-unlock-badge {
+    right: 14px;
+    bottom: calc(212px + env(safe-area-inset-bottom, 0px));
+  }
+}
+@media (max-height: 480px) {
+  .audio-unlock-badge {
+    right: calc(74px + env(safe-area-inset-right, 0px));
+    bottom: calc(150px + env(safe-area-inset-bottom, 0px));
+  }
+}
