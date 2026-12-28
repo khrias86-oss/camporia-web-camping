@@ -10,6 +10,7 @@ import {
   Moon,
   MoreHorizontal,
   Settings,
+  Shirt,
   Snowflake,
   Sparkles,
   Sun,
@@ -245,6 +246,19 @@ export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
           >
             <Gamepad2 size={15} />
             <span>힐링 놀이</span>
+          </button>
+
+          <button
+            id="btn-wardrobe"
+            type="button"
+            className={`pill-btn glass-panel ${activeActivity === 'wardrobe' ? 'active' : ''}`}
+            onClick={blurClick(() =>
+              setActiveActivity(activeActivity === 'wardrobe' ? null : 'wardrobe')
+            )}
+            title="캠퍼 복장 & 색상 커스터마이징"
+          >
+            <Shirt size={15} />
+            <span>복장</span>
           </button>
 
           <button
@@ -494,10 +508,22 @@ export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
           </div>
         )}
 
-        {/* Mobile More-Menu Touch Drawer (6 big thumb tiles) */}
+        {/* Mobile More-Menu Touch Drawer (big thumb tiles including Wardrobe!) */}
         {mobileSheet === 'menu' && (
           <div className="mobile-popover glass-strong" id="mobile-menu-sheet">
             <div className="mobile-grid-3">
+              <button
+                id="m-btn-wardrobe"
+                type="button"
+                className={`m-tile ${activeActivity === 'wardrobe' ? 'active' : ''}`}
+                onClick={() => {
+                  setMobileSheet(null)
+                  setActiveActivity(activeActivity === 'wardrobe' ? null : 'wardrobe')
+                }}
+              >
+                <Shirt size={18} />
+                <span>복장 꾸미기</span>
+              </button>
               <button
                 type="button"
                 className={`m-tile ${activeActivity === 'stargaze' ? 'active' : ''}`}

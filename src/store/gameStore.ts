@@ -1,6 +1,12 @@
 import { create } from 'zustand'
 import type { GearId } from '../config/gearCatalog'
 import { TUNING, type GraphicsQuality } from '../config/tuning'
+import {
+  createRandomCamperOutfit,
+  DEFAULT_CAMPER_OUTFIT,
+  OUTFIT_PRESETS,
+  type CamperOutfit,
+} from '../config/wardrobeCatalog'
 import type { WeatherType } from '../engine/biomes/types'
 
 export type CameraMode = 'third_person' | 'first_person' | 'seated' | 'tent_rest' | 'photo'
@@ -15,6 +21,7 @@ export type ActivityType =
   | 'tent'
   | 'visitor'
   | 'biome_game'
+  | 'wardrobe'
 export type PhotoFilter = 'natural' | 'warm_film' | 'sunset_vintage' | 'moonlight'
 export type FireColorMode = 'natural' | 'aurora' | 'sapphire' | 'rose' | 'prism'
 export type PotDishType = 'ramen' | 'oden' | 'stew'
@@ -184,6 +191,7 @@ interface PersistedData {
   worldRewards: Record<string, WorldRewardId[]>
   cairnTiers: number
   snowmanStyle: SnowmanStyle
+  outfit: CamperOutfit
 }
 
 const STORAGE_KEY = 'camporia_save_v2'
@@ -278,6 +286,9 @@ export interface GameState {
   wearingRaincoat: boolean
   snowmanBuilt: boolean
 
+  // Camper Wardrobe / Custom 3D Outfit
+  outfit: CamperOutfit
+
   // Animal Companions & Autonomous Patrol
   animalBonds: Record<string, number>
   animalGiftsClaimed: string[]
@@ -351,6 +362,10 @@ export interface GameState {
   setAuroraBoost: (boost: number) => void
   toggleRaincoat: (force?: boolean) => void
   setSnowmanBuilt: (built: boolean) => void
+  applyOutfitPreset: (presetId: string) => void
+  updateOutfit: (partial: Partial<Omit<CamperOutfit, 'presetId'>>) => void
+  randomizeOutfit: () => void
+  resetOutfit: () => void
   addAnimalBond: (biomeId: string, delta: number) => { prevLevel: number; nextLevel: number; points: number }
   claimAnimalGift: (biomeId: string, giftName: string, giftEmoji: string) => boolean
   setAnimalBehavior: (behavior: AnimalBehaviorMode) => void
@@ -397,6 +412,7 @@ function persistSnapshot(state: GameState): void {
     worldRewards: state.worldRewards,
     cairnTiers: state.cairnTiers,
     snowmanStyle: state.snowmanStyle,
+    outfit: state.outfit,
   })
 }
 
@@ -445,6 +461,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   auroraBoost: 0,
   wearingRaincoat: false,
   snowmanBuilt: false,
+
+  outfit: { ...DEFAULT_CAMPER_OUTFIT, ...(initialPersisted.outfit ?? {}) },
 
   animalBonds: initialPersisted.animalBonds ?? {},
   animalGiftsClaimed: initialPersisted.animalGiftsClaimed ?? [],
@@ -951,6 +969,43 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  applyOutfitPreset: (presetId) => {
+    const found = OUTFIT_PRESETS.find((p) => p.id === presetId)
+    if (!found) return
+    set((s) => {
+      const nextOutfit: CamperOutfit = { ...found.outfit, presetId: found.id }
+      persistSnapshot({ ...s, outfit: nextOutfit })
+      return { outfit: nextOutfit, wearingRaincoat: false }
+    })
+    get().showToast(`${found.emoji} [${found.name}] 복장으로 갈아입었습니다!`)
+  },
+
+  updateOutfit: (partial) => {
+    set((s) => {
+      const nextOutfit: CamperOutfit = { ...s.outfit, ...partial, presetId: null }
+      persistSnapshot({ ...s, outfit: nextOutfit })
+      return { outfit: nextOutfit, wearingRaincoat: false }
+    })
+  },
+
+  randomizeOutfit: () => {
+    set((s) => {
+      const nextOutfit = createRandomCamperOutfit()
+      persistSnapshot({ ...s, outfit: nextOutfit })
+      return { outfit: nextOutfit, wearingRaincoat: false }
+    })
+    get().showToast('🎲 새로운 랜덤 캠핑 코디를 입어보았습니다!')
+  },
+
+  resetOutfit: () => {
+    set((s) => {
+      const nextOutfit: CamperOutfit = { ...DEFAULT_CAMPER_OUTFIT }
+      persistSnapshot({ ...s, outfit: nextOutfit })
+      return { outfit: nextOutfit, wearingRaincoat: false }
+    })
+    get().showToast('🏕️ 기본 테라코타 캠핑 복장으로 되돌렸습니다')
+  },
+
   addAnimalBond: (biomeId, delta) => {
     const prevPoints = get().animalBonds[biomeId] ?? 0
     const prevLevel = getAnimalBondLevel(prevPoints)
@@ -1089,6 +1144,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       animalGiftsClaimed: [],
       snowmanBuilt: false,
       wearingRaincoat: false,
+      outfit: { ...DEFAULT_CAMPER_OUTFIT },
       animalBehavior: 'patrol',
       animalFocusMode: false,
       fireFocusMode: false,

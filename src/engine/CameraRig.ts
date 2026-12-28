@@ -15,6 +15,8 @@ export interface CameraTargetInput {
   fireGazeActive?: boolean
   animalPos?: THREE.Vector3 | null
   animalFocusActive?: boolean
+  wardrobeFocusActive?: boolean
+  aspect?: number
   stargazeActive?: boolean
   headBobOffset?: number
   getTerrainHeight: (x: number, z: number) => number
@@ -40,6 +42,8 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     fireGazeActive,
     animalPos,
     animalFocusActive,
+    wardrobeFocusActive,
+    aspect = 1.6,
     stargazeActive,
     headBobOffset = 0,
     getTerrainHeight,
@@ -52,6 +56,30 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     sinPitch,
     Math.cos(yaw) * cosPitch
   )
+
+  // Intimate 3D Camper Wardrobe Portrait View:
+  // - On portrait mobile (< 0.95 aspect), step back & lower lookAt so full head-to-boots camper sits in the TOP 55% above the wardrobe sheet!
+  // - On desktop, shift slightly left of the right-hand wardrobe panel for an unobstructed fitting-room framing!
+  if (wardrobeFocusActive && mode !== 'photo') {
+    const isPortrait = aspect < 0.95
+    const orbitDist = isPortrait ? 3.85 : 3.05
+    const camRightX = -Math.cos(yaw)
+    const camRightZ = Math.sin(yaw)
+    const rightShift = isPortrait ? 0 : 0.34
+    const camPos = new THREE.Vector3(
+      playerPos.x - Math.sin(yaw) * orbitDist + camRightX * rightShift,
+      playerPos.y + (isPortrait ? 1.15 : 1.18) + Math.max(-0.2, -sinPitch * 0.65),
+      playerPos.z - Math.cos(yaw) * orbitDist + camRightZ * rightShift
+    )
+    const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.45
+    if (camPos.y < minCamY) camPos.y = minCamY
+    const lookAt = new THREE.Vector3(
+      playerPos.x + camRightX * rightShift,
+      playerPos.y + (isPortrait ? 0.42 : 0.96),
+      playerPos.z + camRightZ * rightShift
+    )
+    return { position: camPos, lookAt, fov: isPortrait ? 46 : 44 }
+  }
 
   // Intimate Animal Companion Close-Up Focus View with generous headroom for ears & sky
   if (animalFocusActive && animalPos && mode !== 'photo') {
@@ -67,18 +95,18 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
     return { position: camPos, lookAt, fov: 50 }
   }
 
-  // Deep Fire-Gaze close-up mode: intimate low-angle framing around the flickering firepit
+  // Deep Fire-Gaze close-up mode: intimate low-angle fireplace framing around glowing embers & sculpted tongues
   if (fireGazeActive && firePos && mode !== 'photo') {
-    const orbitDist = 2.45
+    const orbitDist = 2.02
     const camPos = new THREE.Vector3(
       firePos.x - Math.sin(yaw) * orbitDist,
-      firePos.y + 1.02 + Math.max(-0.22, -sinPitch * 0.55),
+      firePos.y + 0.78 + Math.max(-0.16, -sinPitch * 0.48),
       firePos.z - Math.cos(yaw) * orbitDist
     )
-    const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.55
+    const minCamY = getTerrainHeight(camPos.x, camPos.z) + 0.45
     if (camPos.y < minCamY) camPos.y = minCamY
-    const lookAt = new THREE.Vector3(firePos.x, firePos.y + 0.72, firePos.z)
-    return { position: camPos, lookAt, fov: 46 }
+    const lookAt = new THREE.Vector3(firePos.x, firePos.y + 0.44, firePos.z)
+    return { position: camPos, lookAt, fov: 43 }
   }
 
   if (mode === 'tent_rest' && tentTransform) {
@@ -335,6 +363,7 @@ export class CameraRig {
       yaw: this.yaw,
       pitch: this.pitch,
       distance: this.distance,
+      aspect: this.camera.aspect,
     })
 
     if (!this.initialized) {

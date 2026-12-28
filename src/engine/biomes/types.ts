@@ -71,6 +71,10 @@ export interface BiomePlugin {
   readonly description: string
 
   getTerrainHeight(x: number, z: number): number
+  /** Optional walkable surface elevation (e.g. wooden bridges above a creek). Defaults to getTerrainHeight. */
+  getWalkHeight?(x: number, z: number): number
+  /** Optional walkability test for player navigation (allows crossing bridges while avoiding deep water). */
+  canWalkAt?(x: number, z: number): boolean
   canPlaceGear(x: number, z: number, radius: number): boolean
   getSpawnConfig(): BiomeSpawnConfig
   getAtmospherePalette(hour: number, weather: WeatherType): AtmospherePalette

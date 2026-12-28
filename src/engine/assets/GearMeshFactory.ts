@@ -24,9 +24,10 @@ export interface GearRuntimeNode {
 }
 
 /**
- * Custom GLSL multi-octave FBM noise fire shader.
- * Produces organic, non-repeating random flame shapes, curling tongues,
- * and smooth real-time color shifting when Aurora / Sapphire / Rose / Prism powder is tossed!
+ * Custom GLSL domain-warped organic hearth fire shader.
+ * Renders crisp curling tongues, wispy detached flamelets, a faint combustion base,
+ * and eye-friendly blackbody color ramps (NormalBlending, zero white blowout!)
+ * so players can comfortably gaze at the campfire for hours.
  */
 const FIRE_VERTEX_SHADER = /* glsl */ `
   uniform float uTime;
@@ -36,10 +37,12 @@ const FIRE_VERTEX_SHADER = /* glsl */ `
   void main() {
     vUv = uv;
     vec3 p = position;
-    // Organic wind-flicker sway stronger near flame tips
-    float tip = pow(uv.y, 1.4);
-    p.x += sin(uTime * 5.2 + uv.y * 5.5 + uSeed) * 0.14 * tip * uIntensity;
-    p.z += cos(uTime * 4.3 + uv.y * 4.8 + uSeed * 1.7) * 0.12 * tip * uIntensity;
+    // Gentle lazy draft sway stronger near flickering tips
+    float tip = pow(uv.y, 1.55);
+    float breeze = sin(uTime * 2.6 + uv.y * 4.2 + uSeed) * 0.085
+                 + cos(uTime * 4.9 + uv.y * 7.1 + uSeed * 1.4) * 0.032;
+    p.x += breeze * tip * uIntensity;
+    p.z += cos(uTime * 2.3 + uv.y * 3.8 + uSeed * 1.9) * 0.075 * tip * uIntensity;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
   }
 `
@@ -48,9 +51,11 @@ const FIRE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uTime;
   uniform float uSeed;
   uniform float uIntensity;
+  uniform float uLayerAlpha;
   uniform vec3 uColorCore;
   uniform vec3 uColorMid;
   uniform vec3 uColorTip;
+  uniform vec3 uColorBase;
   varying vec2 vUv;
 
   float hash(vec2 p) {
@@ -70,11 +75,12 @@ const FIRE_FRAGMENT_SHADER = /* glsl */ `
 
   float fbm(vec2 p) {
     float v = 0.0;
-    float a = 0.52;
+    float a = 0.54;
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
     for (int i = 0; i < 4; i++) {
       v += a * noise(p);
-      p = p * 2.05 + vec2(1.7, 9.2);
-      a *= 0.5;
+      p = rot * p * 2.04 + vec2(1.9, 7.3);
+      a *= 0.49;
     }
     return v;
   }
@@ -83,40 +89,149 @@ const FIRE_FRAGMENT_SHADER = /* glsl */ `
     vec2 uv = vUv;
     float cx = (uv.x - 0.5) * 2.0;
 
-    // Multi-speed organic turbulence scrolling upward
-    float n1 = fbm(vec2(cx * 2.6 + uSeed, uv.y * 3.4 - uTime * 3.2));
-    float n2 = fbm(vec2(cx * 5.2 - uSeed * 1.3, uv.y * 6.5 - uTime * 5.1));
-    float turb = n1 * 0.65 + n2 * 0.35;
+    // Domain-warped fluid turbulence: creates silky curling licks and rising flame filaments
+    vec2 flowP = vec2(cx * 2.2 + uSeed, uv.y * 3.1 - uTime * 2.15);
+    float qx = fbm(flowP) - 0.5;
+    float qy = fbm(flowP + vec2(4.2, 1.7) - vec2(0.0, uTime * 0.7)) - 0.5;
+    float warp = fbm(vec2(cx * 3.4 + qx * 1.45 - uSeed * 0.7, uv.y * 4.6 + qy * 0.9 - uTime * 3.35));
+    float fine = fbm(vec2(cx * 6.8 + uSeed * 1.9, uv.y * 8.2 - uTime * 4.9));
+    float turb = warp * 0.72 + fine * 0.28;
 
-    // Tapered organic silhouette with randomized flickering tongues
-    float width = mix(0.92, 0.08, pow(uv.y, 0.78));
-    float dist = abs(cx + (turb - 0.5) * 0.62 * (0.3 + uv.y));
-    float shape = smoothstep(width, width * 0.18, dist);
-    float heightMask = smoothstep(0.0, 0.14, uv.y) * smoothstep(1.0, 0.25 + turb * 0.45, uv.y);
+    // Sculpted teardrop-to-whip silhouette with thin curling tongues near the top
+    float width = mix(0.84, 0.04, pow(uv.y, 0.72));
+    float curlShift = (qx * 0.68 + (turb - 0.5) * 0.58) * (0.25 + pow(uv.y, 0.9));
+    float dist = abs(cx + curlShift);
+    float coreBody = smoothstep(width, width * 0.14, dist);
 
-    float flame = shape * heightMask * (0.7 + turb * 0.75) * uIntensity;
-    if (flame < 0.08) discard;
+    // Wispy pinched-off flame tips dancing above the main tongue
+    float tipWisp = smoothstep(0.56, 0.86, fine) * smoothstep(0.45, 0.72, uv.y) * smoothstep(0.99, 0.68, uv.y)
+                  * smoothstep(0.55, 0.05, abs(cx + qx * 0.9));
 
-    // Color ramp from incandescent core -> mid flame -> outer tip
-    vec3 col = mix(uColorTip, uColorMid, smoothstep(0.12, 0.52, flame));
-    col = mix(col, uColorCore, smoothstep(0.55, 0.96, flame));
+    float baseMask = smoothstep(0.0, 0.15, uv.y);
+    float topFade = smoothstep(1.0, 0.28 + turb * 0.48, uv.y);
+    float shape = clamp(coreBody * baseMask * topFade + tipWisp * 0.55, 0.0, 1.0);
 
-    // Slight HDR boost so UnrealBloom creates cozy atmospheric fire halo
-    col *= 1.45;
-    float alpha = clamp(flame * 1.25, 0.0, 0.96);
+    float density = shape * (0.64 + turb * 0.68) * clamp(uIntensity, 0.55, 1.25);
+    if (density < 0.09) discard;
+
+    // Rich blackbody temperature gradient (deep ruby edge -> warm tangerine -> honey gold core, never pure white!)
+    vec3 col = mix(uColorTip, uColorMid, smoothstep(0.14, 0.48, density));
+    col = mix(col, uColorCore, smoothstep(0.52, 0.94, density) * (1.0 - uv.y * 0.45));
+
+    // Subtle cool oxygen-combustion base shimmer kissing the charred logs
+    float bluePocket = smoothstep(0.26, 0.03, uv.y) * smoothstep(0.68, 0.12, abs(cx)) * 0.55;
+    col = mix(col, uColorBase, bluePocket);
+
+    // Delicate dark-ruby rim contrast so overlapping flame tongues remain sculpted and readable
+    float edgeSoft = smoothstep(0.09, 0.36, density);
+    col *= mix(0.76, 1.04, edgeSoft);
+
+    float alpha = clamp(smoothstep(0.09, 0.62, density) * uLayerAlpha, 0.0, 0.92);
     gl_FragColor = vec4(col, alpha);
+  }
+`
+
+const CHARCOAL_VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+  void main() {
+    vUv = uv;
+    vLocalPos = position;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const CHARCOAL_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uTime;
+  uniform float uBreath;
+  uniform vec3 uEmberHot;
+  uniform vec3 uEmberDeep;
+  varying vec2 vUv;
+  varying vec3 vLocalPos;
+
+  float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+
+  float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash(i + vec2(0.0, 0.0)), hash(i + vec2(1.0, 0.0)), u.x),
+      mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  void main() {
+    // Radial ember bed with cracked glowing incandescent fissures breathing gently in the breeze
+    vec2 p = vLocalPos.xz * 6.5;
+    float r = length(vLocalPos.xz) / 0.68;
+    float n1 = noise(p);
+    float n2 = noise(p * 2.3 + vec2(3.1, 1.7));
+    float crack = smoothstep(0.32, 0.72, n1 * 0.6 + n2 * 0.4);
+
+    // Slow hypnotic wind-breath wave sweeping across the coals
+    float wave = 0.5 + 0.5 * sin(uTime * 1.45 + vLocalPos.x * 3.8 + vLocalPos.z * 2.6);
+    float heat = clamp((1.0 - r * 0.92) * crack * (0.58 + 0.42 * wave) * uBreath, 0.0, 1.0);
+
+    vec3 soot = vec3(0.08, 0.065, 0.06);
+    vec3 ember = mix(uEmberDeep, uEmberHot, smoothstep(0.32, 0.88, heat));
+    vec3 col = mix(soot, ember, smoothstep(0.14, 0.78, heat));
+    gl_FragColor = vec4(col, 1.0);
   }
 `
 
 const FIRE_PALETTES: Record<
   FireColorMode,
-  { core: string; mid: string; tip: string; light: string; ember: string }
+  { core: string; mid: string; tip: string; base: string; light: string; ember: string; coalDeep: string }
 > = {
-  natural: { core: '#fff5c2', mid: '#ff9624', tip: '#e83e12', light: '#ff8c38', ember: '#ffcf66' },
-  aurora: { core: '#e6fff8', mid: '#2de6b5', tip: '#7b4dff', light: '#3be3b8', ember: '#6efce0' },
-  sapphire: { core: '#eef8ff', mid: '#3ba6ff', tip: '#1838d6', light: '#4aa8ff', ember: '#82d4ff' },
-  rose: { core: '#fff0f7', mid: '#ff6ba8', tip: '#c42467', light: '#ff7db4', ember: '#ffadd2' },
-  prism: { core: '#ffffff', mid: '#3be3b8', tip: '#ff6ba8', light: '#7ad8ff', ember: '#ffe48f' },
+  natural: {
+    core: '#ffe39a',
+    mid: '#f07b1c',
+    tip: '#b8250a',
+    base: '#4c7de0',
+    light: '#ff903d',
+    ember: '#ffba52',
+    coalDeep: '#8c1a06',
+  },
+  aurora: {
+    core: '#8affdf',
+    mid: '#12c299',
+    tip: '#5933cf',
+    base: '#2563eb',
+    light: '#2ad1a8',
+    ember: '#6af2d4',
+    coalDeep: '#185e52',
+  },
+  sapphire: {
+    core: '#94d6ff',
+    mid: '#1f7de0',
+    tip: '#152599',
+    base: '#6d4aff',
+    light: '#3b95f0',
+    ember: '#7cc8ff',
+    coalDeep: '#102d78',
+  },
+  rose: {
+    core: '#ffbdd8',
+    mid: '#e03e84',
+    tip: '#8f134b',
+    base: '#7a4ce0',
+    light: '#eb65a0',
+    ember: '#ff9ec8',
+    coalDeep: '#6b1237',
+  },
+  prism: {
+    core: '#fff2cc',
+    mid: '#2ec9a5',
+    tip: '#d94884',
+    base: '#5a7ff0',
+    light: '#74ccf5',
+    ember: '#ffd980',
+    coalDeep: '#592066',
+  },
 }
 
 const DISH_COLORS: Record<PotDishType, string> = {
@@ -288,34 +403,56 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     }
   } else if (itemId === 'firepit') {
     const stoneMat = new THREE.MeshStandardMaterial({
-      color: '#73797f',
+      color: '#6b7075',
       bumpMap: textures.stoneBump,
       bumpScale: 0.055,
       roughness: 0.92,
+      flatShading: true,
+    })
+    const stoneWarmMat = new THREE.MeshStandardMaterial({
+      color: '#7a7269',
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.055,
+      roughness: 0.93,
       flatShading: true,
     })
     const logMat = new THREE.MeshStandardMaterial({
       map: textures.barkMap,
       bumpMap: textures.woodBump,
       bumpScale: 0.03,
-      color: '#754f32',
+      color: '#6b472d',
       roughness: 0.92,
     })
+    const charredLogMat = new THREE.MeshStandardMaterial({
+      color: '#201815',
+      emissive: '#c43b0c',
+      emissiveIntensity: 0.42,
+      roughness: 0.96,
+    })
     const cutWoodMat = new THREE.MeshStandardMaterial({ map: textures.woodMap, color: '#d4a672', roughness: 0.85 })
-    const ashMat = new THREE.MeshStandardMaterial({
-      color: '#2e2520',
-      emissive: '#ff521c',
-      emissiveIntensity: 0.85,
-      roughness: 1.0,
+
+    // Custom GLSL breathing cracked charcoal/ember bed (stays mesmerizing even at low flame!)
+    const charcoalBedMat = new THREE.ShaderMaterial({
+      vertexShader: CHARCOAL_VERTEX_SHADER,
+      fragmentShader: CHARCOAL_FRAGMENT_SHADER,
+      uniforms: {
+        uTime: { value: 0 },
+        uBreath: { value: 0.9 },
+        uEmberHot: { value: new THREE.Color(FIRE_PALETTES.natural.mid) },
+        uEmberDeep: { value: new THREE.Color(FIRE_PALETTES.natural.coalDeep) },
+      },
     })
 
-    // 16 sculpted interlocking hearth stones
+    // 16 sculpted interlocking river-stone hearth ring with natural tonal variety
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2
-      const rVar = 0.8 + (i % 2) * 0.04
-      const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.21 + (i % 3) * 0.025, 1), stoneMat)
-      stone.position.set(Math.cos(a) * rVar, 0.13, Math.sin(a) * rVar)
-      stone.scale.set(1.14, 0.68, 0.96)
+      const rVar = 0.78 + (i % 2) * 0.04
+      const stone = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.205 + (i % 3) * 0.022, 1),
+        i % 3 === 0 ? stoneWarmMat : stoneMat
+      )
+      stone.position.set(Math.cos(a) * rVar, 0.12, Math.sin(a) * rVar)
+      stone.scale.set(1.14, 0.66, 0.96)
       stone.rotation.set(i * 0.35, a, 0.12)
       stone.castShadow = true
       stone.receiveShadow = true
@@ -324,7 +461,7 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
 
     // Reserve split firewood stack beside the hearth
     const stackGroup = new THREE.Group()
-    stackGroup.position.set(-1.18, 0, 0.52)
+    stackGroup.position.set(-1.16, 0, 0.52)
     stackGroup.rotation.y = 0.55
     const stackCoords = [
       [-0.14, 0.08],
@@ -347,82 +484,148 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     }
     root.add(stackGroup)
 
-    const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.72, 0.1, 14), ashMat)
+    // Gently domed breathing ember & ash bed
+    const bed = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.7, 0.12, 20), charcoalBedMat)
     bed.position.y = 0.06
     root.add(bed)
 
-    // Warm radial ground bounce glow synced to fire color
+    // 16 sculpted 3D glowing charcoal nuggets nestled around the heart of the logs
+    const coalNuggetMats: THREE.MeshStandardMaterial[] = []
+    for (let c = 0; c < 16; c++) {
+      const a = (c / 16) * Math.PI * 2 + (c % 2) * 0.22
+      const r = c < 6 ? 0.1 + (c % 3) * 0.05 : 0.26 + (c % 4) * 0.055
+      const cMat = new THREE.MeshStandardMaterial({
+        color: '#1f1917',
+        emissive: '#e04810',
+        emissiveIntensity: 0.45 + (c % 3) * 0.14,
+        roughness: 0.96,
+        flatShading: true,
+      })
+      coalNuggetMats.push(cMat)
+      const coal = new THREE.Mesh(new THREE.DodecahedronGeometry(0.068 + (c % 3) * 0.014, 0), cMat)
+      coal.position.set(Math.cos(a) * r, 0.12 + (c < 6 ? 0.03 : 0), Math.sin(a) * r)
+      coal.scale.set(1.25, 0.65, 0.95)
+      coal.rotation.set(c * 0.9, c * 1.4, c * 0.5)
+      root.add(coal)
+    }
+
+    // Subtle soft amber ground bounce glow (eye-friendly, never washed out)
     const groundGlowMat = new THREE.MeshBasicMaterial({
-      color: '#ff9640',
+      color: '#ff903d',
       map: textures.softGlowMap,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.18,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
-    const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 3.8), groundGlowMat)
+    const groundGlow = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 3.2), groundGlowMat)
     groundGlow.rotation.x = -Math.PI / 2
-    groundGlow.position.y = 0.03
+    groundGlow.position.y = 0.028
     root.add(groundGlow)
 
+    // 6 seasoned split oak logs leaning inward with dark glowing charred center ends
     for (let i = 0; i < 6; i++) {
-      const log = new THREE.Mesh(new THREE.CylinderGeometry(0.076, 0.092, 0.96, 7), logMat)
-      const a = (i / 6) * Math.PI * 2
-      log.position.set(Math.cos(a) * 0.15, 0.24, Math.sin(a) * 0.15)
-      log.rotation.set(0.38, a, Math.PI / 2 - 0.36)
-      log.castShadow = true
-      root.add(log)
+      const logPair = new THREE.Group()
+      const a = (i / 6) * Math.PI * 2 + 0.18
+      logPair.position.set(Math.cos(a) * 0.24, 0.19, Math.sin(a) * 0.24)
+      logPair.rotation.set(0.32, a, Math.PI / 2 - 0.42)
+      const outerHalf = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.082, 0.58, 7), [
+        logMat,
+        cutWoodMat,
+        cutWoodMat,
+      ])
+      outerHalf.position.y = 0.14
+      outerHalf.castShadow = true
+      const charredTip = new THREE.Mesh(new THREE.CylinderGeometry(0.056, 0.068, 0.28, 7), charredLogMat)
+      charredTip.position.y = -0.22
+      logPair.add(outerHalf, charredTip)
+      root.add(logPair)
     }
 
-    // 6-plane procedural GLSL volumetric fire for silky 360-degree viewing
+    // Intimate multi-ring sculpted GLSL hearth fire (NormalBlending: rich color gradients, ZERO white glare!)
     const flameGroup = new THREE.Group()
-    flameGroup.position.y = 0.22
+    flameGroup.position.y = 0.16
     const flameMats: THREE.ShaderMaterial[] = []
-    const planeGeo = new THREE.PlaneGeometry(1.18, 1.5, 10, 16)
-    planeGeo.translate(0, 0.72, 0)
 
-    for (let p = 0; p < 6; p++) {
-      const fMat = new THREE.ShaderMaterial({
+    const innerGeo = new THREE.PlaneGeometry(0.56, 0.82, 12, 20)
+    innerGeo.translate(0, 0.4, 0)
+    const outerGeo = new THREE.PlaneGeometry(0.38, 0.64, 10, 18)
+    outerGeo.translate(0, 0.31, 0)
+
+    const createFlameMat = (seedVal: number, layerAlpha: number) =>
+      new THREE.ShaderMaterial({
         vertexShader: FIRE_VERTEX_SHADER,
         fragmentShader: FIRE_FRAGMENT_SHADER,
         transparent: true,
         depthWrite: false,
         side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
+        blending: THREE.NormalBlending,
         uniforms: {
           uTime: { value: 0 },
-          uSeed: { value: p * 3.7 + Math.random() * 10 },
-          uIntensity: { value: 1.0 },
+          uSeed: { value: seedVal },
+          uIntensity: { value: 0.92 },
+          uLayerAlpha: { value: layerAlpha },
           uColorCore: { value: new THREE.Color(FIRE_PALETTES.natural.core) },
           uColorMid: { value: new THREE.Color(FIRE_PALETTES.natural.mid) },
           uColorTip: { value: new THREE.Color(FIRE_PALETTES.natural.tip) },
+          uColorBase: { value: new THREE.Color(FIRE_PALETTES.natural.base) },
         },
       })
+
+    // 3 overlapping heart flame ribbons (silky 360-degree core volume)
+    for (let p = 0; p < 3; p++) {
+      const fMat = createFlameMat(p * 4.31 + 1.7, 0.9)
       flameMats.push(fMat)
-      const plane = new THREE.Mesh(planeGeo, fMat)
-      plane.rotation.y = (p / 6) * Math.PI
+      const plane = new THREE.Mesh(innerGeo, fMat)
+      plane.rotation.y = (p / 3) * Math.PI
       flameGroup.add(plane)
     }
+
+    // 4 outer curling tongue licks hugging the oak logs from different angles
+    for (let t = 0; t < 4; t++) {
+      const a = (t / 4) * Math.PI * 2 + 0.45
+      const fMat = createFlameMat(14.2 + t * 5.17, 0.78)
+      flameMats.push(fMat)
+      const tongue = new THREE.Mesh(outerGeo, fMat)
+      tongue.position.set(Math.cos(a) * 0.14, 0.02, Math.sin(a) * 0.14)
+      tongue.rotation.y = -a + Math.PI * 0.5
+      tongue.rotation.x = 0.16
+      flameGroup.add(tongue)
+    }
+
+    // Whisper-soft ambient heart glow sprite (subtle warm air sheen, capped low to avoid glare)
+    const coreHaloMat = new THREE.SpriteMaterial({
+      map: textures.softGlowMap,
+      color: '#ff9638',
+      transparent: true,
+      opacity: 0.2,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+    const coreHalo = new THREE.Sprite(coreHaloMat)
+    coreHalo.position.set(0, 0.34, 0)
+    coreHalo.scale.set(0.82, 0.92, 1)
+    flameGroup.add(coreHalo)
     root.add(flameGroup)
 
-    // Swirling rising embers + powder burst sparks
-    const emberCount = 54
+    // Delicate fine drifting golden sparks (불티) spiralling lazily into the night air
+    const emberCount = 44
     const emberPos = new Float32Array(emberCount * 3)
     const emberSeed = new Float32Array(emberCount)
     for (let i = 0; i < emberCount; i++) {
-      emberSeed[i] = Math.random() * 16
-      emberPos[i * 3] = (Math.random() - 0.5) * 0.55
-      emberPos[i * 3 + 1] = Math.random() * 2.5
-      emberPos[i * 3 + 2] = (Math.random() - 0.5) * 0.55
+      emberSeed[i] = Math.random() * 18
+      emberPos[i * 3] = (Math.random() - 0.5) * 0.38
+      emberPos[i * 3 + 1] = 0.16 + Math.random() * 1.9
+      emberPos[i * 3 + 2] = (Math.random() - 0.5) * 0.38
     }
     const emberGeo = new THREE.BufferGeometry()
     emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPos, 3))
     const emberMat = new THREE.PointsMaterial({
-      color: '#ffcf66',
+      color: '#ffba52',
       map: textures.softGlowMap,
-      size: 0.17,
+      size: 0.085,
       transparent: true,
-      opacity: 0.96,
+      opacity: 0.88,
       alphaTest: 0.02,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
@@ -430,15 +633,15 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     const embers = new THREE.Points(emberGeo, emberMat)
     root.add(embers)
 
-    // Soft feathered woodsmoke wisps using radial softGlowMap (zero hard circle edges!)
+    // Whisper-soft feathered woodsmoke wisps
     const smokeGroup = new THREE.Group()
     const smokePuffs: THREE.Sprite[] = []
-    for (let i = 0; i < 6; i++) {
+    for (let i = 0; i < 5; i++) {
       const sMat = new THREE.SpriteMaterial({
         map: textures.softGlowMap,
-        color: '#dce2ea',
+        color: '#d6dde6',
         transparent: true,
-        opacity: 0.14,
+        opacity: 0.1,
         depthWrite: false,
       })
       const puff = new THREE.Sprite(sMat)
@@ -484,8 +687,9 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     potRig.visible = false
     root.add(potRig)
 
-    const fireLight = new THREE.PointLight('#ff8c38', 3.8, 20, 1.5)
-    fireLight.position.set(0, 1.08, 0)
+    // Calibrated gentle hearth PointLight (warm golden glow without washing out chairs or terrain)
+    const fireLight = new THREE.PointLight('#ff903d', 2.2, 15, 1.85)
+    fireLight.position.set(0, 0.82, 0)
     fireLight.castShadow = true
     fireLight.shadow.mapSize.set(512, 512)
     root.add(fireLight)
@@ -495,8 +699,10 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
     const targetCore = new THREE.Color()
     const targetMid = new THREE.Color()
     const targetTip = new THREE.Color()
+    const targetBase = new THREE.Color()
     const targetLight = new THREE.Color()
     const targetEmber = new THREE.Color()
+    const targetCoalDeep = new THREE.Color()
 
     updater = (dt, elapsed, ctx) => {
       const level = ctx.fireLevel
@@ -512,79 +718,111 @@ export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeN
         burstEnergy = 1.0
       }
       if (burstEnergy > 0) {
-        burstEnergy = Math.max(0, burstEnergy - dt * 1.4)
+        burstEnergy = Math.max(0, burstEnergy - dt * 1.25)
       }
 
       if (ctx.fireColorMode === 'prism') {
-        const hue = (elapsed * 0.14) % 1
-        targetCore.set('#ffffff')
-        targetMid.setHSL(hue, 0.92, 0.56)
-        targetTip.setHSL((hue + 0.18) % 1, 0.9, 0.45)
-        targetLight.setHSL(hue, 0.88, 0.62)
-        targetEmber.setHSL((hue + 0.1) % 1, 0.95, 0.72)
+        const hue = (elapsed * 0.12) % 1
+        targetCore.set('#fff0cc')
+        targetMid.setHSL(hue, 0.85, 0.54)
+        targetTip.setHSL((hue + 0.18) % 1, 0.82, 0.38)
+        targetBase.setHSL((hue + 0.55) % 1, 0.78, 0.55)
+        targetLight.setHSL(hue, 0.8, 0.58)
+        targetEmber.setHSL((hue + 0.08) % 1, 0.9, 0.68)
+        targetCoalDeep.setHSL((hue + 0.15) % 1, 0.75, 0.25)
       } else {
         const pal = FIRE_PALETTES[ctx.fireColorMode]
         targetCore.set(pal.core)
         targetMid.set(pal.mid)
         targetTip.set(pal.tip)
+        targetBase.set(pal.base)
         targetLight.set(pal.light)
         targetEmber.set(pal.ember)
+        targetCoalDeep.set(pal.coalDeep)
       }
 
-      if (active) {
-        const scaleBase = (level === 1 ? 0.62 : level === 2 ? 0.96 : 1.32) + burstEnergy * 0.35
-        const flicker = Math.sin(elapsed * 12.7) * 0.08 + Math.cos(elapsed * 19.3) * 0.06
-        flameGroup.scale.set(scaleBase * 0.95, scaleBase * (1 + flicker), scaleBase * 0.95)
+      charcoalBedMat.uniforms.uTime.value = elapsed
+      const colorLerp = Math.min(1, dt * 4.0)
+      charcoalBedMat.uniforms.uEmberHot.value.lerp(targetMid, colorLerp)
+      charcoalBedMat.uniforms.uEmberDeep.value.lerp(targetCoalDeep, colorLerp)
 
-        const colorLerp = Math.min(1, dt * 4.2)
+      if (active) {
+        // Intimate, balanced campfire sizing (0.58 / 0.78 / 0.98) — cozy, sculpted & glare-free!
+        const scaleBase = (level === 1 ? 0.58 : level === 2 ? 0.78 : 0.98) + burstEnergy * 0.16
+        const gentleBreath = Math.sin(elapsed * 3.1) * 0.045 + Math.cos(elapsed * 5.7) * 0.03
+        const crispFlicker = Math.sin(elapsed * 9.4) * 0.022
+        flameGroup.scale.set(
+          scaleBase * (0.94 + gentleBreath * 0.35),
+          scaleBase * (1 + gentleBreath + crispFlicker),
+          scaleBase * (0.94 + gentleBreath * 0.35)
+        )
+
         for (const fm of flameMats) {
           fm.uniforms.uTime.value = elapsed
-          fm.uniforms.uIntensity.value = 0.85 + level * 0.16 + burstEnergy * 0.55
+          fm.uniforms.uIntensity.value = 0.82 + level * 0.08 + burstEnergy * 0.22
           fm.uniforms.uColorCore.value.lerp(targetCore, colorLerp)
           fm.uniforms.uColorMid.value.lerp(targetMid, colorLerp)
           fm.uniforms.uColorTip.value.lerp(targetTip, colorLerp)
+          fm.uniforms.uColorBase.value.lerp(targetBase, colorLerp)
         }
 
-        ashMat.emissive.lerp(targetMid, colorLerp)
-        ashMat.emissiveIntensity = 0.65 + level * 0.25 + burstEnergy * 0.8
+        // Hypnotic breathing charcoal bed & glowing coal nuggets
+        charcoalBedMat.uniforms.uBreath.value = 0.72 + level * 0.14 + burstEnergy * 0.25
+        charredLogMat.emissive.lerp(targetMid, colorLerp)
+        charredLogMat.emissiveIntensity = 0.22 + level * 0.11 + Math.sin(elapsed * 1.9) * 0.06
+        for (let c = 0; c < coalNuggetMats.length; c++) {
+          const cm = coalNuggetMats[c]
+          cm.emissive.lerp(c % 2 === 0 ? targetMid : targetTip, colorLerp)
+          const pulse = 0.5 + 0.5 * Math.sin(elapsed * 1.6 + c * 1.15)
+          cm.emissiveIntensity = (0.28 + level * 0.14) * (0.65 + pulse * 0.55) + burstEnergy * 0.3
+        }
+
+        coreHaloMat.color.lerp(targetLight, colorLerp)
+        coreHaloMat.opacity = 0.14 + level * 0.03 + gentleBreath * 0.04 + burstEnergy * 0.08
+
         fireLight.color.lerp(targetLight, colorLerp)
         groundGlowMat.color.lerp(targetLight, colorLerp)
-        groundGlowMat.opacity = (0.24 + ctx.nightFactor * 0.32 + flicker * 0.08) * (level / 2)
+        groundGlowMat.opacity = (0.11 + ctx.nightFactor * 0.14 + gentleBreath * 0.025) * (0.55 + level * 0.22)
         emberMat.color.lerp(targetEmber, colorLerp)
 
-        const nightBoost = 1 + ctx.nightFactor * 0.92
-        fireLight.intensity = (1.8 + level * 1.55 + flicker * 1.6 + burstEnergy * 2.2) * nightBoost
+        // Warm, eye-friendly firelight intensity (never washes out nearby props!)
+        const nightBoost = 1 + ctx.nightFactor * 0.42
+        fireLight.intensity =
+          (0.95 + level * 0.62 + (gentleBreath + crispFlicker) * 1.8 + burstEnergy * 0.85) * nightBoost
 
         const attr = embers.geometry.getAttribute('position') as THREE.BufferAttribute
-        const speedMult = 1 + burstEnergy * 1.8
+        const speedMult = 1 + burstEnergy * 1.4
+        const maxSparkH = 1.6 + level * 0.42
         for (let i = 0; i < emberCount; i++) {
-          let y = attr.getY(i) + dt * (0.9 + level * 0.35) * speedMult
-          if (y > 2.4 + level * 0.65) {
-            y = 0.18
-            const spread = 0.45 + burstEnergy * 0.4
+          let y = attr.getY(i) + dt * (0.48 + (i % 5) * 0.09 + level * 0.14) * speedMult
+          if (y > maxSparkH) {
+            y = 0.16
+            const spread = 0.28 + burstEnergy * 0.24
             attr.setX(i, (Math.random() - 0.5) * spread)
             attr.setZ(i, (Math.random() - 0.5) * spread)
           } else {
-            attr.setX(i, attr.getX(i) + Math.sin(elapsed * 2.7 + emberSeed[i]) * dt * 0.32)
-            attr.setZ(i, attr.getZ(i) + Math.cos(elapsed * 2.3 + emberSeed[i]) * dt * 0.28)
+            attr.setX(i, attr.getX(i) + Math.sin(elapsed * 2.1 + emberSeed[i]) * dt * 0.2)
+            attr.setZ(i, attr.getZ(i) + Math.cos(elapsed * 1.8 + emberSeed[i]) * dt * 0.18)
           }
           attr.setY(i, y)
         }
         attr.needsUpdate = true
 
         smokePuffs.forEach((p, idx) => {
-          const t = (elapsed * 0.24 + idx / smokePuffs.length) % 1
+          const t = (elapsed * 0.18 + idx / smokePuffs.length) % 1
           p.position.set(
-            Math.sin(elapsed * 0.9 + idx * 1.3) * (0.12 + t * 0.42),
-            1.35 + t * 2.8,
-            Math.cos(elapsed * 0.75 + idx) * (0.1 + t * 0.34)
+            Math.sin(elapsed * 0.75 + idx * 1.3) * (0.09 + t * 0.34),
+            0.95 + t * 2.3,
+            Math.cos(elapsed * 0.65 + idx) * (0.08 + t * 0.28)
           )
-          const sz = 0.55 + t * 1.25
+          const sz = 0.42 + t * 1.05
           p.scale.set(sz, sz, 1)
-          ;(p.material as THREE.SpriteMaterial).opacity = Math.sin(t * Math.PI) * 0.16
+          ;(p.material as THREE.SpriteMaterial).opacity = Math.sin(t * Math.PI) * 0.11
         })
       } else {
-        ashMat.emissiveIntensity = 0.05
+        charcoalBedMat.uniforms.uBreath.value = 0.12
+        charredLogMat.emissiveIntensity = 0.04
+        for (const cm of coalNuggetMats) cm.emissiveIntensity = 0.05
         fireLight.intensity = 0
       }
 

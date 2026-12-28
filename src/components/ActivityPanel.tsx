@@ -36,6 +36,7 @@ import {
   type PotDishType,
 } from '../store/gameStore'
 import { BiomeMiniGames } from './BiomeMiniGames'
+import { WardrobePanel } from './WardrobePanel'
 
 import type { GearId } from '../config/gearCatalog'
 
@@ -851,6 +852,14 @@ export function ActivityPanel({
             )}
           </div>
         </aside>
+      )}
+
+      {/* Camper Wardrobe / Live 3D Outfit Customization */}
+      {activeActivity === 'wardrobe' && (
+        <WardrobePanel
+          onClose={() => setActiveActivity(null)}
+          onPlayChime={() => onPlayNote(659.25)}
+        />
       )}
     </>
   )

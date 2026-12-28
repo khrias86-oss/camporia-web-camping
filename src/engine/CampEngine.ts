@@ -94,9 +94,9 @@ export class CampEngine {
     const renderPass = new RenderPass(this.scene, this.cameraRig.camera)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, Math.max(1, container.clientHeight)),
-      0.34, // subtle cozy glow strength
-      0.54, // warm radius
-      0.85  // high threshold so only flames, embers, lanterns, stars, aurora, earth rim glow
+      0.21, // soft eye-friendly hearth halo without glare
+      0.44, // warm tight radius
+      0.94  // crisp threshold so only hot flame hearts, lanterns, stars & aurora softly shimmer
     )
     const outputPass = new OutputPass()
     this.composer.addPass(renderPass)
@@ -113,6 +113,7 @@ export class CampEngine {
     const initialState = useGameStore.getState()
     this.activeBiome = BiomeRegistry.get(initialState.biomeId)
     this.applyQuality(initialState.quality)
+    this.player.applyOutfit(initialState.outfit)
     this.loadBiome(initialState.biomeId)
 
     this.bindEvents()
@@ -123,6 +124,9 @@ export class CampEngine {
       if (state.quality !== prev.quality) {
         this.applyQuality(state.quality)
       }
+      if (state.outfit !== prev.outfit) {
+        this.player.applyOutfit(state.outfit)
+      }
       if (state.biomeGearMap !== prev.biomeGearMap) {
         const items = state.biomeGearMap[state.biomeId] ?? []
         this.unpack.syncFromStore(items)
@@ -130,6 +134,11 @@ export class CampEngine {
       if (state.selectedGearToPlace && state.selectedGearToPlace !== prev.selectedGearToPlace) {
         // Immediately center 3D placement preview right in front of the player (huge win for mobile!)
         this.pointerNdc.set(0, -0.18)
+      }
+      if (state.activeActivity === 'wardrobe' && prev.activeActivity !== 'wardrobe') {
+        // Swing smoothly to an intimate front-3/4 full-body portrait facing the camper!
+        const frontYaw = this.player.headingYaw + Math.PI - 0.28
+        this.cameraRig.setYawPitch(frontYaw, -0.02)
       }
       if (state.animalFocusMode && !prev.animalFocusMode) {
         // Swing smoothly to an adorable front-3/4 portrait angle facing the animal!
@@ -1071,18 +1080,28 @@ export class CampEngine {
       store.cameraMode === 'first_person' ||
       store.cameraMode === 'tent_rest' ||
       (store.cameraMode === 'seated' && store.seatedPerspective === 'first_person')
+    const wardrobeFocusActive = store.activeActivity === 'wardrobe'
+
+    const walkHeightFn = (x: number, z: number) =>
+      this.activeBiome.getWalkHeight
+        ? this.activeBiome.getWalkHeight(x, z)
+        : this.activeBiome.getTerrainHeight(x, z)
+    const canWalkFn = (x: number, z: number) =>
+      this.activeBiome.canWalkAt
+        ? this.activeBiome.canWalkAt(x, z)
+        : this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
 
     this.player.update(
       dt,
       this.elapsed,
       this.cameraRig.yaw,
-      isFirstPersonView,
+      isFirstPersonView && !wardrobeFocusActive,
       isSeated,
       seatTransform,
       store.activeActivity === 'marshmallow',
       store.headBobEnabled,
-      (x, z) => this.activeBiome.getTerrainHeight(x, z),
-      (x, z) => this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16,
+      walkHeightFn,
+      canWalkFn,
       store.wearingRaincoat,
       this.activeBiome.id === 'space',
       this.atmosphere.nightFactor
@@ -1157,14 +1176,15 @@ export class CampEngine {
       fireGazeActive: store.fireFocusMode,
       animalPos,
       animalFocusActive: store.animalFocusMode,
+      wardrobeFocusActive,
       stargazeActive: store.activeActivity === 'stargaze',
       headBobOffset: this.player.headBobOffset,
-      getTerrainHeight: (x, z) => this.activeBiome.getTerrainHeight(x, z),
+      getTerrainHeight: walkHeightFn,
     })
 
     this.cameraRig.updateFirstPersonProps(
       this.elapsed,
-      isFirstPersonView,
+      isFirstPersonView && !wardrobeFocusActive,
       store.activeActivity === 'marshmallow',
       store.marshmallowRoast,
       store.coffeeReady

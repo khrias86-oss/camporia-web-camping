@@ -257,6 +257,13 @@ describe('UnpackSystem placement validation', () => {
   })
 })
 
+import {
+  MOUNTAIN_BRIDGE_CENTER_X,
+  MOUNTAIN_BRIDGE_Z,
+  mountainBiome,
+} from '../engine/biomes/mountain.biome'
+import { OUTFIT_PRESETS } from '../config/wardrobeCatalog'
+
 describe('Korean particle localization helper', () => {
   it('picks natural particles based on Korean batchim (받침)', () => {
     expect(josa('토리', '이', '가')).toBe('토리가')
@@ -264,5 +271,77 @@ describe('Korean particle localization helper', () => {
     expect(josa('구운 마시멜로', '을', '를')).toBe('구운 마시멜로를')
     expect(josa('달빛 별떡', '을', '를')).toBe('달빛 별떡을')
     expect(josa('루나', '과', '와')).toBe('루나와')
+  })
+})
+
+describe('Mountain arched wooden bridge walkability & east lookout meadow', () => {
+  it('allows walking seamlessly across every step of the arched bridge deck above creek water and into the east meadow', () => {
+    for (let x = 6.2; x <= 18.2; x += 0.5) {
+      expect(mountainBiome.canWalkAt?.(x, MOUNTAIN_BRIDGE_Z)).toBe(true)
+    }
+    const centerDeckY = mountainBiome.getWalkHeight?.(MOUNTAIN_BRIDGE_CENTER_X, MOUNTAIN_BRIDGE_Z) ?? -99
+    const centerTerrainY = mountainBiome.getTerrainHeight(MOUNTAIN_BRIDGE_CENTER_X, MOUNTAIN_BRIDGE_Z)
+    expect(centerDeckY).toBeGreaterThan(0.65)
+    expect(centerTerrainY).toBeLessThan(-0.8)
+    // Off-bridge deep creek remains blocked so players cross via the bridge
+    expect(mountainBiome.canWalkAt?.(11.5, 4.5)).toBe(false)
+  })
+})
+
+describe('Camper Wardrobe presets, silhouettes, custom colors & portrait camera', () => {
+  it('supports switching curated 3D outfit presets, custom garment & hex colors, randomizer, and reset', () => {
+    const s = useGameStore.getState()
+    expect(OUTFIT_PRESETS.length).toBeGreaterThanOrEqual(8)
+
+    s.applyOutfitPreset('sakura_coat')
+    let o = useGameStore.getState().outfit
+    expect(o.presetId).toBe('sakura_coat')
+    expect(o.outerwear).toBe('coat')
+    expect(o.bottomStyle).toBe('skirt')
+    expect(o.headwear).toBe('flower_crown')
+
+    s.updateOutfit({ outerwear: 'poncho', jacketColor: '#228866', showGlasses: true })
+    o = useGameStore.getState().outfit
+    expect(o.presetId).toBeNull()
+    expect(o.outerwear).toBe('poncho')
+    expect(o.jacketColor).toBe('#228866')
+    expect(o.showGlasses).toBe(true)
+
+    s.randomizeOutfit()
+    expect(useGameStore.getState().outfit.jacketColor).toMatch(/^#[0-9a-f]{6}$/i)
+
+    s.resetOutfit()
+    expect(useGameStore.getState().outfit.presetId).toBe('terracotta_parka')
+  })
+
+  it('frames intimate head-to-boots 3D portrait cleanly for both desktop and mobile portrait viewports', () => {
+    const playerPos = new THREE.Vector3(-1.2, 0, 6.4)
+    const desktop = computeCameraTarget({
+      mode: 'third_person',
+      playerPos,
+      wardrobeFocusActive: true,
+      aspect: 1.6,
+      yaw: 0,
+      pitch: 0,
+      distance: 6,
+      getTerrainHeight: () => 0,
+    })
+    expect(desktop.lookAt.y).toBeCloseTo(playerPos.y + 0.96)
+    expect(desktop.position.distanceTo(desktop.lookAt)).toBeLessThan(3.4)
+    expect(desktop.fov).toBeLessThanOrEqual(46)
+
+    const mobile = computeCameraTarget({
+      mode: 'third_person',
+      playerPos,
+      wardrobeFocusActive: true,
+      aspect: 0.46,
+      yaw: 0,
+      pitch: 0,
+      distance: 6,
+      getTerrainHeight: () => 0,
+    })
+    expect(mobile.lookAt.x).toBeCloseTo(playerPos.x)
+    expect(mobile.lookAt.y).toBeLessThan(0.6)
+    expect(mobile.position.distanceTo(mobile.lookAt)).toBeGreaterThan(3.5)
   })
 })

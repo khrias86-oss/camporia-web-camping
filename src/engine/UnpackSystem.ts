@@ -130,13 +130,25 @@ export class UnpackSystem {
     this.hoverRing.visible = true
   }
 
-  /** Raycasts ground plane for click-to-move destination */
+  /** Raycasts ground / walkable bridge surface for accurate click-to-move destination */
   public pickGroundPoint(ndc: THREE.Vector2, camera: THREE.Camera, biome: BiomePlugin): THREE.Vector3 | null {
     this.raycaster.setFromCamera(ndc, camera)
     const hit = new THREE.Vector3()
     if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null
+    const getWalkY = (x: number, z: number) =>
+      biome.getWalkHeight ? biome.getWalkHeight(x, z) : biome.getTerrainHeight(x, z)
+
+    const y0 = getWalkY(hit.x, hit.z)
+    if (Math.abs(y0) > 0.08) {
+      const elevatedPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y0)
+      const refined = new THREE.Vector3()
+      if (this.raycaster.ray.intersectPlane(elevatedPlane, refined)) {
+        hit.copy(refined)
+      }
+    }
+
     if (Math.hypot(hit.x, hit.z) > TUNING.player.worldRadiusLimit - 1) return null
-    hit.y = biome.getTerrainHeight(hit.x, hit.z)
+    hit.y = getWalkY(hit.x, hit.z)
     return hit
   }
 

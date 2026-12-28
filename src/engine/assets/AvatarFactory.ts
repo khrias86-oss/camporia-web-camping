@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { DEFAULT_CAMPER_OUTFIT, type CamperOutfit } from '../../config/wardrobeCatalog'
 import type { SnowmanStyle } from '../../store/gameStore'
 import { disposeObjectTree } from '../biomes/paletteHelper'
 import { getProceduralTextures } from './TextureFactory'
@@ -6,6 +7,7 @@ import { getProceduralTextures } from './TextureFactory'
 export interface CamperAvatarHandle {
   root: THREE.Group
   setVisible(visible: boolean): void
+  applyOutfit(outfit: CamperOutfit): void
   updatePose(
     dt: number,
     elapsed: number,
@@ -24,17 +26,19 @@ export function createCamperAvatar(): CamperAvatarHandle {
   root.name = 'camper_avatar'
 
   const tex = getProceduralTextures()
+  let currentOutfit: CamperOutfit = { ...DEFAULT_CAMPER_OUTFIT }
 
   // Tactile PBR materials leveraging procedural fabric/rug/glow textures + Sky IBL
   const jacketMat = new THREE.MeshStandardMaterial({
-    color: '#c95c3a',
+    color: currentOutfit.jacketColor,
     map: tex.fabricMap,
     bumpMap: tex.fabricBump,
     bumpScale: 0.015,
     roughness: 0.84,
+    side: THREE.DoubleSide,
   })
   const jacketTrimMat = new THREE.MeshStandardMaterial({
-    color: '#f2e6cf',
+    color: currentOutfit.trimColor,
     bumpMap: tex.fabricBump,
     bumpScale: 0.02,
     roughness: 0.92,
@@ -50,10 +54,15 @@ export function createCamperAvatar(): CamperAvatarHandle {
     metalness: 0.06,
   })
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: '#344656',
+    color: currentOutfit.pantsColor,
     bumpMap: tex.fabricBump,
     bumpScale: 0.012,
     roughness: 0.88,
+    side: THREE.DoubleSide,
+  })
+  const tightsMat = new THREE.MeshStandardMaterial({
+    color: '#2c2930',
+    roughness: 0.9,
   })
   const cuffMat = new THREE.MeshStandardMaterial({ color: '#4c6072', roughness: 0.86 })
   const skinMat = new THREE.MeshStandardMaterial({ color: '#f6d3b0', roughness: 0.66 })
@@ -63,29 +72,32 @@ export function createCamperAvatar(): CamperAvatarHandle {
     transparent: true,
     opacity: 0.65,
   })
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#4a3224', roughness: 0.78 })
-  const beanieMat = new THREE.MeshStandardMaterial({
-    color: '#ede0c2',
+  const hairMat = new THREE.MeshStandardMaterial({ color: currentOutfit.hairColor, roughness: 0.78 })
+  const hatMainMat = new THREE.MeshStandardMaterial({
+    color: currentOutfit.hatColor,
     bumpMap: tex.fabricBump,
-    bumpScale: 0.025,
-    roughness: 0.92,
+    bumpScale: 0.024,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
   })
-  const beanieStripeMat = new THREE.MeshStandardMaterial({ color: '#c45b3b', roughness: 0.9 })
+  const hatAccentMat = new THREE.MeshStandardMaterial({ color: currentOutfit.jacketColor, roughness: 0.88 })
+  const flowerLeafMat = new THREE.MeshStandardMaterial({ color: '#4c824e', roughness: 0.82 })
+  const flowerCenterMat = new THREE.MeshStandardMaterial({ color: '#ffdf78', roughness: 0.5 })
   const scarfMat = new THREE.MeshStandardMaterial({
-    color: '#326854',
+    color: currentOutfit.scarfColor,
     bumpMap: tex.fabricBump,
     bumpScale: 0.022,
     roughness: 0.88,
   })
   const packMat = new THREE.MeshStandardMaterial({
-    color: '#7f5838',
+    color: currentOutfit.packColor,
     bumpMap: tex.fabricBump,
     bumpScale: 0.018,
     roughness: 0.84,
   })
   const leatherMat = new THREE.MeshStandardMaterial({ color: '#4d321f', roughness: 0.65 })
   const brassMat = new THREE.MeshStandardMaterial({ color: '#e2b857', roughness: 0.28, metalness: 0.85 })
-  const bootMat = new THREE.MeshStandardMaterial({ color: '#4f3829', roughness: 0.84 })
+  const bootMat = new THREE.MeshStandardMaterial({ color: currentOutfit.bootColor, roughness: 0.84 })
   const soleMat = new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.94 })
   const steelMat = new THREE.MeshStandardMaterial({ color: '#d4dce2', roughness: 0.25, metalness: 0.82 })
   const bedrollMat = new THREE.MeshStandardMaterial({
@@ -119,7 +131,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const bodyPivot = new THREE.Group()
   root.add(bodyPivot)
 
-  // ================== LEGS & LACED HIKING BOOTS ==================
+  // ================== LEGS, SKIRT OPTION & LACED HIKING BOOTS ==================
   const makeLeg = (side: number) => {
     const pivot = new THREE.Group()
     pivot.position.set(side * 0.135, 0.58, 0)
@@ -158,14 +170,26 @@ export function createCamperAvatar(): CamperAvatarHandle {
     bootGroup.add(bootUpper, bootToe, bootCollar, sole, lace1, lace2)
     pivot.add(thigh, cuff, bootGroup)
 
-    return { pivot, bootUpper, bootToe }
+    return { pivot, thigh, cuff, bootUpper, bootToe }
   }
 
   const leftLegObj = makeLeg(-1)
   const rightLegObj = makeLeg(1)
   bodyPivot.add(leftLegObj.pivot, rightLegObj.pivot)
 
-  // ================== TORSO & WOVEN FIELD JACKET ==================
+  // Flared Midi Camp Skirt (shown when bottomStyle === 'skirt')
+  const skirtGroup = new THREE.Group()
+  const skirtBody = new THREE.Mesh(new THREE.CylinderGeometry(0.225, 0.345, 0.39, 18), pantsMat)
+  skirtBody.position.y = 0.45
+  skirtBody.castShadow = true
+  const skirtHem = new THREE.Mesh(new THREE.TorusGeometry(0.342, 0.015, 6, 22), jacketTrimMat)
+  skirtHem.rotation.x = Math.PI / 2
+  skirtHem.position.y = 0.26
+  skirtGroup.add(skirtBody, skirtHem)
+  skirtGroup.visible = false
+  bodyPivot.add(skirtGroup)
+
+  // ================== BASE TORSO & 5 DISTINCT 3D OUTERWEAR SILHOUETTES ==================
   const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.255, 0.56, 16), jacketMat)
   torso.position.y = 0.87
   torso.castShadow = true
@@ -177,36 +201,122 @@ export function createCamperAvatar(): CamperAvatarHandle {
   shoulders.castShadow = true
   bodyPivot.add(shoulders)
 
+  // 1) Classic Outdoor Parka Details
+  const parkaGroup = new THREE.Group()
   const jacketHem = new THREE.Mesh(new THREE.CylinderGeometry(0.256, 0.264, 0.06, 16), jacketMat)
   jacketHem.position.y = 0.6
-  bodyPivot.add(jacketHem)
-
-  // Fleece collar & brass zipper + front pockets
   const fleeceCollar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.042, 8, 16), jacketTrimMat)
   fleeceCollar.rotation.x = Math.PI / 2
   fleeceCollar.position.y = 1.17
-  bodyPivot.add(fleeceCollar)
-
   const zipper = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.52, 0.02), brassMat)
   zipper.position.set(0, 0.86, 0.232)
-  bodyPivot.add(zipper)
-
   for (const sx of [-1, 1]) {
     const pocket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.11, 0.028), jacketMat)
     pocket.position.set(sx * 0.125, 0.74, 0.225)
     pocket.rotation.y = sx * 0.34
     const snap = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), brassMat)
     snap.position.set(sx * 0.13, 0.78, 0.242)
-    bodyPivot.add(pocket, snap)
+    parkaGroup.add(pocket, snap)
   }
-
-  // Mini clip-on night chest trail lamp
   const chestLampBody = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.024, 10), brassMat)
   chestLampBody.rotation.x = Math.PI / 2
   chestLampBody.position.set(-0.115, 1.01, 0.215)
   const chestLampLens = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), chestLampMat)
   chestLampLens.position.set(-0.115, 1.01, 0.228)
-  bodyPivot.add(chestLampBody, chestLampLens)
+  parkaGroup.add(jacketHem, fleeceCollar, zipper, chestLampBody, chestLampLens)
+  bodyPivot.add(parkaGroup)
+
+  // 2) Flared Nordic Wool Long Duffle Coat
+  const coatGroup = new THREE.Group()
+  const coatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.355, 0.44, 18), jacketMat)
+  coatSkirt.position.y = 0.48
+  coatSkirt.castShadow = true
+  const coatCollar = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 8, 16), jacketTrimMat)
+  coatCollar.rotation.x = Math.PI / 2
+  coatCollar.position.y = 1.16
+  const coatLapelL = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.19, 0.028), jacketTrimMat)
+  coatLapelL.position.set(-0.078, 1.05, 0.214)
+  coatLapelL.rotation.set(-0.08, 0.28, 0.24)
+  const coatLapelR = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.19, 0.028), jacketTrimMat)
+  coatLapelR.position.set(0.078, 1.05, 0.214)
+  coatLapelR.rotation.set(-0.08, -0.28, -0.24)
+  const coatTrimHem = new THREE.Mesh(new THREE.TorusGeometry(0.352, 0.018, 6, 20), jacketTrimMat)
+  coatTrimHem.rotation.x = Math.PI / 2
+  coatTrimHem.position.y = 0.265
+  for (let b = 0; b < 3; b++) {
+    const toggle = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.075, 6), leatherMat)
+    toggle.rotation.z = Math.PI / 2
+    toggle.position.set(0, 0.96 - b * 0.14, 0.238 + b * 0.012)
+    coatGroup.add(toggle)
+  }
+  coatGroup.add(coatSkirt, coatCollar, coatLapelL, coatLapelR, coatTrimHem)
+  coatGroup.visible = false
+  bodyPivot.add(coatGroup)
+
+  // 3) Cozy Camp Hoodie (draped rear hood + kangaroo pocket + drawstrings)
+  const hoodieGroup = new THREE.Group()
+  const hoodieHem = new THREE.Mesh(new THREE.CylinderGeometry(0.252, 0.252, 0.065, 16), jacketTrimMat)
+  hoodieHem.position.y = 0.59
+  const kangaroo = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.045), jacketMat)
+  kangaroo.position.set(0, 0.72, 0.23)
+  const drapedHood = new THREE.Mesh(new THREE.SphereGeometry(0.195, 14, 10), jacketMat)
+  drapedHood.scale.set(1.12, 0.72, 0.85)
+  drapedHood.position.set(0, 1.15, -0.14)
+  drapedHood.castShadow = true
+  const hoodRim = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.034, 8, 16), jacketMat)
+  hoodRim.rotation.x = Math.PI / 2 + 0.22
+  hoodRim.position.set(0, 1.16, -0.02)
+  for (const sx of [-0.048, 0.048]) {
+    const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.19, 6), jacketTrimMat)
+    cord.position.set(sx, 1.03, 0.228)
+    const tip = new THREE.Mesh(new THREE.SphereGeometry(0.013, 6, 6), jacketTrimMat)
+    tip.position.set(sx, 0.935, 0.23)
+    hoodieGroup.add(cord, tip)
+  }
+  hoodieGroup.add(hoodieHem, kangaroo, drapedHood, hoodRim)
+  hoodieGroup.visible = false
+  bodyPivot.add(hoodieGroup)
+
+  // 4) Bohemian Nordic Camp Poncho / Cape
+  const ponchoGroup = new THREE.Group()
+  const ponchoCape = new THREE.Mesh(new THREE.ConeGeometry(0.42, 0.62, 20, 1, false), jacketMat)
+  ponchoCape.position.y = 0.89
+  ponchoCape.castShadow = true
+  const ponchoStripe = new THREE.Mesh(new THREE.TorusGeometry(0.395, 0.026, 8, 22), jacketTrimMat)
+  ponchoStripe.rotation.x = Math.PI / 2
+  ponchoStripe.position.y = 0.62
+  const ponchoCollar = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.048, 8, 16), jacketTrimMat)
+  ponchoCollar.rotation.x = Math.PI / 2
+  ponchoCollar.position.y = 1.17
+  const ponchoBand = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.016, 6, 20), scarfMat)
+  ponchoBand.rotation.x = Math.PI / 2
+  ponchoBand.position.y = 0.72
+  ponchoGroup.add(ponchoCape, ponchoStripe, ponchoCollar, ponchoBand)
+  ponchoGroup.visible = false
+  bodyPivot.add(ponchoGroup)
+
+  // 5) Layered Open Knit Cardigan over Soft Inner Turtleneck
+  const cardiganGroup = new THREE.Group()
+  const innerShirt = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.55, 0.06), jacketTrimMat)
+  innerShirt.position.set(0, 0.87, 0.215)
+  const turtleneck = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.135, 0.09, 14), jacketTrimMat)
+  turtleneck.position.y = 1.18
+  for (const sx of [-1, 1]) {
+    const placket = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.56, 0.04), jacketMat)
+    placket.position.set(sx * 0.105, 0.86, 0.228)
+    cardiganGroup.add(placket)
+  }
+  for (let b = 0; b < 4; b++) {
+    const btn = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.016, 8), leatherMat)
+    btn.rotation.x = Math.PI / 2
+    btn.position.set(0.105, 1.03 - b * 0.11, 0.252)
+    cardiganGroup.add(btn)
+  }
+  const cardiHem = new THREE.Mesh(new THREE.CylinderGeometry(0.258, 0.264, 0.055, 16), jacketMat)
+  cardiHem.position.y = 0.59
+  cardiganGroup.add(innerShirt, turtleneck, cardiHem)
+  cardiganGroup.visible = false
+  bodyPivot.add(cardiganGroup)
 
   // ================== COZY KNITTED SCARF + SWAYING TAILS ==================
   const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.062, 10, 18), scarfMat)
@@ -253,7 +363,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   raincoatGroup.visible = false
   bodyPivot.add(raincoatGroup)
 
-  // ================== DETAILED WAXED-CANVAS HIKING BACKPACK ==================
+  // ================== BACKPACKS: EXPEDITION CANVAS + COMPACT MINI DAYPACK ==================
   const backpackGroup = new THREE.Group()
   backpackGroup.position.set(0, 0.9, -0.26)
 
@@ -273,7 +383,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
     backpackGroup.add(strap, buckle)
   }
 
-  // Nordic woven rolled sleeping mat on top of pack
   const bedroll = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.082, 0.42, 14), bedrollMat)
   bedroll.rotation.z = Math.PI / 2
   bedroll.position.set(0, 0.295, -0.01)
@@ -285,13 +394,11 @@ export function createCamperAvatar(): CamperAvatarHandle {
     backpackGroup.add(cinch)
   }
 
-  // Side stainless thermos flask
   const thermos = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.19, 10), steelMat)
   thermos.position.set(-0.205, -0.04, 0)
   const thermosCap = new THREE.Mesh(new THREE.CylinderGeometry(0.037, 0.037, 0.04, 10), scarfMat)
   thermosCap.position.set(-0.205, 0.065, 0)
 
-  // Dangling enamel camp mug swinging from side carabiner
   const mugPivot = new THREE.Group()
   mugPivot.position.set(0.21, -0.02, -0.02)
   const mugCup = new THREE.Mesh(
@@ -307,7 +414,23 @@ export function createCamperAvatar(): CamperAvatarHandle {
   backpackGroup.add(packBody, packLid, frontPocket, bedroll, thermos, thermosCap, mugPivot)
   bodyPivot.add(backpackGroup)
 
-  // ================== SCULPTED EXPRESSIVE HEAD, HAIR & RIBBED BEANIE ==================
+  // Compact Mini Daypack
+  const miniPackGroup = new THREE.Group()
+  miniPackGroup.position.set(0, 0.89, -0.24)
+  const miniBody = new THREE.Mesh(new THREE.BoxGeometry(0.27, 0.3, 0.15), packMat)
+  miniBody.castShadow = true
+  const miniTop = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.27, 10), packMat)
+  miniTop.rotation.z = Math.PI / 2
+  miniTop.position.y = 0.15
+  const miniPocket = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.11, 0.045), jacketTrimMat)
+  miniPocket.position.set(0, -0.06, -0.085)
+  const miniZip = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.014, 0.015), brassMat)
+  miniZip.position.set(0, -0.01, -0.105)
+  miniPackGroup.add(miniBody, miniTop, miniPocket, miniZip)
+  miniPackGroup.visible = false
+  bodyPivot.add(miniPackGroup)
+
+  // ================== SCULPTED EXPRESSIVE HEAD, HAIR, GLASSES & 4 3D HEADWEAR MODELS ==================
   const headGroup = new THREE.Group()
   headGroup.position.set(0, 1.42, 0.01)
 
@@ -315,7 +438,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
   head.scale.set(1.0, 1.02, 0.98)
   head.castShadow = true
 
-  // Ears
   for (const sx of [-1, 1]) {
     const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat)
     ear.scale.set(0.55, 1.0, 0.78)
@@ -323,12 +445,10 @@ export function createCamperAvatar(): CamperAvatarHandle {
     headGroup.add(ear)
   }
 
-  // Cute sculpted nose
   const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), skinMat)
   nose.scale.set(0.95, 0.85, 1.1)
   nose.position.set(0, -0.015, 0.212)
 
-  // Expressive eyes with sclera, iris, glossy catchlights & eyebrows
   const irisMat = new THREE.MeshStandardMaterial({ color: '#241a15', roughness: 0.18, metalness: 0.15 })
   const whiteMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
   const eyeGroupL = new THREE.Group()
@@ -346,7 +466,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
     eg.add(iris, gleamMain, gleamMini)
   }
 
-  // Gentle eyebrows
   for (const sx of [-1, 1]) {
     const brow = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.012, 0.012), hairMat)
     brow.position.set(sx * 0.072, 0.072, 0.188)
@@ -354,7 +473,6 @@ export function createCamperAvatar(): CamperAvatarHandle {
     headGroup.add(brow)
   }
 
-  // Warm rosy cheeks & cheerful smile
   for (const sx of [-1, 1]) {
     const cheek = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), blushMat)
     cheek.scale.set(1.2, 0.68, 0.35)
@@ -370,53 +488,132 @@ export function createCamperAvatar(): CamperAvatarHandle {
   smile.rotation.z = Math.PI + Math.PI * 0.09
   headGroup.add(smile)
 
-  // Layered Chestnut Hair (back cap + side locks + front bangs)
-  const hairBack = new THREE.Mesh(
-    new THREE.SphereGeometry(0.224, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.68),
+  // Round Vintage Gold-Frame Glasses (toggleable)
+  const glassesGroup = new THREE.Group()
+  for (const sx of [-1, 1]) {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.006, 6, 18), brassMat)
+    rim.position.set(sx * 0.075, 0.022, 0.214)
+    const temple = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.008, 0.18), brassMat)
+    temple.position.set(sx * 0.125, 0.026, 0.12)
+    temple.rotation.y = sx * 0.22
+    glassesGroup.add(rim, temple)
+  }
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.007, 0.007), brassMat)
+  bridge.position.set(0, 0.026, 0.218)
+  glassesGroup.add(bridge)
+  glassesGroup.visible = false
+
+  // Layered Hair (tilted top crown + back cap + bangs — keeps warm forehead & eyes 100% clear!)
+  const hairTopCap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.221, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
     hairMat
   )
-  hairBack.rotation.x = -0.58
-  hairBack.position.set(0, 0.01, -0.02)
+  hairTopCap.rotation.x = -0.32
+  hairTopCap.position.set(0, 0.022, -0.016)
+  hairTopCap.castShadow = true
+
+  const hairBack = new THREE.Mesh(
+    new THREE.SphereGeometry(0.224, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairMat
+  )
+  hairBack.rotation.x = -0.78
+  hairBack.position.set(0, 0.01, -0.025)
   hairBack.castShadow = true
 
   const bangsGroup = new THREE.Group()
   const bangSpecs = [
-    { x: -0.11, y: 0.115, z: 0.165, rz: 0.35, s: 0.052 },
-    { x: -0.04, y: 0.132, z: 0.182, rz: 0.16, s: 0.056 },
-    { x: 0.04, y: 0.132, z: 0.182, rz: -0.14, s: 0.054 },
-    { x: 0.11, y: 0.115, z: 0.165, rz: -0.35, s: 0.052 },
+    { x: -0.105, y: 0.118, z: 0.16, rz: 0.35, s: 0.048 },
+    { x: -0.038, y: 0.132, z: 0.174, rz: 0.16, s: 0.052 },
+    { x: 0.038, y: 0.132, z: 0.174, rz: -0.14, s: 0.05 },
+    { x: 0.105, y: 0.118, z: 0.16, rz: -0.35, s: 0.048 },
   ]
   for (const b of bangSpecs) {
     const tuft = new THREE.Mesh(new THREE.SphereGeometry(b.s, 10, 8), hairMat)
-    tuft.scale.set(1.0, 0.85, 0.62)
+    tuft.scale.set(1.0, 0.82, 0.56)
     tuft.position.set(b.x, b.y, b.z)
     tuft.rotation.z = b.rz
     bangsGroup.add(tuft)
   }
 
-  // Ribbed Knit Beanie + Stripe + Pom-Pom
+  // Headwear 1: Ribbed Knit Beanie + Stripe + Pom-Pom
   const beanieGroup = new THREE.Group()
   const beanieDome = new THREE.Mesh(
     new THREE.SphereGeometry(0.232, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
-    beanieMat
+    hatMainMat
   )
   beanieDome.position.set(0, 0.036, -0.01)
   beanieDome.rotation.x = -0.18
   beanieDome.castShadow = true
 
-  const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.042, 10, 22), beanieMat)
+  const beanieCuff = new THREE.Mesh(new THREE.TorusGeometry(0.214, 0.042, 10, 22), hatMainMat)
   beanieCuff.rotation.x = Math.PI / 2 - 0.18
   beanieCuff.position.set(0, 0.072, -0.005)
 
-  const beanieStripe = new THREE.Mesh(new THREE.TorusGeometry(0.222, 0.015, 6, 20), beanieStripeMat)
+  const beanieStripe = new THREE.Mesh(new THREE.TorusGeometry(0.222, 0.015, 6, 20), hatAccentMat)
   beanieStripe.rotation.x = Math.PI / 2 - 0.18
   beanieStripe.position.set(0, 0.125, -0.012)
 
-  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.068, 1), beanieMat)
+  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.068, 1), hatMainMat)
   pom.position.set(0, 0.275, -0.065)
   pom.castShadow = true
-
   beanieGroup.add(beanieDome, beanieCuff, beanieStripe, pom)
+
+  // Headwear 2: Outdoor Wide-Brim Camping Bucket Hat (seated cleanly above bangs!)
+  const bucketGroup = new THREE.Group()
+  const bucketCrown = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.236, 0.16, 18), hatMainMat)
+  bucketCrown.position.set(0, 0.192, -0.01)
+  bucketCrown.castShadow = true
+  const bucketTop = new THREE.Mesh(new THREE.SphereGeometry(0.195, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), hatMainMat)
+  bucketTop.scale.set(1, 0.28, 1)
+  bucketTop.position.set(0, 0.268, -0.01)
+  const bucketBrim = new THREE.Mesh(new THREE.CylinderGeometry(0.234, 0.355, 0.065, 22, 1, true), hatMainMat)
+  bucketBrim.position.set(0, 0.115, -0.01)
+  bucketBrim.castShadow = true
+  const bucketBand = new THREE.Mesh(new THREE.CylinderGeometry(0.232, 0.238, 0.036, 18), hatAccentMat)
+  bucketBand.position.set(0, 0.142, -0.01)
+  bucketGroup.add(bucketCrown, bucketTop, bucketBrim, bucketBand)
+  bucketGroup.visible = false
+
+  // Headwear 3: Slouched Artist Beret
+  const beretGroup = new THREE.Group()
+  const beretDisc = new THREE.Mesh(new THREE.SphereGeometry(0.255, 18, 12), hatMainMat)
+  beretDisc.scale.set(1.06, 0.42, 1.06)
+  beretDisc.position.set(-0.025, 0.185, -0.025)
+  beretDisc.rotation.set(-0.18, 0, 0.22)
+  beretDisc.castShadow = true
+  const beretBand = new THREE.Mesh(new THREE.TorusGeometry(0.205, 0.024, 8, 18), hatMainMat)
+  beretBand.rotation.set(Math.PI / 2 - 0.16, 0.2, 0)
+  beretBand.position.set(-0.01, 0.115, -0.015)
+  const beretStem = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.015, 0.055, 6), hatMainMat)
+  beretStem.position.set(-0.05, 0.295, -0.045)
+  beretStem.rotation.z = 0.24
+  beretGroup.add(beretDisc, beretBand, beretStem)
+  beretGroup.visible = false
+
+  // Headwear 4: Blooming 8-Blossom Sakura / Wildflower Crown (blossoms tint live with hatColor!)
+  const flowerCrownGroup = new THREE.Group()
+  const vineRing = new THREE.Mesh(new THREE.TorusGeometry(0.222, 0.018, 8, 22), flowerLeafMat)
+  vineRing.rotation.x = Math.PI / 2 - 0.14
+  vineRing.position.set(0, 0.125, -0.005)
+  flowerCrownGroup.add(vineRing)
+  for (let f = 0; f < 8; f++) {
+    const a = (f / 8) * Math.PI * 2
+    const blossom = new THREE.Group()
+    blossom.position.set(Math.sin(a) * 0.225, 0.135 - Math.cos(a) * 0.026, Math.cos(a) * 0.225 - 0.005)
+    blossom.lookAt(Math.sin(a) * 2, 0.35, Math.cos(a) * 2)
+    for (let p = 0; p < 5; p++) {
+      const pa = (p / 5) * Math.PI * 2
+      const petal = new THREE.Mesh(new THREE.SphereGeometry(0.026, 6, 5), hatMainMat)
+      petal.scale.set(1.0, 1.0, 0.45)
+      petal.position.set(Math.cos(pa) * 0.026, Math.sin(pa) * 0.026, 0)
+      blossom.add(petal)
+    }
+    const stamen = new THREE.Mesh(new THREE.SphereGeometry(0.016, 6, 6), flowerCenterMat)
+    stamen.position.z = 0.01
+    blossom.add(stamen)
+    flowerCrownGroup.add(blossom)
+  }
+  flowerCrownGroup.visible = false
 
   // Translucent Reflective Glass Lunar Space Helmet (automatically worn on Moon!)
   const spaceHelmetGroup = new THREE.Group()
@@ -460,7 +657,21 @@ export function createCamperAvatar(): CamperAvatarHandle {
   spaceHelmetGroup.add(helmetGlass, helmetCollar, antenna, antennaTip)
   spaceHelmetGroup.visible = false
 
-  headGroup.add(head, nose, eyeGroupL, eyeGroupR, hairBack, bangsGroup, beanieGroup, spaceHelmetGroup)
+  headGroup.add(
+    head,
+    nose,
+    eyeGroupL,
+    eyeGroupR,
+    glassesGroup,
+    hairTopCap,
+    hairBack,
+    bangsGroup,
+    beanieGroup,
+    bucketGroup,
+    beretGroup,
+    flowerCrownGroup,
+    spaceHelmetGroup
+  )
   bodyPivot.add(headGroup)
 
   // ================== ARTICULATED ARMS, CUFFS & HANDS ==================
@@ -501,6 +712,52 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
   bodyPivot.add(leftArmObj.pivot, rightArmObj.pivot)
 
+  const syncOutfitMaterialsAndVisibility = (showRaincoat: boolean, isSpaceBiome: boolean) => {
+    const o = currentOutfit
+    jacketMat.color.set(o.jacketColor)
+    jacketTrimMat.color.set(o.trimColor)
+    pantsMat.color.set(o.pantsColor)
+    cuffMat.color.set(o.pantsColor).offsetHSL(0, -0.05, 0.08)
+    hatMainMat.color.set(o.hatColor)
+    hatAccentMat.color.set(o.jacketColor)
+    scarfMat.color.set(o.scarfColor)
+    packMat.color.set(o.packColor)
+    hairMat.color.set(o.hairColor)
+    bootMat.color.set(o.bootColor)
+
+    const showCustomOuter = !showRaincoat
+    parkaGroup.visible = showCustomOuter && o.outerwear === 'parka'
+    coatGroup.visible = showCustomOuter && o.outerwear === 'coat'
+    hoodieGroup.visible = showCustomOuter && o.outerwear === 'hoodie'
+    ponchoGroup.visible = showCustomOuter && o.outerwear === 'poncho'
+    cardiganGroup.visible = showCustomOuter && o.outerwear === 'cardigan'
+
+    const isSkirt = o.bottomStyle === 'skirt'
+    skirtGroup.visible = isSkirt && !showRaincoat
+    leftLegObj.thigh.material = isSkirt ? tightsMat : pantsMat
+    rightLegObj.thigh.material = isSkirt ? tightsMat : pantsMat
+    leftLegObj.cuff.visible = !isSkirt
+    rightLegObj.cuff.visible = !isSkirt
+
+    const showScarfNow = o.showScarf && !showRaincoat && o.outerwear !== 'poncho'
+    scarf.visible = showScarfNow
+    scarfTailPivot.visible = showScarfNow
+
+    const allowPack = !showRaincoat && o.outerwear !== 'poncho'
+    backpackGroup.visible = allowPack && o.backpackStyle === 'canvas'
+    miniPackGroup.visible = allowPack && o.backpackStyle === 'mini'
+
+    glassesGroup.visible = o.showGlasses
+
+    const allowHat = !showRaincoat && !isSpaceBiome
+    beanieGroup.visible = allowHat && o.headwear === 'beanie'
+    bucketGroup.visible = allowHat && o.headwear === 'bucket'
+    beretGroup.visible = allowHat && o.headwear === 'beret'
+    flowerCrownGroup.visible = allowHat && o.headwear === 'flower_crown'
+  }
+
+  syncOutfitMaterialsAndVisibility(false, false)
+
   let walkPhase = 0
   let blinkClock = 0
 
@@ -508,6 +765,10 @@ export function createCamperAvatar(): CamperAvatarHandle {
     root,
     setVisible(visible: boolean) {
       root.visible = visible
+    },
+    applyOutfit(outfit: CamperOutfit) {
+      currentOutfit = { ...outfit }
+      syncOutfitMaterialsAndVisibility(raincoatGroup.visible, spaceHelmetGroup.visible)
     },
     updatePose(
       dt,
@@ -529,7 +790,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
       leftLegObj.bootToe.material = showRaincoat ? rainBootMat : bootMat
       rightLegObj.bootUpper.material = showRaincoat ? rainBootMat : bootMat
       rightLegObj.bootToe.material = showRaincoat ? rainBootMat : bootMat
-      beanieGroup.visible = !showRaincoat && !isSpaceBiome
+      syncOutfitMaterialsAndVisibility(showRaincoat, isSpaceBiome)
 
       // Warm up miniature chest trail lamp softly at night
       chestLampMat.emissiveIntensity = 0.2 + nightFactor * 2.2

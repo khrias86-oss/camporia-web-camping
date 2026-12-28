@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
+import type { CamperOutfit } from '../config/wardrobeCatalog'
 import { createCamperAvatar, type CamperAvatarHandle } from './assets/AvatarFactory'
 import { createWalkTargetMarker } from './assets/GearMeshFactory'
 
@@ -33,6 +34,10 @@ export class PlayerController {
     scene.add(this.avatar.root)
     this.walkMarker = createWalkTargetMarker()
     scene.add(this.walkMarker)
+  }
+
+  public applyOutfit(outfit: CamperOutfit): void {
+    this.avatar.applyOutfit(outfit)
   }
 
   public setSpawn(coords: [number, number, number], lookAt: [number, number, number]): void {
@@ -191,11 +196,25 @@ export class PlayerController {
     if (moving) {
       const nextX = this.position.x + worldDirX * speed * dt
       const nextZ = this.position.z + worldDirZ * speed * dt
-      const clampedDist = Math.hypot(nextX, nextZ)
-      if (clampedDist < TUNING.player.worldRadiusLimit && canWalkAt(nextX, nextZ)) {
+      const canFull = Math.hypot(nextX, nextZ) < TUNING.player.worldRadiusLimit && canWalkAt(nextX, nextZ)
+      if (canFull) {
         this.position.x = nextX
         this.position.z = nextZ
         this.currentSpeed = speed
+      } else if (
+        Math.abs(worldDirX) > 0.08 &&
+        Math.hypot(nextX, this.position.z) < TUNING.player.worldRadiusLimit &&
+        canWalkAt(nextX, this.position.z)
+      ) {
+        this.position.x = nextX
+        this.currentSpeed = speed * Math.abs(worldDirX)
+      } else if (
+        Math.abs(worldDirZ) > 0.08 &&
+        Math.hypot(this.position.x, nextZ) < TUNING.player.worldRadiusLimit &&
+        canWalkAt(this.position.x, nextZ)
+      ) {
+        this.position.z = nextZ
+        this.currentSpeed = speed * Math.abs(worldDirZ)
       } else {
         this.currentSpeed = 0
         if (this.walkTarget) this.clearWalkTarget()

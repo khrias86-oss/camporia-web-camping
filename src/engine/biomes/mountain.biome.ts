@@ -98,17 +98,37 @@ function streamCenterX(z: number): number {
   return 11.2 + Math.sin(z * 0.11) * 2.6
 }
 
+export const MOUNTAIN_BRIDGE_Z = -1.5
+export const MOUNTAIN_BRIDGE_CENTER_X = streamCenterX(MOUNTAIN_BRIDGE_Z)
+export const MOUNTAIN_BRIDGE_HALF_SPAN = 4.15
+export const MOUNTAIN_BRIDGE_HALF_WIDTH = 1.25
+
+function getBridgeArchTopY(x: number): number {
+  const t = THREE.MathUtils.clamp((x - MOUNTAIN_BRIDGE_CENTER_X) / MOUNTAIN_BRIDGE_HALF_SPAN, -1, 1)
+  return 0.04 + Math.cos(t * Math.PI * 0.5) * 0.68
+}
+
+function isInsideBridgeDeck(x: number, z: number, widthPad = 0, spanPad = 0): boolean {
+  return (
+    Math.abs(z - MOUNTAIN_BRIDGE_Z) <= MOUNTAIN_BRIDGE_HALF_WIDTH + widthPad &&
+    Math.abs(x - MOUNTAIN_BRIDGE_CENTER_X) <= MOUNTAIN_BRIDGE_HALF_SPAN + spanPad
+  )
+}
+
 function getMountainHeight(x: number, z: number): number {
   const distFromCamp = Math.hypot(x, z)
-  // Flat cozy clearing around (0, 0) up to radius 9.5
-  const clearingBlend = THREE.MathUtils.smoothstep(distFromCamp, 8.5, 19)
+  const distFromEastMeadow = Math.hypot(x - 17.0, z - MOUNTAIN_BRIDGE_Z)
+  // Flat cozy clearing around main camp (0, 0) AND scenic east creekside lookout clearing across the bridge
+  const mainClearing = THREE.MathUtils.smoothstep(distFromCamp, 8.5, 19)
+  const eastClearing = THREE.MathUtils.smoothstep(distFromEastMeadow, 4.4, 9.8)
+  const clearingBlend = mainClearing * eastClearing
   let h =
     (Math.sin(x * 0.09) * Math.cos(z * 0.085) * 2.1 +
       Math.sin(x * 0.19 + z * 0.14) * 0.65) *
     clearingBlend
 
   // Outer valley rise
-  const outerRim = THREE.MathUtils.smoothstep(distFromCamp, 24, 52)
+  const outerRim = THREE.MathUtils.smoothstep(distFromCamp, 25, 52)
   h += outerRim * 8.5
 
   // Carve gentle creek channel on the right side
@@ -119,6 +139,15 @@ function getMountainHeight(x: number, z: number): number {
   }
 
   return h
+}
+
+function getMountainWalkHeight(x: number, z: number): number {
+  const terrainY = getMountainHeight(x, z)
+  if (isInsideBridgeDeck(x, z, 0.14, 0.35)) {
+    const bridgeY = getBridgeArchTopY(x)
+    return Math.max(terrainY, bridgeY)
+  }
+  return terrainY
 }
 
 export const mountainBiome: BiomePlugin = {
@@ -132,11 +161,23 @@ export const mountainBiome: BiomePlugin = {
   description: '피톤치드 가득한 침엽수림과 맑은 계곡, 설산 능선 아래 반딧불이 춤추는 아늑한 숲속 캠핑장.',
 
   getTerrainHeight: getMountainHeight,
+  getWalkHeight: getMountainWalkHeight,
+
+  canWalkAt(x: number, z: number): boolean {
+    const dist = Math.hypot(x, z)
+    if (dist > 28) return false
+    // Seamless passage across the wooden arched footbridge corridor (bounded smoothly by handrails)
+    if (isInsideBridgeDeck(x, z, -0.22, 0.65)) return true
+    // Keep player out of deep creek water off-bridge, while allowing full exploration of BOTH banks!
+    if (Math.abs(x - streamCenterX(z)) < 2.65) return false
+    return true
+  },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
     const dist = Math.hypot(x, z)
     if (dist > 25) return false
-    // Avoid creek water
+    // Do not obstruct the wooden bridge or creek water
+    if (isInsideBridgeDeck(x, z, 0.6 + radius * 0.5, 0.8 + radius * 0.5)) return false
     if (Math.abs(x - streamCenterX(z)) < 2.9 + radius * 0.5) return false
     // Avoid steep slope
     const h0 = getMountainHeight(x, z)
@@ -355,6 +396,9 @@ export const mountainBiome: BiomePlugin = {
       const x = Math.cos(angle) * dist
       const z = Math.sin(angle) * dist
       if (Math.abs(x - streamCenterX(z)) < 4.3) continue
+      // Keep the bridge approaches & east creekside lookout meadow clear and inviting
+      if (Math.hypot(x - 17.0, z - MOUNTAIN_BRIDGE_Z) < 4.8) continue
+      if (Math.abs(z - MOUNTAIN_BRIDGE_Z) < 2.8 && x > 5.0 && x < 18.5) continue
       const y = getMountainHeight(x, z)
       treePositions.push({ x, y, z, scale: 0.8 + rand() * 0.75, rot: rand() * Math.PI * 2 })
     }
@@ -393,42 +437,141 @@ export const mountainBiome: BiomePlugin = {
     })
     group.add(trunkInst, fol1Inst, fol2Inst)
 
-    // 5. Cozy arched wooden bridge with post & rope handrails across the creek
+    // 5. Walkable artisan arched wooden bridge with flush bank aprons, curved stringers, handrails & warm corner lanterns
     const bridgeGroup = new THREE.Group()
     const woodMat = new THREE.MeshStandardMaterial({
       map: textures.woodMap,
       bumpMap: textures.woodBump,
-      bumpScale: 0.02,
-      color: '#8a6240',
-      roughness: 0.88,
+      bumpScale: 0.025,
+      color: '#8f6642',
+      roughness: 0.86,
     })
-    const ropeMat = new THREE.LineBasicMaterial({ color: '#d9c6a3' })
-    const bx = streamCenterX(-1.5)
+    const darkBeamMat = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      color: '#634329',
+      roughness: 0.9,
+    })
+    const ropeTubeMat = new THREE.MeshStandardMaterial({ color: '#d8c39e', roughness: 0.92 })
+    const postLanternGlassMat = new THREE.MeshStandardMaterial({
+      color: '#ffe5a8',
+      emissive: '#ff9d3b',
+      emissiveIntensity: 0.35,
+      roughness: 0.25,
+    })
+    const postCapMat = new THREE.MeshStandardMaterial({ color: '#38302b', roughness: 0.55, metalness: 0.4 })
+    const bx = MOUNTAIN_BRIDGE_CENTER_X
+    const bz = MOUNTAIN_BRIDGE_Z
     const railPtsFront: THREE.Vector3[] = []
     const railPtsBack: THREE.Vector3[] = []
-    for (let i = -3; i <= 3; i++) {
-      const py = 0.25 + (1 - Math.abs(i) / 4) * 0.35
-      const px = bx + i * 0.72
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 2.25), woodMat)
-      plank.position.set(px, py, -1.5)
+    const stringerPtsFront: THREE.Vector3[] = []
+    const stringerPtsBack: THREE.Vector3[] = []
+
+    const plankCount = 13
+    const halfIdx = (plankCount - 1) / 2
+    const plankStep = (MOUNTAIN_BRIDGE_HALF_SPAN * 2 - 0.5) / (plankCount - 1)
+    for (let k = 0; k < plankCount; k++) {
+      const i = k - halfIdx
+      const px = bx + i * plankStep
+      const topY = getBridgeArchTopY(px)
+      const dyDx = (getBridgeArchTopY(px + 0.12) - getBridgeArchTopY(px - 0.12)) / 0.24
+      const slopeAngle = Math.atan(dyDx)
+
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(plankStep * 0.92, 0.12, MOUNTAIN_BRIDGE_HALF_WIDTH * 2), woodMat)
+      plank.position.set(px, topY - 0.06, bz)
+      plank.rotation.z = slopeAngle
       plank.castShadow = true
       plank.receiveShadow = true
       bridgeGroup.add(plank)
-      if (i === -3 || i === 0 || i === 3) {
-        for (const sz of [-1.02, 1.02]) {
-          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.92, 8), woodMat)
-          post.position.set(px, py + 0.46, -1.5 + sz)
+
+      stringerPtsFront.push(new THREE.Vector3(px, topY - 0.14, bz + MOUNTAIN_BRIDGE_HALF_WIDTH - 0.2))
+      stringerPtsBack.push(new THREE.Vector3(px, topY - 0.14, bz - MOUNTAIN_BRIDGE_HALF_WIDTH + 0.2))
+
+      const isEndPost = k === 0 || k === plankCount - 1
+      const isMidPost = k === 3 || k === halfIdx || k === plankCount - 4
+      if (isEndPost || isMidPost) {
+        const postH = isEndPost ? 1.12 : 0.96
+        for (const sz of [-1.14, 1.14]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.068, postH, 8), darkBeamMat)
+          post.position.set(px, topY + postH * 0.5 - 0.1, bz + sz)
           post.castShadow = true
           bridgeGroup.add(post)
+
+          if (isEndPost) {
+            const lanternCore = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.14, 8), postLanternGlassMat)
+            lanternCore.position.set(px, topY + postH - 0.03, bz + sz)
+            const lanternRoof = new THREE.Mesh(new THREE.ConeGeometry(0.115, 0.09, 8), postCapMat)
+            lanternRoof.position.set(px, topY + postH + 0.07, bz + sz)
+            bridgeGroup.add(lanternCore, lanternRoof)
+          }
         }
       }
-      railPtsFront.push(new THREE.Vector3(px, py + 0.82, -1.5 + 1.02))
-      railPtsBack.push(new THREE.Vector3(px, py + 0.82, -1.5 - 1.02))
+      // Gentle rope sag between posts
+      const sag = Math.sin((k / (plankCount - 1)) * Math.PI * 4) * -0.025
+      railPtsFront.push(new THREE.Vector3(px, topY + 0.82 + sag, bz + 1.14))
+      railPtsBack.push(new THREE.Vector3(px, topY + 0.82 + sag, bz - 1.14))
     }
-    bridgeGroup.add(
-      new THREE.Line(new THREE.BufferGeometry().setFromPoints(railPtsFront), ropeMat),
-      new THREE.Line(new THREE.BufferGeometry().setFromPoints(railPtsBack), ropeMat)
-    )
+
+    // Thick curved wooden arch stringers + braided hemp rope handrails (TubeGeometry for crisp visibility)
+    for (const pts of [stringerPtsFront, stringerPtsBack]) {
+      const curve = new THREE.CatmullRomCurve3(pts)
+      const beam = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.085, 6, false), darkBeamMat)
+      beam.castShadow = true
+      bridgeGroup.add(beam)
+    }
+    for (const pts of [railPtsFront, railPtsBack]) {
+      const curve = new THREE.CatmullRomCurve3(pts)
+      const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 28, 0.026, 6, false), ropeTubeMat)
+      rope.castShadow = true
+      bridgeGroup.add(rope)
+    }
+
+    // Inviting flat stepping stones leading onto both bridge approaches + Scenic East Creekside Lookout Bench!
+    const stepStoneMat = new THREE.MeshStandardMaterial({
+      color: '#888f8a',
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.03,
+      roughness: 0.9,
+    })
+    const stepCoords: Array<[number, number, number]> = [
+      [bx - 4.75, bz + 0.12, 0.42],
+      [bx - 5.55, bz - 0.08, 0.38],
+      [bx - 6.35, bz + 0.1, 0.36],
+      [bx + 4.75, bz - 0.08, 0.42],
+      [bx + 5.55, bz + 0.1, 0.38],
+      [bx + 6.35, bz - 0.04, 0.36],
+    ]
+    for (const [sx, sz, sr] of stepCoords) {
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(sr, sr * 1.08, 0.08, 8), stepStoneMat)
+      st.position.set(sx, getMountainHeight(sx, sz) + 0.03, sz)
+      st.rotation.y = sx * 1.3
+      st.receiveShadow = true
+      bridgeGroup.add(st)
+    }
+
+    // Scenic East Creekside Lookout Bench across the bridge facing back toward the creek, bridge & snow peaks
+    const benchGroup = new THREE.Group()
+    const benchX = 18.2
+    const benchZ = bz
+    benchGroup.position.set(benchX, getMountainHeight(benchX, benchZ), benchZ)
+    benchGroup.rotation.y = -Math.PI * 0.5
+    const seatPlank = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.09, 0.48), woodMat)
+    seatPlank.position.set(0, 0.46, 0)
+    seatPlank.castShadow = true
+    seatPlank.receiveShadow = true
+    const backPlank = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.24, 0.07), woodMat)
+    backPlank.position.set(0, 0.82, -0.22)
+    backPlank.rotation.x = -0.14
+    backPlank.castShadow = true
+    for (const lx of [-0.68, 0.68]) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.46, 0.42), darkBeamMat)
+      leg.position.set(lx, 0.23, 0)
+      leg.castShadow = true
+      const backPost = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.46, 0.08), darkBeamMat)
+      backPost.position.set(lx, 0.68, -0.2)
+      backPost.rotation.x = -0.12
+      benchGroup.add(leg, backPost)
+    }
+    bridgeGroup.add(benchGroup)
     group.add(bridgeGroup)
 
     // 6. Mossy boulders, fallen mossy log & chopping stump with embedded camp hatchet
@@ -448,10 +591,14 @@ export const mountainBiome: BiomePlugin = {
       const r = 9.5 + rand() * 14
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      const s = 0.55 + rand() * 0.9
-      dummy.position.set(x, getMountainHeight(x, z) + s * 0.25, z)
-      dummy.rotation.set(rand(), rand(), rand())
-      dummy.scale.set(s * 1.2, s * 0.75, s)
+      if (isInsideBridgeDeck(x, z, 2.2, 2.5) || Math.hypot(x - 17.2, z - MOUNTAIN_BRIDGE_Z) < 4.5) {
+        dummy.scale.setScalar(0.001)
+      } else {
+        const s = 0.55 + rand() * 0.9
+        dummy.position.set(x, getMountainHeight(x, z) + s * 0.25, z)
+        dummy.rotation.set(rand(), rand(), rand())
+        dummy.scale.set(s * 1.2, s * 0.75, s)
+      }
       dummy.updateMatrix()
       boulders.setMatrixAt(i, dummy.matrix)
     }
@@ -600,6 +747,8 @@ export const mountainBiome: BiomePlugin = {
         creekMat.uniforms.uTime.value = elapsed
         creekMat.uniforms.uNightFactor.value = env.nightFactor
         grassInst.rotation.z = Math.sin(elapsed * 1.45) * 0.012
+        postLanternGlassMat.emissiveIntensity =
+          0.25 + env.nightFactor * 1.35 + Math.sin(elapsed * 2.4) * 0.08 * env.nightFactor
 
         // Gentle firefly dance only on clear or misty dusk/night (fireflies hide during rain/snow!)
         const allowFireflies = env.weather === 'clear' || env.weather === 'mist'
