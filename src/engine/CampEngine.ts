@@ -5,6 +5,7 @@ import { TUNING } from '../config/tuning'
 import {
   getAnimalBondTitle,
   useGameStore,
+  type ActiveScenario,
   type AnimalBehaviorMode,
   type PhotoFilter,
   type PlacedGearItem,
@@ -39,7 +40,7 @@ const IMMERSIVE = new Set(['fire_gaze', 'marshmallow', 'coffee', 'stargaze', 'te
 /** Games played standing still, where a tap on the ground shouldn't stroll off mid-throw. */
 const STATIONARY_GAMES = new Set(['pebble', 'fishing', 'kite', 'aurora'])
 const CLOCK_STEP = 1 / 12
-const SCENARIO_DELAY_MS = 2800
+const SCENARIO_DELAY_SECONDS = 2.8
 
 export class CampEngine {
   private readonly container: HTMLElement
@@ -78,6 +79,7 @@ export class CampEngine {
   private fpsAccum = 0
   private frameIndex = 0
   private restoreTimer = 0
+  private pendingScenario: { scenario: ActiveScenario; biomeId: string; at: number } | null = null
   private sizeWatcher: ResizeObserver | null = null
   private readonly governor = new QualityGovernor()
   private contextLost = false
@@ -304,6 +306,7 @@ export class CampEngine {
     this.unpack.syncFromStore(items)
     setGearOccluders(items.map((i) => ({ x: i.x, z: i.z, r: GEAR_BY_ID[i.itemId].pressRadius || -1 })))
     if (!items.some((i) => i.itemId === 'firepit')) worldUniforms.uFirePos.value.set(0, -50, 0)
+    this.director.afterGearSync()
   }
 
   private readonly worldCallbacks: WorldMiniGameCallbacks = {
@@ -317,11 +320,7 @@ export class CampEngine {
     onUnlockReward: (rewardId, toastMsg) => useGameStore.getState().unlockWorldReward(this.activeBiome.id, rewardId, toastMsg),
     onTriggerScenario: (scenario) => {
       // Let the throw, the catch or the last note play out before asking anything
-      const biome = this.activeBiome.id
-      window.setTimeout(() => {
-        const now = useGameStore.getState()
-        if (!this.isDisposed && now.biomeId === biome && now.activeActivity === 'biome_game') now.setActiveScenario(scenario)
-      }, SCENARIO_DELAY_MS)
+      this.pendingScenario = { scenario, biomeId: this.activeBiome.id, at: this.elapsed + SCENARIO_DELAY_SECONDS }
     },
     onBoostAurora: (delta) => useGameStore.getState().setAuroraBoost(Math.min(1, useGameStore.getState().auroraBoost + delta)),
     onKiteAltitude: (alt) => {
@@ -501,10 +500,8 @@ export class CampEngine {
   public packGearByType(itemId: GearId): void {
     const store = useGameStore.getState()
     const items = store.biomeGearMap[this.activeBiome.id] ?? []
-    const found =
-      itemId === 'tent' && store.restingTentId
-        ? items.find((g) => g.instanceId === store.restingTentId)
-        : items.find((g) => g.itemId === itemId)
+    const inUse = itemId === 'tent' ? store.restingTentId : itemId === 'table' ? this.director.tableInUse : null
+    const found = items.find((g) => g.instanceId === inUse) ?? items.find((g) => g.itemId === itemId)
     if (!found) return
     store.setActiveActivity(null)
     store.setFireFocusMode(false)
@@ -908,7 +905,8 @@ export class CampEngine {
 
     // On touch screens, 550ms hold on any placed 3D camping gear packs that single gear back into the bag
     this.clearLongPress()
-    if (e.pointerType === 'touch' && !store.selectedGearToPlace && store.cameraMode !== 'photo') {
+    const absorbed = store.activeActivity !== null && IMMERSIVE.has(store.activeActivity)
+    if (e.pointerType === 'touch' && !store.selectedGearToPlace && store.cameraMode !== 'photo' && !absorbed) {
       const tapNdc = this.pointerNdc.clone()
       this.longPressTimer = window.setTimeout(() => {
         this.longPressTimer = null
@@ -1031,6 +1029,7 @@ export class CampEngine {
       store.selectGearToPlace(null)
       return
     }
+    if (store.activeActivity && IMMERSIVE.has(store.activeActivity)) return
     const rect = this.renderer.domElement.getBoundingClientRect()
     const ndc = new THREE.Vector2(
       ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1,
@@ -1175,8 +1174,16 @@ export class CampEngine {
 
     this.player.setKey(e.code, e.key, true)
 
-    if ((store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') && this.player.hasMoveInput()) {
-      store.standUp()
+    if (this.player.hasMoveInput()) {
+      if (store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') store.standUp()
+      // Walking off means you are done here; nobody should wander about unseen behind a close-up
+      const doing = useGameStore.getState().activeActivity
+      if (doing && IMMERSIVE.has(doing)) store.setActiveActivity(null)
+    }
+    // Space is the finger for anything that is held or poured, unless it is pressing a focused button
+    if (e.code === 'Space' && tag !== 'BUTTON' && !e.repeat) {
+      e.preventDefault()
+      this.director.holdKey(true)
     }
 
     if (e.code === 'KeyV' || e.key === 'ㅍ') {
@@ -1186,16 +1193,17 @@ export class CampEngine {
     } else if (e.code === 'KeyE' || e.key === 'ㄷ') {
       this.triggerNearbyInteraction()
     } else if (e.code === 'KeyP' || e.key === 'ㅔ') {
-      store.setCameraMode(store.cameraMode === 'photo' ? store.previousStandingMode : 'photo')
+      if (store.cameraMode === 'photo') store.leavePhoto()
+      else store.setCameraMode('photo')
     } else if (e.code === 'KeyM' || e.key === 'ㅡ') {
       store.toggleMute()
     } else if (e.code === 'Escape') {
       if (store.selectedGearToPlace) store.selectGearToPlace(null)
+      else if (store.cameraMode === 'photo') store.leavePhoto()
       else if (store.cameraMode === 'tent_rest') store.exitTent()
       else if (store.emote) store.setEmote(null)
       else if (store.activeActivity) store.setActiveActivity(null)
       else if (store.activeModal) store.setActiveModal(null)
-      else if (store.cameraMode === 'photo') store.setCameraMode(store.previousStandingMode)
       else if (store.cameraMode === 'seated') store.standUp()
     } else if (/^[0-9]$/.test(e.key)) {
       const gear = GEAR_CATALOG.find((g) => g.hotkey === e.key)
@@ -1207,6 +1215,7 @@ export class CampEngine {
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.player.setKey(e.code, e.key, false)
+    if (e.code === 'Space') this.director.holdKey(false)
   }
 
   private readonly onBlur = (): void => {
@@ -1215,6 +1224,7 @@ export class CampEngine {
     this.activeTouches.clear()
     this.clearLongPress()
     this.director.cancelGesture()
+    this.director.holdKey(false)
   }
 
   private updatePointerNdc(e: PointerEvent): void {
@@ -1272,6 +1282,7 @@ export class CampEngine {
     this.measure(real)
     this.advanceClock(dt)
     this.simulate(dt)
+    this.guard('story', () => this.offerScenario())
     this.guard('render', () => this.draw())
   }
 
@@ -1302,6 +1313,21 @@ export class CampEngine {
     if (Math.min(since, 24 - since) < CLOCK_STEP) return
     this.publishedHour = this.hour
     store.setHour(this.hour)
+  }
+
+  /** A story waits for its moment: never on top of something else, and never lost by closing a game early. */
+  private offerScenario(): void {
+    const next = this.pendingScenario
+    if (!next || this.elapsed < next.at) return
+    const store = useGameStore.getState()
+    if (store.biomeId !== next.biomeId) {
+      this.pendingScenario = null
+      return
+    }
+    const free = !store.activeActivity || store.activeActivity === 'biome_game'
+    if (!free || store.activeModal || store.activeScenario || store.selectedGearToPlace || store.cameraMode === 'photo') return
+    this.pendingScenario = null
+    store.setActiveScenario(next.scenario)
   }
 
   private simulate(dt: number): void {

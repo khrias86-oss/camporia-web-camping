@@ -210,7 +210,8 @@ interface PersistedData {
   biomeGearMap: Record<string, PlacedGearItem[]>
   journal: JournalEntry[]
   audioVolumes: AudioVolumes
-  quality: GraphicsQuality
+  /** Absent until the player has chosen one. */
+  quality?: GraphicsQuality
   discoveredConstellations: string[]
   biomeBestScores: Record<string, number>
   animalBonds: Record<string, number>
@@ -326,6 +327,7 @@ const DEFAULT_VOLUMES: AudioVolumes = {
   melody: 0.38,
 }
 
+const startedLight = lastBootCrashed()
 const initialPersisted = typeof window !== 'undefined' ? loadPersisted() : {}
 
 export interface GameState {
@@ -413,6 +415,8 @@ export interface GameState {
   activeModal: null | 'maps' | 'mixer' | 'journal' | 'settings'
   dockCollapsed: boolean
   quality: GraphicsQuality
+  /** What the player picked. A light start after a crash changes `quality` for this visit, never this. */
+  chosenQuality: GraphicsQuality | undefined
   fps: number
   toast: ToastNotice | null
   /** Set while the browser has taken the graphics context away. */
@@ -421,6 +425,8 @@ export interface GameState {
   enterWorld: (biomeId?: string) => void
   setBiome: (biomeId: string) => void
   toggleCameraMode: () => void
+  /** Back to standing, the chair or the tent, wherever the photo was taken from. */
+  leavePhoto: () => void
   setPerspective: (perspective: StandingPerspective) => void
   setCameraMode: (mode: CameraMode) => void
   sitOnChair: (chairInstanceId: string, toast?: string) => void
@@ -513,7 +519,7 @@ function persistSnapshot(state: GameState): void {
     biomeGearMap: state.biomeGearMap,
     journal: state.journal.slice(0, 24),
     audioVolumes: state.audioVolumes,
-    quality: state.quality,
+    quality: state.chosenQuality,
     discoveredConstellations: state.discoveredConstellations,
     biomeBestScores: state.biomeBestScores,
     animalBonds: state.animalBonds,
@@ -524,6 +530,35 @@ function persistSnapshot(state: GameState): void {
     snowmanStyle: state.snowmanStyle,
     outfit: state.outfit,
   })
+}
+
+/** Everything that has to change when the camper is no longer inside a tent. Nothing if they weren't. */
+function outOfTent(s: GameState): Partial<GameState> {
+  if (!s.restingTentId) return {}
+  return {
+    restingTentId: null,
+    tentPose: 'door',
+    tentRoofOpen: false,
+    cameraMode: s.previousStandingMode,
+    activeActivity: s.activeActivity === 'tent' ? null : s.activeActivity,
+  }
+}
+
+/** Nobody keeps sitting, sleeping, brewing or roasting at something that has just been packed away. */
+function leaveMissingGear(s: GameState, items: PlacedGearItem[]): Partial<GameState> {
+  const placed = (id: string | null) => items.some((g) => g.instanceId === id)
+  const any = (kind: GearId) => items.some((g) => g.itemId === kind)
+  const out: Partial<GameState> = {}
+  if (s.seatedChairId && !placed(s.seatedChairId)) {
+    Object.assign(out, { seatedChairId: null, cameraMode: s.previousStandingMode })
+  }
+  if (s.restingTentId && !placed(s.restingTentId)) {
+    Object.assign(out, outOfTent(s))
+  }
+  const byFire = s.activeActivity === 'fire_gaze' || s.activeActivity === 'marshmallow'
+  if (byFire && !any('firepit')) Object.assign(out, { activeActivity: null, fireFocusMode: false, roasting: false })
+  if (s.activeActivity === 'coffee' && !any('table')) out.activeActivity = null
+  return out
 }
 
 export const useGameStore = create<GameState>((set, get) => ({
@@ -606,7 +641,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   activeModal: null,
   dockCollapsed: false,
   // Phones start on the balanced preset; the choice is remembered once changed
-  quality: lastBootCrashed() ? 'low' : (initialPersisted.quality ?? defaultQuality()),
+  quality: startedLight ? 'low' : (initialPersisted.quality ?? defaultQuality()),
+  chosenQuality: initialPersisted.quality,
   fps: 60,
   toast: null,
   graphicsNotice: null,
@@ -618,6 +654,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       biomeId: targetBiome,
       activeModal: null,
     })
+    if (startedLight) get().showToast('지난번에 갑자기 꺼져서 이번엔 가볍게 시작했어요 · 설정에서 바꿀 수 있어요')
     if (targetBiome === 'space') {
       get().unlockCozyMoment('moon_earth')
     } else if (targetBiome === 'sakura') {
@@ -662,10 +699,17 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
+  leavePhoto: () =>
+    set((s) =>
+      s.cameraMode === 'photo'
+        ? { cameraMode: s.restingTentId ? 'tent_rest' : s.seatedChairId ? 'seated' : s.previousStandingMode }
+        : {}
+    ),
+
   toggleCameraMode: () => {
     const s = get()
     if (s.cameraMode === 'photo') {
-      set({ cameraMode: s.previousStandingMode })
+      s.leavePhoto()
       return
     }
     if (s.cameraMode === 'seated') {
@@ -696,12 +740,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       return
     }
     if (s.cameraMode === 'tent_rest') {
-      set({
-        cameraMode: perspective,
-        previousStandingMode: perspective,
-        restingTentId: null,
-        activeActivity: null,
-      })
+      set({ ...outOfTent(s), cameraMode: perspective, previousStandingMode: perspective, activeActivity: null })
       return
     }
     set({ cameraMode: perspective, previousStandingMode: perspective, fireFocusMode: false })
@@ -711,11 +750,11 @@ export const useGameStore = create<GameState>((set, get) => ({
   setCameraMode: (mode) => {
     if (mode === 'third_person' || mode === 'first_person') {
       set({
-        cameraMode: mode,
         previousStandingMode: mode,
         seatedChairId: null,
-        restingTentId: null,
         fireFocusMode: false,
+        ...outOfTent(get()),
+        cameraMode: mode,
       })
     } else {
       set({ cameraMode: mode })
@@ -798,6 +837,7 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   selectGearToPlace: (gearId) =>
     set((s) => ({
+      ...outOfTent(s),
       selectedGearToPlace: s.selectedGearToPlace === gearId ? null : gearId,
       activeActivity: null,
       fireFocusMode: false,
@@ -821,25 +861,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   removePlacedGear: (instanceId) => {
     set((s) => {
-      const current = s.biomeGearMap[s.biomeId] ?? []
-      const nextMap = {
-        ...s.biomeGearMap,
-        [s.biomeId]: current.filter((g) => g.instanceId !== instanceId),
-      }
-      const nextState = {
-        ...s,
-        biomeGearMap: nextMap,
-        seatedChairId: s.seatedChairId === instanceId ? null : s.seatedChairId,
-        restingTentId: s.restingTentId === instanceId ? null : s.restingTentId,
-      }
-      persistSnapshot(nextState)
-      const exiting = s.seatedChairId === instanceId || s.restingTentId === instanceId
-      return {
-        biomeGearMap: nextMap,
-        seatedChairId: nextState.seatedChairId,
-        restingTentId: nextState.restingTentId,
-        cameraMode: exiting ? s.previousStandingMode : s.cameraMode,
-      }
+      const items = (s.biomeGearMap[s.biomeId] ?? []).filter((g) => g.instanceId !== instanceId)
+      const next = { biomeGearMap: { ...s.biomeGearMap, [s.biomeId]: items }, ...leaveMissingGear(s, items) }
+      persistSnapshot({ ...s, ...next })
+      return next
     })
   },
 
@@ -901,29 +926,17 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   replaceCurrentBiomeGear: (items) => {
     set((s) => {
-      const nextMap = { ...s.biomeGearMap, [s.biomeId]: items }
-      persistSnapshot({ ...s, biomeGearMap: nextMap })
-      return { biomeGearMap: nextMap, selectedGearToPlace: null }
+      const next = {
+        biomeGearMap: { ...s.biomeGearMap, [s.biomeId]: items },
+        selectedGearToPlace: null,
+        ...leaveMissingGear(s, items),
+      }
+      persistSnapshot({ ...s, ...next })
+      return next
     })
   },
 
-  clearCurrentBiomeGear: () => {
-    set((s) => {
-      const nextMap = { ...s.biomeGearMap, [s.biomeId]: [] }
-      persistSnapshot({ ...s, biomeGearMap: nextMap })
-      return {
-        biomeGearMap: nextMap,
-        seatedChairId: null,
-        restingTentId: null,
-        fireFocusMode: false,
-        activeActivity: null,
-        cameraMode:
-          s.cameraMode === 'seated' || s.cameraMode === 'tent_rest'
-            ? s.previousStandingMode
-            : s.cameraMode,
-      }
-    })
-  },
+  clearCurrentBiomeGear: () => get().replaceCurrentBiomeGear([]),
 
   stokeFire: () => {
     set((s) => {
@@ -1172,6 +1185,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   setHoveredGear: (hoveredGear) => set({ hoveredGear }),
   setActiveActivity: (activeActivity) =>
     set((s) => ({
+      // The tent's controls are the way out of the tent, so the two always go together
+      ...(activeActivity === 'tent' ? {} : outOfTent(s)),
       activeActivity,
       fireFocusMode:
         activeActivity === 'fire_gaze' || activeActivity === 'marshmallow' ? s.fireFocusMode : false,
@@ -1185,12 +1200,13 @@ export const useGameStore = create<GameState>((set, get) => ({
   setMarshmallowRoast: (marshmallowRoast) => set({ marshmallowRoast }),
   setRoasting: (roasting) => set({ roasting }),
   setBrew: (brew) => set({ brew }),
-  setTentPose: (tentPose) => set({ tentPose }),
+  setTentPose: (tentPose) => set((s) => ({ tentPose, tentRoofOpen: tentPose === 'lie' && s.tentRoofOpen })),
   setTentLight: (tentLight) => set({ tentLight }),
   toggleTentRoof: () => set((s) => ({ tentRoofOpen: !s.tentRoofOpen })),
   setPuppet: (puppet) => set({ puppet }),
   setActionInFlight: (actionInFlight) => set({ actionInFlight }),
-  setEmote: (emote) => set(emote ? { emote, activeActivity: null, selectedGearToPlace: null, activeModal: null } : { emote }),
+  setEmote: (emote) =>
+    set((s) => (emote ? { ...outOfTent(s), emote, activeActivity: null, selectedGearToPlace: null, activeModal: null } : { emote })),
   setCoffeeBrewProgress: (coffeeBrewProgress) => set({ coffeeBrewProgress }),
   setCoffeeReady: (coffeeReady) => {
     set({ coffeeReady })
@@ -1237,8 +1253,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   toggleDockCollapsed: () => set((s) => ({ dockCollapsed: !s.dockCollapsed })),
   setQuality: (quality) => {
     set((s) => {
-      persistSnapshot({ ...s, quality })
-      return { quality }
+      persistSnapshot({ ...s, chosenQuality: quality })
+      return { quality, chosenQuality: quality }
     })
   },
   setHeadBobEnabled: (headBobEnabled) => set({ headBobEnabled }),
@@ -1294,6 +1310,10 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeModal: null,
       seatedChairId: null,
       restingTentId: null,
+      tentPose: 'door',
+      tentRoofOpen: false,
+      emote: null,
+      roasting: false,
       cameraMode: 'third_person',
       previousStandingMode: 'third_person',
     })

@@ -143,11 +143,14 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
     save(get())
   },
   finishBook: (id) => {
-    emitCampEvent({ type: 'book_read' })
-    if (get().booksRead.includes(id)) return false
-    set((s) => ({ booksRead: [...s.booksRead, id] }))
-    save(get())
-    return true
+    const first = !get().booksRead.includes(id)
+    if (first) {
+      set((s) => ({ booksRead: [...s.booksRead, id] }))
+      save(get())
+    }
+    // Reading a favourite again still counts toward a wish, but only a new book adds warmth
+    emitCampEvent({ type: 'book_read', first })
+    return first
   },
   redrawWishes: () => {
     const g = useGameStore.getState()
@@ -192,10 +195,9 @@ function baseWarmth(e: CampEvent): number {
     case 'perfect_swirl':
       return 5
     case 'book_read':
-      return 4
+      return e.first ? 4 : 0
     case 'waved':
     case 'flicked':
-    case 'shadow_played':
       return 1
     default:
       return 0

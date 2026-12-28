@@ -163,6 +163,9 @@ export function MallowStage() {
         ) : undefined
       }
     >
+      <button type="button" className="hold-key" aria-pressed={roasting} onClick={() => s().setRoasting(!roasting)}>
+        {roasting ? '불에서 꺼내기' : '불에 넣기'}
+      </button>
       <div className="toast-gauge" role="meter" aria-label="구워진 정도" aria-valuenow={Math.round(roast)} aria-valuemin={0} aria-valuemax={100}>
         <span className="gold" style={{ left: `${GOLDEN[0]}%`, width: `${GOLDEN[1] - GOLDEN[0]}%` }} />
         <i style={{ left: `${roast}%` }} />

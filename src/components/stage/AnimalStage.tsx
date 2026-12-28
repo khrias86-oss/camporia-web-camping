@@ -145,7 +145,7 @@ export function AnimalStage() {
       caption={`“${line}”`}
       onClose={() => s().setActiveActivity(null)}
       chips={chips}
-      tapToggles={false}
+      tagged
     >
       <div className="friend-tag">
         <span className="friend-face">{who.emoji}</span>

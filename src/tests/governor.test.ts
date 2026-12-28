@@ -26,6 +26,13 @@ describe('QualityGovernor', () => {
     expect(Math.min(...levels.map((l) => QUALITY_STEPS[l].scale))).toBe(1)
   })
 
+  it('is not fooled by hitches under a 30 fps cap', () => {
+    const g = new QualityGovernor()
+    let n = 0
+    const levels = play(g, 3600, () => (++n % 10 === 0 ? 22 : 30))
+    expect(levels.filter((l) => QUALITY_STEPS[l].scale < 1).length / levels.length).toBeLessThan(0.005)
+  })
+
   it('steps down and stays there when it genuinely helps', () => {
     const g = new QualityGovernor()
     play(g, 30, (l) => 34 + l * 8)

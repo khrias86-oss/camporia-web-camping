@@ -239,11 +239,11 @@ export class CampfireFx {
         void main() {
           vec2 q = vUv * 2.0 - 1.0;
           float n = texture2D(uNoise, vUv * 0.24 + vec2(vS * 3.0, vS * 5.0 - vLife * 0.18)).r;
-          float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.28, 0.8, n) * smoothstep(0.0, 0.14, vLife) * pow(1.0 - vLife, 1.35);
+          float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.28, 0.8, n) * smoothstep(0.0, 0.14, vLife) * pow(max(0.0, 1.0 - vLife), 1.35);
           a *= 0.2 * min(1.0, uPower * 1.3);
           if (a < 0.004) discard;
           vec3 col = mix(uSkyHorizon * 0.75 + 0.16, uSkyHorizon * 0.8 + 0.035, uNight);
-          col += uGlow * pow(1.0 - vLife, 5.0) * (0.25 + uNight * 0.5);
+          col += uGlow * pow(max(0.0, 1.0 - vLife), 5.0) * (0.25 + uNight * 0.5);
           gl_FragColor = vec4(col, a);
           #include <tonemapping_fragment>
           #include <colorspace_fragment>

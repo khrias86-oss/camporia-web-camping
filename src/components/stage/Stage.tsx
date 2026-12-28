@@ -29,6 +29,8 @@ interface StageProps {
   tapToggles?: boolean
   /** Leaves the lower left free for the walking stick. */
   walking?: boolean
+  /** Something sits in the top left corner; the caption makes room on short screens. */
+  tagged?: boolean
   children?: ReactNode
 }
 
@@ -50,6 +52,7 @@ export function Stage({
   quiet = false,
   tapToggles = false,
   walking = false,
+  tagged = false,
   children,
 }: StageProps) {
   const [awake, setAwake] = useState(true)
@@ -108,7 +111,7 @@ export function Stage({
   return (
     <section
       id={id}
-      className={`stage ${shown ? '' : 'resting'} ${walking ? 'walking' : ''}`}
+      className={`stage ${shown ? '' : 'resting'} ${walking ? 'walking' : ''} ${tagged ? 'tagged' : ''}`}
       aria-label={label}
       data-stage={label}
     >

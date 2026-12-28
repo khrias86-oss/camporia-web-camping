@@ -169,6 +169,8 @@ export class SkyDome {
 
           if (uCloudAmount > 0.01 && d.y > 0.0) {
             vec2 p = layer(d);
+            // Mist and rain dull the whole dome, not only where a cloud happens to be
+            col = mix(col, mix(uSkyHorizon, uSkyZenith, 0.3), smoothstep(0.42, 0.62, uCover) * uCloudAmount * 0.62);
             float seen = uCloudAmount * smoothstep(0.012, 0.16, d.y);
             vec3 litC = mix(uSkyHorizon * 0.5 + uSunColor * 0.78, vec3(0.13, 0.16, 0.24) + uSkyHorizon * 0.7, uNight);
             // High ice cloud: long combed wisps, far above the rest
@@ -179,7 +181,8 @@ export class SkyDome {
             col = mix(col, litC * 1.02 + uSunColor * pow(sd, 6.0) * 0.25, wisp * seen * mix(0.42, 0.16, uNight) * (1.0 - uCover * 0.6));
 
             float n = cloudField(p, 1.0);
-            float th = mix(0.735, 0.36, uCover);
+            // A few clouds on a clear day, no gap at all when it rains
+            float th = 0.77 - 0.37 * uCover - 0.36 * uCover * uCover;
             float dens = smoothstep(th, th + 0.12, n);
             if (dens > 0.0) {
               vec2 toSun = normalize(sun.xz + 1e-4) * 0.2;
@@ -189,7 +192,7 @@ export class SkyDome {
               vec3 cc = mix(litC, darkC, clamp(shade * 0.62 + thick * 0.3 + uCover * uCover * 0.25, 0.0, 1.0));
               // Thin rims glow where the sun or moon stands behind them
               cc += uSunColor * pow(sd, 9.0) * (1.0 - thick * 0.85) * mix(0.75, 0.22, uNight);
-              col = mix(col, cc, dens * seen * 0.95);
+              col = mix(col, cc, dens * seen * mix(0.93, 1.0, smoothstep(0.6, 0.95, uCover)));
             }
           }
 

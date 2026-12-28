@@ -43,9 +43,13 @@ export function markBoot(): () => void {
   }
   const timer = window.setTimeout(clear, STABLE_AFTER_MS)
   window.addEventListener('pagehide', clear)
+  // Putting the page away, or opening the game in a second tab, is not a crash either
+  const onHide = () => document.visibilityState === 'hidden' && clear()
+  document.addEventListener('visibilitychange', onHide)
   return () => {
     window.clearTimeout(timer)
     window.removeEventListener('pagehide', clear)
+    document.removeEventListener('visibilitychange', onHide)
     clear()
   }
 }

@@ -99,6 +99,10 @@ export class ActivityDirector {
     this.tableId = instanceId
   }
 
+  public get tableInUse(): string | null {
+    return this.tableId
+  }
+
   public brewAgain(blend: CoffeeBlendType = useGameStore.getState().coffeeBlend): void {
     const store = useGameStore.getState()
     const items = store.biomeGearMap[store.biomeId] ?? []
@@ -109,6 +113,7 @@ export class ActivityDirector {
       store.showToast('캠핑 테이블을 펼치면 커피를 내릴 수 있어요')
       return
     }
+    this.tableId = id
     this.coffee.start(node.brew, node.root, blend)
     store.setCoffeeReady(false)
     store.setCoffeeBrewProgress(0)
@@ -236,6 +241,14 @@ export class ActivityDirector {
     return true
   }
 
+  /** The keyboard's stand-in for a held finger. */
+  public holdKey(down: boolean): void {
+    const s = useGameStore.getState()
+    if (s.activeActivity === 'marshmallow') s.setRoasting(down)
+    else if (s.activeWorldGame === 'kite') s.setKiteHoldActive(down)
+    else if (down && s.activeActivity === 'coffee' && s.brew.grade === 0) this.pourForMe()
+  }
+
   public cancelGesture(): void {
     if (this.gesture) this.release(this.gesture)
   }
@@ -359,6 +372,11 @@ export class ActivityDirector {
     const ids = new Set((s.biomeGearMap[s.biomeId] ?? []).map((g) => g.instanceId))
     if (!s.restingTentId || !ids.has(s.restingTentId)) this.retreat.detach()
     if (this.coffee.active && (!this.tableId || !ids.has(this.tableId))) this.coffee.stop()
+  }
+
+  /** Call once gear is rebuilt: a cup in progress moves to whichever table is there now. */
+  public afterGearSync(): void {
+    if (useGameStore.getState().activeActivity === 'coffee' && !this.coffee.active) this.brewAgain()
   }
 
   public dispose(): void {

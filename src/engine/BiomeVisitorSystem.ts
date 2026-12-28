@@ -1669,7 +1669,8 @@ export class BiomeVisitorSystem {
     // Subtle floating marker above animal
     this.rig.marker.position.y = 1.56 + hopY * 0.5 + Math.sin(elapsed * 3.1) * 0.08
     this.rig.marker.rotation.y = elapsed * 1.6
-    this.rig.marker.visible = !params.engaged
+    // At arm's length the marker would only be in the way
+    this.rig.marker.visible = !params.engaged && this.currentPos.distanceTo(params.playerPos) > 2.6
   }
 
   private updateEmotes(dt: number, elapsed: number): void {

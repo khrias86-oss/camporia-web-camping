@@ -59,7 +59,7 @@ export class BurstFx {
             vFade = ph < 0.0 || ph > 1.0 ? 0.0 : (1.0 - ph) * (1.0 - ph * 0.4) * smoothstep(0.0, 0.05, ph);
             vTwinkle = 0.7 + 0.3 * sin(t * 17.0 + aStart.x * 40.0);
             vec4 mv = viewMatrix * vec4(p, 1.0);
-            float size = mix(0.13, 0.085, vDrop) * mix(1.0 - ph * 0.55, 1.0, vDrop);
+            float size = mix(0.13, 0.05, vDrop) * mix(1.0 - ph * 0.55, 1.0, vDrop);
             gl_PointSize = vFade <= 0.0 ? 0.0 : clamp(size * uScale / max(0.1, -mv.z), 1.5, 90.0);
             gl_Position = vFade <= 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : projectionMatrix * mv;
           }
@@ -132,7 +132,7 @@ export class BurstFx {
             // A few thin crests chasing each other outward, brighter on the leading edge
             float wave = sin((r - front) * 34.0) * 0.5 + 0.5;
             float env = smoothstep(front, front - 0.05, r) * smoothstep(front - 0.42, front - 0.04, r);
-            float a = (pow(wave, 5.0) * 0.75 + smoothstep(0.05, 0.0, abs(r - front + 0.03)) * 0.55) * env * pow(1.0 - vT, 1.4);
+            float a = (pow(wave, 5.0) * 0.75 + smoothstep(0.05, 0.0, abs(r - front + 0.03)) * 0.55) * env * pow(max(0.0, 1.0 - vT), 1.4);
             a *= smoothstep(1.0, 0.86, r);
             if (a < 0.004) discard;
             gl_FragColor = vec4(vTint, a * 0.8);
@@ -162,7 +162,7 @@ export class BurstFx {
   /** A crown of drops and ripples where something meets the water. @param power 0..1.5 */
   public splash(pos: THREE.Vector3, power = 1): void {
     this.c.set('#dff2f8')
-    const n = Math.round(10 + power * 22)
+    const n = Math.round(18 + power * 34)
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2 + Math.random() * 0.4
       const s = (0.35 + Math.random() * 0.75) * (0.6 + power * 0.6)

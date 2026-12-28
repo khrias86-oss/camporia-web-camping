@@ -48,7 +48,7 @@ export function createSteam(opts: { width: number; height: number; puffs?: numbe
         void main() {
           vec2 q = vUv * 2.0 - 1.0;
           float n = texture2D(uNoise, vUv * 0.17 + vec2(vS * 3.0, vS * 5.0 - vLife * 0.22)).a;
-          float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.32, 0.78, n) * smoothstep(0.0, 0.15, vLife) * pow(1.0 - vLife, 1.2) * uStrength;
+          float a = smoothstep(1.0, 0.1, length(q)) * smoothstep(0.32, 0.78, n) * smoothstep(0.0, 0.15, vLife) * pow(max(0.0, 1.0 - vLife), 1.2) * uStrength;
           if (a < 0.004) discard;
           vec3 fd = uFirePos - vW;
           vec3 col = uSkyHorizon * 0.6 + 0.34 * (1.0 - uNight * 0.55) + uFireColor * uNight * 0.7 / (1.0 + dot(fd, fd) * 0.5);

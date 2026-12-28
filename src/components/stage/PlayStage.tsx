@@ -105,6 +105,7 @@ export function PlayStage() {
   const score = useGameStore((s) => s.worldGameScore)
   const phase = useGameStore((s) => s.fishingPhase)
   const altitude = useGameStore((s) => s.kiteAltitude)
+  const pulling = useGameStore((s) => s.kiteHoldActive)
   const snowmanStep = useGameStore((s) => s.snowmanStep)
   const raincoat = useGameStore((s) => s.wearingRaincoat)
   const scenario = useGameStore((s) => !!s.activeScenario)
@@ -158,10 +159,15 @@ export function PlayStage() {
     action = <RhythmButton id="btn-pulse-aurora" label="🌌 오로라 울리기" onHit={(a) => act('aurora', a)} />
   } else if (spec.mode === 'kite') {
     action = (
-      <div className="kite-gauge" aria-label={`연 높이 ${altitude}`}>
-        <span className="gold" />
-        <i style={{ left: `${altitude}%` }} />
-      </div>
+      <>
+        <button type="button" className="hold-key" aria-pressed={pulling} onClick={() => s().setKiteHoldActive(!pulling)}>
+          {pulling ? '연줄 놓기' : '연줄 당기기'}
+        </button>
+        <div className="kite-gauge" role="meter" aria-label="연 높이" aria-valuenow={altitude} aria-valuemin={0} aria-valuemax={100}>
+          <span className="gold" />
+          <i style={{ left: `${altitude}%` }} />
+        </div>
+      </>
     )
   } else if (spec.mode === 'fishing') {
     action =

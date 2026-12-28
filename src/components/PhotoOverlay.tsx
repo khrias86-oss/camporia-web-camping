@@ -10,10 +10,9 @@ const FILTERS: Array<{ id: PhotoFilter; label: string }> = [
 
 export function PhotoOverlay() {
   const photoFilter = useGameStore((s) => s.photoFilter)
-  const previousStandingMode = useGameStore((s) => s.previousStandingMode)
   const setPhotoFilter = useGameStore((s) => s.setPhotoFilter)
   const requestPhotoCapture = useGameStore((s) => s.requestPhotoCapture)
-  const setCameraMode = useGameStore((s) => s.setCameraMode)
+  const leavePhoto = useGameStore((s) => s.leavePhoto)
 
   return (
     <div className="photo-overlay glass-strong" aria-label="포토 모드 컨트롤">
@@ -41,7 +40,7 @@ export function PhotoOverlay() {
         id="btn-exit-photo"
         type="button"
         className="close-btn"
-        onClick={() => setCameraMode(previousStandingMode)}
+        onClick={leavePhoto}
         aria-label="포토 모드 나가기"
       >
         <X size={16} />

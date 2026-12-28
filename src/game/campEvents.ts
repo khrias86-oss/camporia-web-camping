@@ -26,7 +26,7 @@ export type CampEvent =
   | { type: 'waved' }
   | { type: 'flicked' }
   | { type: 'perfect_swirl' }
-  | { type: 'book_read' }
+  | { type: 'book_read'; first: boolean }
   | { type: 'shadow_played' }
 
 export interface CampContext {

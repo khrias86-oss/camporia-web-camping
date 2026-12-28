@@ -41,10 +41,12 @@ export class MeteorSystem {
       fragmentShader: /* glsl */ `
         varying vec2 vUv; varying float vG;
         void main() {
-          float w = 1.0 - abs(vUv.y);
-          float a = pow(vUv.x, 2.2) * pow(w, 1.6) * vG;
+          // Multisampling can push varyings a hair past their range; a negative base would turn the pixel black
+          float x = clamp(vUv.x, 0.0, 1.0);
+          float w = max(0.0, 1.0 - abs(vUv.y));
+          float a = pow(x, 2.2) * pow(w, 1.6) * vG;
           float head = smoothstep(0.93, 1.0, vUv.x) * w;
-          vec3 col = mix(vec3(0.35, 0.62, 1.0), vec3(1.0, 0.95, 0.82), pow(vUv.x, 3.0));
+          vec3 col = mix(vec3(0.35, 0.62, 1.0), vec3(1.0, 0.95, 0.82), pow(x, 3.0));
           gl_FragColor = vec4(col * (a * 1.6 + head * vG * 2.4), 1.0);
         }
       `,

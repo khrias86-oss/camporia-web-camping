@@ -37,14 +37,21 @@ interface Trial {
   from: number
   before: number
   left: number
-  sum: number
-  n: number
+  seen: number[]
+}
+
+/** The middle value: a single hitch can't move it, where an average would. */
+function typical(fps: number[]): number {
+  return [...fps].sort((a, b) => a - b)[fps.length >> 1] ?? 1
 }
 
 export class QualityGovernor {
   public level = 0
   private clock = 0
   private slow = 0
+  private struggling = 0
+  /** The last few seconds, so one hitch can't pass for the device's real speed. */
+  private recent: number[] = []
   private trial: Trial | null = null
   private downLockedUntil = 0
   private downLock = 120
@@ -58,6 +65,8 @@ export class QualityGovernor {
   public reset(level = 0): void {
     this.level = level
     this.slow = 0
+    this.struggling = 0
+    this.recent = []
     this.trial = null
     this.downLockedUntil = 0
     this.downLock = 120
@@ -70,21 +79,26 @@ export class QualityGovernor {
     this.clock++
     if (this.trial) return this.judge(fps, this.trial)
 
+    this.recent = [...this.recent.slice(1 - SLOW_SECONDS), fps]
     this.slow = fps < SMOOTH ? this.slow + 1 : 0
-    const floor = fps < STRUGGLING ? QUALITY_STEPS.length - 1 : COMFORT_LEVEL
-    if (this.slow >= (fps < STRUGGLING ? STRUGGLING_SECONDS : SLOW_SECONDS) && this.level < floor && this.clock >= this.downLockedUntil) {
-      this.move(this.level + 1, fps)
+    this.struggling = fps < STRUGGLING ? this.struggling + 1 : 0
+    const trouble = this.struggling >= STRUGGLING_SECONDS
+    const floor = trouble ? QUALITY_STEPS.length - 1 : COMFORT_LEVEL
+    if ((trouble || this.slow >= SLOW_SECONDS) && this.level < floor && this.clock >= this.downLockedUntil) {
+      this.move(this.level + 1)
       return true
     }
     if (this.level > 0 && fps > STRUGGLING + 2 && this.clock - this.lastChange >= this.upDelay) {
-      this.move(this.level - 1, fps)
+      this.move(this.level - 1)
       return true
     }
     return false
   }
 
-  private move(to: number, fps: number): void {
-    this.trial = { from: this.level, before: fps, left: TRIAL_SECONDS, sum: 0, n: 0 }
+  private move(to: number): void {
+    this.trial = { from: this.level, before: typical(this.recent), left: TRIAL_SECONDS, seen: [] }
+    this.recent = []
+    this.struggling = 0
     this.level = to
     this.slow = 0
     this.lastChange = this.clock
@@ -92,13 +106,10 @@ export class QualityGovernor {
 
   private judge(fps: number, t: Trial): boolean {
     // The first second still carries the hitch of the change itself
-    if (t.left < TRIAL_SECONDS) {
-      t.sum += fps
-      t.n++
-    }
+    if (t.left < TRIAL_SECONDS) t.seen.push(fps)
     if (--t.left > 0) return false
     this.trial = null
-    const change = t.sum / Math.max(1, t.n) / t.before
+    const change = typical(t.seen) / t.before
     const wentDown = this.level > t.from
     if (wentDown && change < MIN_GAIN) {
       this.level = t.from

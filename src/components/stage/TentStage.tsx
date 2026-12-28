@@ -50,7 +50,6 @@ export function TentStage() {
       if (light === 0) s().setTentLight(1)
       playPuppet(puppet)
     }
-    if (next !== 'lie' && roofOpen) s().toggleTentRoof()
   }
   const playPuppet = (id: PuppetId) => {
     s().setPuppet(id)
