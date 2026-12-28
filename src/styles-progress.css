@@ -1,0 +1,352 @@
+/* Camper progress, wishes, cosy score and sky moments */
+.camp-progress {
+  position: absolute;
+  top: 62px;
+  left: 14px;
+  z-index: 19;
+  width: 272px;
+  pointer-events: none;
+}
+.camp-progress > * {
+  pointer-events: auto;
+}
+.camp-progress.open {
+  z-index: 27;
+}
+.camp-progress-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px 6px 6px;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.camp-progress-pill .chev {
+  opacity: 0.7;
+  transition: transform 0.2s ease;
+}
+.camp-progress.open .chev {
+  transform: rotate(180deg);
+}
+.warmth-ring {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: conic-gradient(var(--accent-amber) var(--p), hsla(38, 30%, 88%, 0.18) 0);
+}
+.warmth-ring b {
+  width: 27px;
+  height: 27px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 13px;
+  background: hsl(28, 24%, 13%);
+}
+.camp-progress-text {
+  display: grid;
+  line-height: 1.25;
+}
+.camp-progress-text strong {
+  font-size: 12.5px;
+}
+.camp-progress-text small {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.cozy-stars {
+  color: hsl(42, 92%, 66%);
+  letter-spacing: 0.5px;
+}
+.cozy-stars i {
+  font-style: normal;
+  color: hsla(38, 30%, 88%, 0.24);
+}
+.camp-progress-card {
+  position: relative;
+  margin-top: 8px;
+  padding: 14px;
+  border-radius: 18px;
+  max-height: calc(100dvh - 230px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  animation: fadeIn 0.2s ease;
+}
+.camp-progress-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 28px;
+  height: 28px;
+}
+.camp-progress-card h4 {
+  margin: 14px 0 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.cp-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 700;
+  padding-right: 34px;
+}
+.cp-head svg {
+  color: var(--accent-amber);
+}
+.cp-head em {
+  margin-left: auto;
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.cp-bar {
+  height: 7px;
+  margin-top: 9px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: hsla(38, 30%, 88%, 0.15);
+}
+.cp-bar.thin {
+  height: 5px;
+  margin-top: 4px;
+}
+.cp-bar i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, hsl(24, 80%, 55%), hsl(41, 92%, 66%));
+  transition: width 0.5s ease;
+}
+.cp-note {
+  margin-top: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+.cp-note strong {
+  color: var(--text-primary);
+}
+.wish-list {
+  list-style: none;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.wish-list li {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: hsla(38, 30%, 88%, 0.07);
+}
+.wish-list li.done {
+  background: hsla(148, 34%, 44%, 0.2);
+}
+.wish-list strong,
+.wish-list small {
+  display: block;
+}
+.wish-list strong {
+  font-size: 12.5px;
+}
+.wish-list small {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.wish-list em {
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  color: hsl(41, 92%, 70%);
+  font-variant-numeric: tabular-nums;
+}
+.cozy-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  font-size: 11px;
+}
+.fish-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 11px;
+}
+.fish-row span {
+  padding: 4px 8px;
+  border-radius: 20px;
+  background: hsla(195, 50%, 60%, 0.18);
+}
+.fish-row .unknown {
+  opacity: 0.45;
+}
+.camp-progress-card .act-btn {
+  margin-top: 10px;
+}
+.sky-event-btn {
+  position: absolute;
+  top: 118px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  padding: 11px 20px;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: popDown 0.3s ease;
+}
+.sky-event-btn strong {
+  color: hsl(41, 92%, 70%);
+}
+.level-card {
+  text-align: center;
+  max-width: 340px;
+}
+.level-medal {
+  width: 74px;
+  height: 74px;
+  margin: 0 auto 12px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 34px;
+  color: hsl(28, 40%, 14%);
+  background: radial-gradient(circle at 35% 28%, hsl(46, 100%, 82%), hsl(36, 86%, 58%) 60%, hsl(26, 74%, 44%));
+  box-shadow: 0 0 44px hsla(38, 95%, 60%, 0.45);
+}
+.level-unlock {
+  margin: 4px 0;
+  font-size: 13.5px;
+}
+.level-card .act-btn {
+  margin-top: 14px;
+  justify-content: center;
+}
+.audio-unlock-badge {
+  position: absolute;
+  bottom: 112px;
+  right: 18px;
+  z-index: 22;
+  padding: 10px 15px;
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.gear-slot.locked {
+  opacity: 0.5;
+}
+.world-all-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+.world-all-grid button {
+  min-height: 36px;
+  text-align: left;
+}
+
+/* The toast sits clear of the top bar on every width */
+.toast-pill {
+  top: 118px;
+  max-width: min(560px, calc(100vw - 32px));
+  width: max-content;
+  text-align: center;
+  line-height: 1.45;
+}
+
+/* While a mini-game HUD owns the top of the screen, notices move to the bottom */
+.toast-pill.low {
+  top: auto;
+  bottom: 126px;
+}
+
+@media (max-width: 1120px) and (min-width: 769px) {
+  .camp-progress {
+    top: 104px;
+  }
+}
+@media (max-width: 768px) {
+  .camp-progress {
+    top: calc(58px + env(safe-area-inset-top, 0px));
+    left: 10px;
+    width: min(320px, calc(100vw - 20px));
+  }
+  .camp-progress-pill {
+    padding: 5px 10px 5px 5px;
+    min-height: 44px;
+  }
+  .camp-progress-card {
+    max-height: calc(100dvh - 260px);
+  }
+  .toast-pill {
+    top: calc(112px + env(safe-area-inset-top, 0px));
+    border-radius: 18px;
+  }
+  .toast-pill.low {
+    top: auto;
+    bottom: calc(236px + env(safe-area-inset-bottom, 0px));
+  }
+  .sky-event-btn {
+    top: calc(168px + env(safe-area-inset-top, 0px));
+    min-height: 44px;
+  }
+  .audio-unlock-badge {
+    bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+    right: 12px;
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .camp-progress-card,
+  .sky-event-btn {
+    animation: none;
+  }
+}
+
+/* Keep the phone top bar on one row, with nothing cut off, down to 360px */
+@media (max-width: 430px) {
+  .m-pill {
+    padding: 0 7px;
+    gap: 4px;
+  }
+  .m-pill-icon {
+    width: 38px;
+    padding: 0;
+  }
+}
+@media (max-width: 380px) {
+  .m-pill {
+    font-size: 11.5px;
+    padding: 0 6px;
+  }
+  .m-biome-label {
+    max-width: 34px;
+    text-overflow: clip;
+  }
+}
+
+/* The arrival hint shares the row with the thumbstick instead of covering it */
+@media (max-width: 768px) {
+  .arrival-hint-pill {
+    margin-left: 128px;
+    border-radius: 18px;
+  }
+}

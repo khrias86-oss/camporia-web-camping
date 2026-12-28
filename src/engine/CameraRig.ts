@@ -203,6 +203,7 @@ export class CameraRig {
   private yawVelocity = 0
   private pitchVelocity = 0
   private initialized = false
+  private glide: { yaw: number; pitch: number } | null = null
 
   // First-person handheld viewmodel props (marshmallow skewer + steaming ceramic mug)
   private readonly fpGroup = new THREE.Group()
@@ -272,7 +273,14 @@ export class CameraRig {
     this.pitchVelocity = 0
   }
 
+  /** Drifts the view toward a point of interest. Any drag cancels it. */
+  public glideTo(yaw: number, pitch: number): void {
+    const turn = Math.atan2(Math.sin(yaw - this.yaw), Math.cos(yaw - this.yaw))
+    this.glide = { yaw: this.yaw + turn, pitch }
+  }
+
   public stopMomentum(): void {
+    this.glide = null
     this.yawVelocity = 0
     this.pitchVelocity = 0
   }
@@ -345,6 +353,13 @@ export class CameraRig {
   }
 
   public update(dt: number, input: Omit<CameraTargetInput, 'yaw' | 'pitch' | 'distance'>): void {
+    if (this.glide) {
+      const k = 1 - Math.exp(-3.2 * dt)
+      this.yaw += (this.glide.yaw - this.yaw) * k
+      this.pitch += (this.glide.pitch - this.pitch) * k
+      if (Math.abs(this.glide.yaw - this.yaw) < 0.01 && Math.abs(this.glide.pitch - this.pitch) < 0.01) this.glide = null
+    }
+
     // Apply smooth touch flick momentum when finger lifts
     if (Math.abs(this.yawVelocity) > 0.001 || Math.abs(this.pitchVelocity) > 0.001) {
       this.yaw += this.yawVelocity * dt

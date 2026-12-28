@@ -1,3 +1,4 @@
+import { josa } from '../utils/korean'
 import {
   Coffee,
   Eye,
@@ -38,6 +39,7 @@ import {
 import { BiomeMiniGames } from './BiomeMiniGames'
 import { WardrobePanel } from './WardrobePanel'
 
+import { emitCampEvent } from '../game/campEvents'
 import type { GearId } from '../config/gearCatalog'
 
 interface ActivityPanelProps {
@@ -51,7 +53,7 @@ interface ActivityPanelProps {
   onFireWhoosh: () => void
   onAimSky: (yaw: number, pitch: number) => void
   onTriggerWorldGame: (
-    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note' | 'catch',
     value?: number
   ) => void
   onChooseScenario: (choiceId: string) => void
@@ -200,6 +202,7 @@ export function ActivityPanel({
   const finishMarshmallow = () => {
     setRoastingHeld(false)
     const val = useGameStore.getState().marshmallowRoast
+    if (val >= 6) emitCampEvent({ type: 'marshmallow', perfect: val >= 56 && val <= 82 })
     if (val < 30) {
       showToast('폭신하고 달콤한 생 마시멜로! 조금 더 구워도 좋아요')
     } else if (val < 56) {
@@ -431,7 +434,7 @@ export function ActivityPanel({
                   onClick={() => {
                     setPotDish(d.id)
                     onPlayNote(440)
-                    showToast(`${d.label}을(를) 화로대 위에서 보글보글 끓이기 시작합니다!`)
+                    showToast(`${josa(d.label, '을', '를')} 화로대 위에서 보글보글 끓이기 시작합니다!`)
                   }}
                 >
                   {d.label}
@@ -631,7 +634,7 @@ export function ActivityPanel({
             type="button"
             className="act-btn primary"
             onClick={() => {
-              const note = wishText.trim() || `${selectedConst.name}이(가) 반짝이는 밤하늘을 오래 바라보았다.`
+              const note = wishText.trim() || `${josa(selectedConst.name, '이', '가')} 반짝이는 밤하늘을 오래 바라보았다.`
               addJournalEntry({
                 biomeId,
                 biomeName: BiomeRegistry.get(biomeId).name,
@@ -833,7 +836,7 @@ export function ActivityPanel({
                       biomeName: BiomeRegistry.get(biomeId).name,
                       hour,
                       weather,
-                      note: `${currentVisitor.keepsake.emoji} ${currentVisitor.name}에게 보답 선물 [${currentVisitor.keepsake.name}]을(를) 받았다!`,
+                      note: `${currentVisitor.keepsake.emoji} ${currentVisitor.name}에게 [${currentVisitor.keepsake.name}] 선물을 받았다!`,
                     })
                   }
                 }}

@@ -1,5 +1,7 @@
 import type * as THREE from 'three'
 import type { GearId } from '../../config/gearCatalog'
+import type { ParticleFieldOptions } from '../fx/ParticleField'
+import type { SkyStyle } from '../render/SkyDome'
 
 export type WeatherType = 'clear' | 'rain' | 'mist' | 'snow'
 
@@ -55,6 +57,12 @@ export interface BiomeRuntimeHandle {
   dispose(): void
 }
 
+/** A camera-following particle layer (petals, pollen, fireflies…) whose strength reacts to time and weather. */
+export interface ParticleLayer {
+  options: ParticleFieldOptions
+  opacity(env: { nightFactor: number; weather: WeatherType; hour: number }): number
+}
+
 /**
  * Pluggable Biome Contract.
  * Adding a new real or fantasy map (e.g., Cloud Sea, Antarctica, Lunar Crater)
@@ -75,9 +83,22 @@ export interface BiomePlugin {
   getWalkHeight?(x: number, z: number): number
   /** Optional walkability test for player navigation (allows crossing bridges while avoiding deep water). */
   canWalkAt?(x: number, z: number): boolean
+  /** Bridges and other links between areas that are otherwise cut off: the two ground-level ends. */
+  crossings?: ReadonlyArray<readonly [readonly [number, number], readonly [number, number]]>
   canPlaceGear(x: number, z: number, radius: number): boolean
   getSpawnConfig(): BiomeSpawnConfig
   getAtmospherePalette(hour: number, weather: WeatherType): AtmospherePalette
   buildEnvironment(scene: THREE.Scene): BiomeRuntimeHandle
   getAudioRecipe(): SoundscapeRecipe
+
+  /** Optional sky overrides: airless moon, thicker cloud, stronger galaxy… */
+  readonly sky?: Partial<SkyStyle>
+  /** Optional signature particles for this camp. */
+  readonly particles?: ParticleLayer[]
+  /** Lighting balance for camps with very bright or very dark ground. */
+  readonly look?: { dayExposure?: number; fill?: number }
+  /** Boot prints stay visible in soft ground such as snow, sand or regolith. */
+  readonly softGround?: boolean
+  /** How readily low mist gathers here, 0..1. */
+  readonly mistAffinity?: number
 }

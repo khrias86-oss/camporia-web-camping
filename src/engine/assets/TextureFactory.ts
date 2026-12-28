@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getNoiseTexture } from '../render/noiseTexture'
 
 export interface ProceduralTextureSet {
   grassBump: THREE.CanvasTexture
@@ -10,6 +11,7 @@ export interface ProceduralTextureSet {
   woodMap: THREE.CanvasTexture
   woodBump: THREE.CanvasTexture
   barkMap: THREE.CanvasTexture
+  barkBump: THREE.CanvasTexture
   rugMap: THREE.CanvasTexture
   stoneBump: THREE.CanvasTexture
   earthAlbedo: THREE.CanvasTexture
@@ -40,6 +42,41 @@ function configureRepeat(
   tex.anisotropy = 4
   tex.needsUpdate = true
   return tex
+}
+
+interface NoiseSample {
+  r: number
+  g: number
+  a: number
+}
+type NoiseAt = (x: number, y: number) => NoiseSample
+
+/** Paints a square canvas per pixel, with tileable noise available to the painter. */
+function paintPixels(
+  size: number,
+  painter: (x: number, y: number, noise: NoiseAt) => [number, number, number]
+): THREE.CanvasTexture {
+  const [canvas, ctx] = makeCanvas(size, size)
+  const img = ctx.createImageData(size, size)
+  const src = getNoiseTexture().image as { data: Uint8Array; width: number }
+  const w = src.width
+  const k = w / size
+  const noise: NoiseAt = (x, y) => {
+    const i = (((Math.floor(y * k) % w) + w) % w) * w + (((Math.floor(x * k) % w) + w) % w)
+    return { r: src.data[i * 4] / 255, g: src.data[i * 4 + 1] / 255, a: src.data[i * 4 + 3] / 255 }
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const [r, g, b] = painter(x, y, noise)
+      const i = (y * size + x) * 4
+      img.data[i] = r
+      img.data[i + 1] = g
+      img.data[i + 2] = b
+      img.data[i + 3] = 255
+    }
+  }
+  ctx.putImageData(img, 0, 0)
+  return new THREE.CanvasTexture(canvas)
 }
 
 let cached: ProceduralTextureSet | null = null
@@ -116,81 +153,85 @@ export function getProceduralTextures(): ProceduralTextureSet {
   }
   const lunarBump = configureRepeat(new THREE.CanvasTexture(lCanvas), 16, 16)
 
-  // 5. High-detail Woven Cotton Canvas (albedo + weave bump)
-  const [fCanvas, fCtx] = makeCanvas(256, 256)
-  const [fbCanvas, fbCtx] = makeCanvas(256, 256)
-  fCtx.fillStyle = '#efe4d3'
-  fCtx.fillRect(0, 0, 256, 256)
-  fbCtx.fillStyle = '#808080'
-  fbCtx.fillRect(0, 0, 256, 256)
-  for (let y = 0; y < 256; y += 4) {
-    fCtx.fillStyle = y % 8 === 0 ? 'rgba(125,98,72,0.09)' : 'rgba(255,255,255,0.09)'
-    fCtx.fillRect(0, y, 256, 2)
-    fbCtx.fillStyle = y % 8 === 0 ? '#686868' : '#9c9c9c'
-    fbCtx.fillRect(0, y, 256, 2)
-  }
-  for (let x = 0; x < 256; x += 4) {
-    fCtx.fillStyle = x % 8 === 0 ? 'rgba(115,88,64,0.08)' : 'rgba(255,255,255,0.07)'
-    fCtx.fillRect(x, 0, 2, 256)
-    fbCtx.fillStyle = x % 8 === 0 ? 'rgba(95,95,95,0.5)' : 'rgba(170,170,170,0.5)'
-    fbCtx.fillRect(x, 0, 2, 256)
-  }
-  // Subtle stitch seam line
-  fCtx.strokeStyle = 'rgba(112, 84, 58, 0.2)'
-  fCtx.setLineDash([6, 4])
-  fCtx.beginPath()
-  fCtx.moveTo(0, 128)
-  fCtx.lineTo(256, 128)
-  fCtx.stroke()
-  const fabricMap = configureRepeat(new THREE.CanvasTexture(fCanvas), 3, 3, true)
-  const fabricBump = configureRepeat(new THREE.CanvasTexture(fbCanvas), 3, 3)
+  // 5. Woven cotton canvas: individually lit warp and weft threads with natural slub
+  const fabricMap = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const over = ((x >> 2) + (y >> 2)) % 2 === 0
+      const t = over ? Math.sin((((y & 3) + 0.5) / 4) * Math.PI) : Math.sin((((x & 3) + 0.5) / 4) * Math.PI)
+      const slub = (n(over ? x * 0.25 : x * 3, over ? y * 3 : y * 0.25).g - 0.5) * 26
+      const v = 214 + t * 26 + slub + (n(x, y).r - 0.5) * 14
+      return [v + 4, v - 2, v - 13]
+    }),
+    3,
+    3,
+    true
+  )
+  const fabricBump = configureRepeat(
+    paintPixels(256, (x, y) => {
+      const over = ((x >> 2) + (y >> 2)) % 2 === 0
+      const t = over ? Math.sin((((y & 3) + 0.5) / 4) * Math.PI) : Math.sin((((x & 3) + 0.5) / 4) * Math.PI)
+      const v = 70 + t * 140 + (over ? 30 : 0)
+      return [v, v, v]
+    }),
+    3,
+    3
+  )
 
-  // 6. Rich Warm Wood Grain (albedo + grain bump, 256x256)
-  const [wCanvas, wCtx] = makeCanvas(256, 256)
-  const [wbCanvas, wbCtx] = makeCanvas(256, 256)
-  for (let y = 0; y < 256; y++) {
-    const wave = Math.sin(y * 0.28 + Math.sin(y * 0.045) * 4.2) * 18
-    const fine = Math.sin(y * 1.15) * 6
-    const delta = wave + fine
-    const r = Math.max(0, Math.min(255, Math.round(168 + delta)))
-    const g = Math.max(0, Math.min(255, Math.round(123 + delta * 0.78)))
-    const b = Math.max(0, Math.min(255, Math.round(80 + delta * 0.52)))
-    wCtx.fillStyle = `rgb(${r},${g},${b})`
-    wCtx.fillRect(0, y, 256, 1)
+  // 6. Planed timber: stretched fibre noise, cathedral growth rings, pores. Kept pale so tints read true.
+  const grainAt = (x: number, y: number, n: NoiseAt) => {
+    const warp = (n(x * 0.5, y * 0.7).r - 0.5) * 70
+    const ring = 0.5 + 0.5 * Math.sin((y + warp) * 0.19)
+    const fibre = n(x * 0.12, y * 3.2).g
+    const pore = n(x * 0.3, y * 5.0).a > 0.72 ? 1 : 0
+    return { ring: Math.pow(ring, 1.6), fibre, pore }
+  }
+  const woodMap = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const { ring, fibre, pore } = grainAt(x, y, n)
+      const v = 0.74 + fibre * 0.26 - ring * 0.17 - pore * 0.09
+      return [246 * v, 226 * v * (1 - ring * 0.04), 198 * v * (1 - ring * 0.09)]
+    }),
+    1,
+    1,
+    true
+  )
+  const woodBump = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const { ring, fibre, pore } = grainAt(x, y, n)
+      const v = 150 + fibre * 70 - ring * 40 - pore * 60
+      return [v, v, v]
+    }),
+    1,
+    1
+  )
 
-    const bv = Math.max(0, Math.min(255, Math.round(128 + delta * 1.6)))
-    wbCtx.fillStyle = `rgb(${bv},${bv},${bv})`
-    wbCtx.fillRect(0, y, 256, 1)
+  // 7. Bark: plates split by deep vertical fissures
+  const barkAt = (x: number, y: number, n: NoiseAt) => {
+    const wob = (n(x * 0.6, y * 0.5).r - 0.5) * 46
+    const fissure = Math.abs(Math.sin((x + wob) * 0.147))
+    const cross = n(x * 1.4, y * 0.55).a
+    const plate = THREE.MathUtils.smoothstep(fissure * 0.75 + cross * 0.42, 0.24, 0.62)
+    return { plate, fine: n(x * 2, y * 1.2).g }
   }
-  // Subtle wood knots
-  for (const [kx, ky, kr] of [
-    [68, 86, 11],
-    [192, 184, 9],
-  ]) {
-    const kg = wCtx.createRadialGradient(kx, ky, 1, kx, ky, kr)
-    kg.addColorStop(0, 'rgba(72, 46, 26, 0.65)')
-    kg.addColorStop(1, 'rgba(72, 46, 26, 0)')
-    wCtx.fillStyle = kg
-    wCtx.beginPath()
-    wCtx.ellipse(kx, ky, kr * 1.5, kr * 0.65, 0.1, 0, Math.PI * 2)
-    wCtx.fill()
-  }
-  const woodMap = configureRepeat(new THREE.CanvasTexture(wCanvas), 2, 2, true)
-  const woodBump = configureRepeat(new THREE.CanvasTexture(wbCanvas), 2, 2)
-
-  // 7. Pine & Palm Bark Texture (256x256)
-  const [bkCanvas, bkCtx] = makeCanvas(256, 256)
-  bkCtx.fillStyle = '#5c412d'
-  bkCtx.fillRect(0, 0, 256, 256)
-  for (let i = 0; i < 420; i++) {
-    const x = Math.random() * 256
-    const y = Math.random() * 256
-    const w = 3 + Math.random() * 6
-    const h = 16 + Math.random() * 34
-    bkCtx.fillStyle = i % 3 === 0 ? 'rgba(34,22,14,0.42)' : 'rgba(128,96,68,0.28)'
-    bkCtx.fillRect(x, y, w, h)
-  }
-  const barkMap = configureRepeat(new THREE.CanvasTexture(bkCanvas), 2, 3, true)
+  const barkMap = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const { plate, fine } = barkAt(x, y, n)
+      const v = (0.3 + plate * 0.56) * (0.72 + fine * 0.5)
+      return [198 * v, 168 * v, 140 * v]
+    }),
+    2,
+    3,
+    true
+  )
+  const barkBump = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const { plate, fine } = barkAt(x, y, n)
+      const v = plate * 200 + fine * 50
+      return [v, v, v]
+    }),
+    2,
+    3
+  )
 
   // 8. Scandinavian Woven Camping Rug Texture (256x256)
   const [rCanvas, rCtx] = makeCanvas(256, 256)
@@ -235,16 +276,15 @@ export function getProceduralTextures(): ProceduralTextureSet {
   }
   const rugMap = configureRepeat(new THREE.CanvasTexture(rCanvas), 1, 1, true)
 
-  // 9. Natural Stone Micro-Bump (256x256)
-  const [stCanvas, stCtx] = makeCanvas(256, 256)
-  stCtx.fillStyle = '#808080'
-  stCtx.fillRect(0, 0, 256, 256)
-  for (let i = 0; i < 3500; i++) {
-    const v = 70 + Math.floor(Math.random() * 115)
-    stCtx.fillStyle = `rgb(${v},${v},${v})`
-    stCtx.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 2 + Math.random() * 3)
-  }
-  const stoneBump = configureRepeat(new THREE.CanvasTexture(stCanvas), 2, 2)
+  // 9. Natural stone micro-relief
+  const stoneBump = configureRepeat(
+    paintPixels(256, (x, y, n) => {
+      const v = n(x, y).g * 150 + n(x * 2, y * 2).a * 90
+      return [v, v, v]
+    }),
+    2,
+    2
+  )
 
   // 10. High-Detail Stylized Earth Albedo + Separate Swirling Clouds Layer (512x256)
   const [eCanvas, eCtx] = makeCanvas(512, 256)
@@ -338,15 +378,17 @@ export function getProceduralTextures(): ProceduralTextureSet {
   saturnBands.colorSpace = THREE.SRGBColorSpace
   saturnBands.needsUpdate = true
 
-  // 12. Soft Radial Glow Sprite (64x64)
-  const [dotCanvas, dotCtx] = makeCanvas(64, 64)
-  const rad = dotCtx.createRadialGradient(32, 32, 2, 32, 32, 30)
-  rad.addColorStop(0, 'rgba(255, 255, 255, 1)')
-  rad.addColorStop(0.35, 'rgba(255, 255, 255, 0.84)')
-  rad.addColorStop(0.7, 'rgba(255, 255, 255, 0.22)')
-  rad.addColorStop(1, 'rgba(255, 255, 255, 0)')
-  dotCtx.fillStyle = rad
-  dotCtx.fillRect(0, 0, 64, 64)
+  // 12. Gaussian glow sprite: no visible disc edge, so halos melt into the scene
+  const [dotCanvas, dotCtx] = makeCanvas(128, 128)
+  const dotImg = dotCtx.createImageData(128, 128)
+  for (let i = 0; i < 128 * 128; i++) {
+    const dx = ((i % 128) - 63.5) / 63.5
+    const dy = (((i / 128) | 0) - 63.5) / 63.5
+    const r2 = dx * dx + dy * dy
+    const a = Math.max(0, Math.exp(-r2 * 4.6) - 0.0101) * 1.01
+    dotImg.data.set([255, 255, 255, Math.round(a * 255)], i * 4)
+  }
+  dotCtx.putImageData(dotImg, 0, 0)
   const softGlowMap = new THREE.CanvasTexture(dotCanvas)
   softGlowMap.needsUpdate = true
 
@@ -360,6 +402,7 @@ export function getProceduralTextures(): ProceduralTextureSet {
     woodMap,
     woodBump,
     barkMap,
+    barkBump,
     rugMap,
     stoneBump,
     earthAlbedo,
@@ -376,6 +419,7 @@ export function getProceduralTextures(): ProceduralTextureSet {
       woodMap.dispose()
       woodBump.dispose()
       barkMap.dispose()
+      barkBump.dispose()
       rugMap.dispose()
       stoneBump.dispose()
       earthAlbedo.dispose()

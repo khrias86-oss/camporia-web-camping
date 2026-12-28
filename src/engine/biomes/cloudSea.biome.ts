@@ -1,5 +1,7 @@
 import * as THREE from 'three'
-import { getProceduralTextures } from '../assets/TextureFactory'
+import { createTerrain, valueNoise } from '../render/landscape'
+import { createTerrainMaterial } from '../render/surfaceMaterials'
+import { createSeededRandom } from '../vegetation/random'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -95,6 +97,29 @@ export const cloudSeaBiome: BiomePlugin = {
   badgeLabel: '확장 · 비현실',
   description: '끝없이 펼쳐진 몽실몽실한 운해 위, 무지개 아치와 황금빛 부유 입자 속에서 즐기는 천공 캠핑.',
 
+  softGround: true,
+  look: { dayExposure: 0.52 },
+  mistAffinity: 0.3,
+  sky: { clouds: 0.65, rainbow: true, galaxy: 1.4 },
+  particles: [
+    {
+      options: {
+        count: 260,
+        shape: 'glow',
+        volume: [28, 9, 28],
+        rise: 0.34,
+        size: 0.075,
+        colors: ['#ffe9a8', '#ffd6ea', '#cfe8ff'],
+        wander: 0.7,
+        windInfluence: 0.3,
+        additive: true,
+        glow: 1,
+        maxPixels: 14,
+      },
+      opacity: ({ nightFactor }) => 0.55 + nightFactor * 0.4,
+    },
+  ],
+
   getTerrainHeight: getCloudHeight,
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -138,91 +163,87 @@ export const cloudSeaBiome: BiomePlugin = {
     group.name = 'biome_cloud_sea'
     scene.add(group)
 
-    // 1. Soft sculpted main cloud island
-    const islandGeo = new THREE.CylinderGeometry(18.5, 13.5, 4.2, 36, 4)
-    const pos = islandGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i)
-      const y = pos.getY(i)
-      const z = pos.getZ(i)
-      if (y > 0) {
-        pos.setY(i, getCloudHeight(x, z))
-      } else {
-        pos.setY(i, y - Math.abs(Math.sin(x * 0.2) * Math.cos(z * 0.2)) * 1.4)
-      }
-    }
-    islandGeo.computeVertexNormals()
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: '#f5f8ff',
-      roughness: 0.92,
-      metalness: 0.0,
-      flatShading: true,
-    })
-    const mainIsland = new THREE.Mesh(islandGeo, cloudMat)
-    mainIsland.receiveShadow = true
-    group.add(mainIsland)
+    const rand = createSeededRandom(108)
+    const white = new THREE.Color('#dfe2f0')
+    const blush = new THREE.Color('#f0d9e2')
+    const paintCloud = (x: number, z: number, out: { color: THREE.Color }) =>
+      out.color.copy(white).lerp(blush, valueNoise(x * 0.07 + 4, z * 0.07, 2))
 
-    // 2. Fluffy rim puffs around the plateau
-    const puffGeo = new THREE.IcosahedronGeometry(3.2, 1)
-    const puffMat = new THREE.MeshStandardMaterial({
-      color: '#ffffff',
-      roughness: 0.9,
-      flatShading: true,
-    })
-    const puffs = new THREE.InstancedMesh(puffGeo, puffMat, 72)
-    const dummy = new THREE.Object3D()
-    let seed = 108
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296
-      return seed / 4294967296
-    }
-
-    // Ring around main island + sea of drifting clouds below
-    for (let i = 0; i < 72; i++) {
-      if (i < 24) {
-        const a = (i / 24) * Math.PI * 2
-        const r = 16.8 + rand() * 3.2
-        dummy.position.set(Math.cos(a) * r, -1.3 + rand() * 0.8, Math.sin(a) * r)
-        const s = 0.85 + rand() * 0.75
-        dummy.scale.set(s * 1.35, s * 0.65, s * 1.25)
-      } else {
-        const a = rand() * Math.PI * 2
-        const r = 24 + rand() * 68
-        dummy.position.set(Math.cos(a) * r, -5.5 - rand() * 6, Math.sin(a) * r)
-        const s = 1.6 + rand() * 2.8
-        dummy.scale.set(s * 1.6, s * 0.55, s * 1.4)
-      }
-      dummy.rotation.y = rand() * Math.PI * 2
-      dummy.updateMatrix()
-      puffs.setMatrixAt(i, dummy.matrix)
-    }
-    group.add(puffs)
-
-    // 3. Soft pastel rainbow arch in the distance
-    const rainbowGroup = new THREE.Group()
-    const bandColors = ['#f58e8e', '#f7c17c', '#f5ec8e', '#8ce0a8', '#8cc8f5']
-    const rainbowMats: THREE.MeshBasicMaterial[] = []
-    bandColors.forEach((hex, idx) => {
-      const mat = new THREE.MeshBasicMaterial({
-        color: hex,
-        transparent: true,
-        opacity: 0.24,
-        side: THREE.DoubleSide,
-        depthWrite: false,
+    // 1. The campsite: a plush plateau that crumbles into billows at its rim
+    const billow = (x: number, z: number, f: number, seed: number) =>
+      1 - Math.abs(valueNoise(x * f, z * f, seed) * 2 - 1)
+    group.add(
+      createTerrain({
+        kind: 'cloud',
+        size: 58,
+        segments: 128,
+        height: (x, z) => {
+          const d = Math.hypot(x, z)
+          const rim = THREE.MathUtils.smoothstep(d, 15.5, 20)
+          return getCloudHeight(x, z) + rim * (billow(x, z, 0.32, 5) * 2.1 - 0.6) - THREE.MathUtils.smoothstep(d, 20, 28) * 9
+        },
+        paint: (x, z, _y, out) => paintCloud(x, z, out),
       })
-      rainbowMats.push(mat)
-      const arc = new THREE.Mesh(
-        new THREE.TorusGeometry(34 - idx * 1.05, 0.45, 8, 48, Math.PI),
-        mat
-      )
-      rainbowGroup.add(arc)
-    })
-    rainbowGroup.position.set(-6, -2, -48)
-    rainbowGroup.rotation.y = 0.22
-    group.add(rainbowGroup)
+    )
 
-    // 3b. Floating miniature satellite cloud islets with glowing pastel crystal lanterns!
-    const textures = getProceduralTextures()
+    // 2. The endless sea of clouds below
+    const sea = createTerrain({
+      kind: 'cloud',
+      size: 440,
+      segments: 210,
+      height: (x, z) =>
+        -13 + billow(x, z, 0.034, 21) * 7 + billow(x, z, 0.09, 33) * 2.6 + THREE.MathUtils.smoothstep(Math.hypot(x, z), 90, 210) * 6,
+      paint: (x, z, _y, out) => paintCloud(x * 0.3, z * 0.3, out),
+    })
+    sea.receiveShadow = false
+    group.add(sea)
+
+    const puffMat = createTerrainMaterial('cloud')
+    const createPuffGeometry = (seed: number, detail: number): THREE.BufferGeometry => {
+      const g = new THREE.IcosahedronGeometry(1, detail)
+      const p = g.attributes.position as THREE.BufferAttribute
+      const v = new THREE.Vector3()
+      const lobes = Array.from({ length: 16 }, () => {
+        const r = createSeededRandom(Math.floor(rand() * 1e6) + seed)
+        return { c: new THREE.Vector3(r() * 2 - 1, r() * 1.4 - 0.4, r() * 2 - 1).normalize().multiplyScalar(0.62), r: 0.34 + r() * 0.3 }
+      })
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).normalize()
+        // Farthest hit against overlapping lobes gives true cauliflower billows
+        let far = 0.62
+        for (const l of lobes) {
+          const b = v.dot(l.c)
+          const disc = b * b - l.c.lengthSq() + l.r * l.r
+          if (disc > 0) far = Math.max(far, b + Math.sqrt(disc))
+        }
+        p.setXYZ(i, v.x * far, v.y * far, v.z * far)
+      }
+      g.computeVertexNormals()
+      const c = new Float32Array(p.count * 3).fill(0.74)
+      g.setAttribute('color', new THREE.BufferAttribute(c, 3))
+      g.setAttribute('aSplat', new THREE.BufferAttribute(new Float32Array(p.count * 2), 2))
+      return g
+    }
+    const dummy = new THREE.Object3D()
+    const drifting = new THREE.Group()
+    for (let v = 0; v < 3; v++) {
+      const puffs = new THREE.InstancedMesh(createPuffGeometry(v * 37, 18), puffMat, 16)
+      for (let i = 0; i < 16; i++) {
+        const near = i < 7
+        const a = ((i + v / 3) / (near ? 7 : 9)) * Math.PI * 2 + rand() * 0.3
+        const r = near ? 18.5 + rand() * 4 : 34 + rand() * 62
+        const s = near ? 2.3 + rand() * 1.7 : 6 + rand() * 9
+        dummy.position.set(Math.cos(a) * r, near ? -2.0 + rand() * 1.2 : -7 + rand() * 7, Math.sin(a) * r)
+        dummy.scale.set(s * 1.3, s * 0.78, s * 1.2)
+        dummy.rotation.y = rand() * Math.PI * 2
+        dummy.updateMatrix()
+        puffs.setMatrixAt(i, dummy.matrix)
+      }
+      drifting.add(puffs)
+    }
+    group.add(drifting)
+
+    // 3. Floating satellite islets carrying pastel crystal lanterns
     const islets: Array<{ g: THREE.Group; baseY: number; phase: number }> = []
     const isletDefs = [
       { x: -16.5, y: 2.2, z: -12.5, col: '#ffbfd8' },
@@ -230,6 +251,7 @@ export const cloudSeaBiome: BiomePlugin = {
       { x: 13.0, y: 1.6, z: 14.5, col: '#ffe8a8' },
     ]
     const brassMat = new THREE.MeshStandardMaterial({ color: '#f2d079', metalness: 0.82, roughness: 0.25 })
+    const isletGeo = createPuffGeometry(500, 12)
     for (let i = 0; i < isletDefs.length; i++) {
       const d = isletDefs[i]
       const ig = new THREE.Group()
@@ -239,8 +261,9 @@ export const cloudSeaBiome: BiomePlugin = {
         [-1.3, -0.2, 0.4, 1.2],
         [1.25, -0.15, -0.35, 1.3],
       ]) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), puffMat)
-        puff.scale.set(1.2, 0.55, 1.1)
+        const puff = new THREE.Mesh(isletGeo, puffMat)
+        puff.scale.set(r * 1.25, r * 0.66, r * 1.15)
+        puff.rotation.y = r * 7
         puff.position.set(cx, cy, cz)
         ig.add(puff)
       }
@@ -274,54 +297,14 @@ export const cloudSeaBiome: BiomePlugin = {
     archGroup.add(arch, starOrn)
     group.add(archGroup)
 
-    // 4. Floating soft-glow sky motes (gentle golden sparkles rising in low gravity)
-    const moteCount = 96
-    const motePos = new Float32Array(moteCount * 3)
-    for (let i = 0; i < moteCount; i++) {
-      const a = rand() * Math.PI * 2
-      const r = 3 + rand() * 19
-      motePos[i * 3] = Math.cos(a) * r
-      motePos[i * 3 + 1] = rand() * 11
-      motePos[i * 3 + 2] = Math.sin(a) * r
-    }
-    const moteGeo = new THREE.BufferGeometry()
-    moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
-    const moteMat = new THREE.PointsMaterial({
-      color: '#fff1bd',
-      map: textures.softGlowMap,
-      size: 0.34,
-      transparent: true,
-      opacity: 0.78,
-      alphaTest: 0.02,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    const motes = new THREE.Points(moteGeo, moteMat)
-    group.add(motes)
-
     return {
-      update(dt: number, elapsed: number, env: EnvironmentContext) {
-        // Gentle sea-of-clouds drift & floating lantern islets bobbing
-        puffs.rotation.y = elapsed * 0.008
+      update(_dt: number, elapsed: number, _env: EnvironmentContext) {
+        drifting.rotation.y = elapsed * 0.004
         for (const is of islets) {
           is.g.position.y = is.baseY + Math.sin(elapsed * 0.9 + is.phase) * 0.45
           is.g.children[is.g.children.length - 1].rotation.y = elapsed * 1.1
         }
         starOrn.rotation.y = elapsed * 0.85
-
-        const rainbowAlpha = THREE.MathUtils.clamp((1 - env.nightFactor) * 0.28, 0.03, 0.28)
-        rainbowMats.forEach((m) => {
-          m.opacity = rainbowAlpha
-        })
-
-        // Floating golden motes drift upward
-        const attr = motes.geometry.getAttribute('position') as THREE.BufferAttribute
-        for (let i = 0; i < moteCount; i++) {
-          let y = attr.getY(i) + dt * 0.45
-          if (y > 12) y = 0.2
-          attr.setY(i, y)
-        }
-        attr.needsUpdate = true
       },
       dispose() {
         scene.remove(group)

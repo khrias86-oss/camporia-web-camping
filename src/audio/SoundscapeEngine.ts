@@ -52,6 +52,41 @@ export class SoundscapeEngine {
   private weather: WeatherType = 'clear'
   private garlandMusicMode: 'guitar' | 'kalimba' | 'off' = 'guitar'
 
+  private onRunningChange: ((running: boolean) => void) | null = null
+  private silentLoop: HTMLAudioElement | null = null
+  private lastSync = 0
+
+  constructor() {
+    if (typeof window === 'undefined') return
+    // iOS only honours resume() inside certain gestures, so keep offering until sound is really running
+    for (const type of ['touchend', 'pointerup', 'click', 'keydown'] as const) {
+      window.addEventListener(type, this.retryUnlock, { passive: true })
+    }
+    // Safari parks audio as "interrupted" after a call, lock screen or app switch
+    document.addEventListener('visibilitychange', this.recover)
+    window.addEventListener('pageshow', this.recover)
+    window.addEventListener('focus', this.recover)
+  }
+
+  /** Reports whether sound is truly audible, not merely requested. */
+  public setRunningListener(fn: (running: boolean) => void): void {
+    this.onRunningChange = fn
+    fn(this.isRunning())
+  }
+
+  public isRunning(): boolean {
+    return this.ctx?.state === 'running'
+  }
+
+  private readonly retryUnlock = (): void => {
+    if (this.ctx && !this.isRunning()) this.unlock()
+  }
+
+  private readonly recover = (): void => {
+    if (this.ctx && !document.hidden && !this.isRunning()) void this.ctx.resume().catch(() => {})
+  }
+
+  /** Must be called from a user gesture. Safe to call repeatedly. */
   public unlock(): boolean {
     if (typeof window === 'undefined') return false
     const AudioCtx =
@@ -61,12 +96,57 @@ export class SoundscapeEngine {
 
     if (!this.ctx) {
       this.ctx = new AudioCtx()
-      this.buildGraph(this.ctx)
+      this.ctx.onstatechange = () => this.onRunningChange?.(this.isRunning())
+      this.bypassSilentSwitch()
     }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume()
+    const ctx = this.ctx
+    if (!this.isRunning()) {
+      // Resume and prime before any heavy work, while the gesture is still "fresh"
+      void ctx.resume().catch(() => {})
+      const prime = ctx.createBufferSource()
+      prime.buffer = ctx.createBuffer(1, 1, 22050)
+      prime.connect(ctx.destination)
+      prime.start(0)
+      void this.silentLoop?.play().catch(() => {})
     }
+    if (!this.initialized) this.buildGraph(ctx)
     return true
+  }
+
+  /** Lets nature sounds play even when the iPhone ring switch is set to silent. */
+  private bypassSilentSwitch(): void {
+    const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession
+    if (session) {
+      try {
+        session.type = 'playback'
+        return
+      } catch {
+        // Fall through to the media-element approach
+      }
+    }
+    const appleTouch = /iP(hone|ad|od)/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)
+    if (!appleTouch) return
+    // 0.1 s of silence as an 8 kHz, 8-bit mono WAV
+    const n = 800
+    const wav = new Uint8Array(44 + n).fill(128)
+    const dv = new DataView(wav.buffer)
+    const tag = (o: number, t: string) => [...t].forEach((c, i) => dv.setUint8(o + i, c.charCodeAt(0)))
+    tag(0, 'RIFF')
+    dv.setUint32(4, 36 + n, true)
+    tag(8, 'WAVEfmt ')
+    dv.setUint32(16, 16, true)
+    dv.setUint16(20, 1, true)
+    dv.setUint16(22, 1, true)
+    dv.setUint32(24, 8000, true)
+    dv.setUint32(28, 8000, true)
+    dv.setUint16(32, 1, true)
+    dv.setUint16(34, 8, true)
+    tag(36, 'data')
+    dv.setUint32(40, n, true)
+    const el = new Audio(URL.createObjectURL(new Blob([wav], { type: 'audio/wav' })))
+    el.loop = true
+    el.setAttribute('playsinline', '')
+    this.silentLoop = el
   }
 
   private createNoiseBuffer(ctx: AudioContext, type: 'white' | 'pink' | 'brown'): AudioBuffer {
@@ -277,7 +357,10 @@ export class SoundscapeEngine {
     ) {
       return
     }
+    // Parameter automation is costly at 60 Hz on phones; eight updates a second sound identical
     const now = this.ctx.currentTime
+    if (now - this.lastSync < 0.12 && now >= this.lastSync) return
+    this.lastSync = now
     const targetMaster = params.muted ? 0 : params.volumes.master
     this.masterGain.gain.setTargetAtTime(targetMaster, now, 0.12)
 
@@ -572,6 +655,39 @@ export class SoundscapeEngine {
     osc.stop(now + duration + 0.05)
   }
 
+  /** One warm plucked string (Karplus-Strong), rendered once per pitch and reused. */
+  private readonly pluckCache = new Map<number, AudioBuffer>()
+  public playPluck(freq: number, when = 0, level = 0.3): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const ctx = this.ctx
+    const key = Math.round(freq * 10)
+    let buf = this.pluckCache.get(key)
+    if (!buf) {
+      const len = Math.floor(ctx.sampleRate * 2.4)
+      buf = ctx.createBuffer(1, len, ctx.sampleRate)
+      const d = buf.getChannelData(0)
+      const period = Math.max(2, Math.round(ctx.sampleRate / freq))
+      let prev = 0
+      for (let i = 0; i < period; i++) {
+        prev = prev * 0.45 + (Math.random() * 2 - 1) * 0.55
+        d[i] = prev
+      }
+      for (let i = period; i < len; i++) d[i] = (d[i - period] * 0.5 + d[i - period + 1] * 0.5) * 0.9965
+      for (let i = 0; i < 2000; i++) d[len - 1 - i] *= i / 2000
+      this.pluckCache.set(key, buf)
+    }
+    const src = ctx.createBufferSource()
+    src.buffer = buf
+    const body = ctx.createBiquadFilter()
+    body.type = 'lowpass'
+    body.frequency.value = 2600
+    const g = ctx.createGain()
+    g.gain.value = level
+    src.connect(body).connect(g).connect(this.masterGain)
+    src.start(ctx.currentTime + when)
+  }
+
   /** Magical soft whoosh + shimmer when tossing color-changing fire powder */
   public playFireWhoosh(): void {
     this.unlock()
@@ -817,6 +933,18 @@ export class SoundscapeEngine {
   }
 
   public dispose(): void {
+    for (const type of ['touchend', 'pointerup', 'click', 'keydown'] as const) {
+      window.removeEventListener(type, this.retryUnlock)
+    }
+    document.removeEventListener('visibilitychange', this.recover)
+    window.removeEventListener('pageshow', this.recover)
+    window.removeEventListener('focus', this.recover)
+    this.onRunningChange = null
+    if (this.silentLoop) {
+      this.silentLoop.pause()
+      URL.revokeObjectURL(this.silentLoop.src)
+      this.silentLoop = null
+    }
     if (this.pulseTimer !== null) {
       window.clearInterval(this.pulseTimer)
       this.pulseTimer = null

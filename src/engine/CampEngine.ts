@@ -1,8 +1,4 @@
 import * as THREE from 'three'
-import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js'
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js'
-import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js'
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js'
 import { SoundscapeEngine } from '../audio/SoundscapeEngine'
 import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
@@ -12,13 +8,23 @@ import {
   type AnimalBehaviorMode,
   type PhotoFilter,
   type PlacedGearItem,
+  type WorldGameMode,
 } from '../store/gameStore'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
 import type { BiomePlugin, BiomeRuntimeHandle } from './biomes/types'
 import { BiomeVisitorSystem, SNACK_CATALOG, type SnackId } from './BiomeVisitorSystem'
 import { CameraRig } from './CameraRig'
+import { rollFish } from '../game/fish'
+import { emitCampEvent } from '../game/campEvents'
+import { levelForWarmth } from '../game/levels'
+import { useProgressStore } from '../store/progressStore'
+import { gearBlocksStep, planRoute } from './navigation'
+import { SkyEventDirector } from './SkyEventDirector'
+import { Footprints } from './fx/Footprints'
 import { PlayerController } from './PlayerController'
+import { PostPipeline } from './render/PostPipeline'
+import { setGearOccluders, worldUniforms } from './render/worldUniforms'
 import { UnpackSystem } from './UnpackSystem'
 import { WorldMiniGameSystem, type WorldMiniGameCallbacks } from './WorldMiniGameSystem'
 import { josa } from '../utils/korean'
@@ -26,12 +32,23 @@ import { josa } from '../utils/korean'
 export class CampEngine {
   private readonly container: HTMLElement
   private readonly renderer: THREE.WebGLRenderer
-  private readonly composer: EffectComposer
-  private readonly bloomPass: UnrealBloomPass
+  private readonly post: PostPipeline
+  private readonly pmrem: THREE.PMREMGenerator
   private readonly scene: THREE.Scene
   private readonly cameraRig: CameraRig
   private readonly atmosphere: AtmosphereSystem
   private readonly player: PlayerController
+  private readonly footprints = new Footprints()
+  private readonly skyEvents = new SkyEventDirector((kind) => {
+    useProgressStore.getState().setSkyEvent(kind)
+    if (kind === 'rainbow') {
+      emitCampEvent({ type: 'rainbow_seen' })
+      useGameStore.getState().showToast('🌈 비가 그친 하늘에 무지개가 떴어요 (+온기 10)')
+    } else if (kind === 'meteor_shower') {
+      this.audio.playBondLevelUp()
+    }
+  })
+  private chordIndex = 0
   private readonly unpack: UnpackSystem
   private readonly visitor: BiomeVisitorSystem
   private readonly worldGames: WorldMiniGameSystem
@@ -41,8 +58,6 @@ export class CampEngine {
   private activeBiomeHandle: BiomeRuntimeHandle | null = null
   private activeBiomeId = ''
   private stepTimer = 0
-  private usePostProcessing = true
-  private envRT: THREE.WebGLRenderTarget | null = null
 
   private rafId = 0
   private lastTime = performance.now()
@@ -71,37 +86,32 @@ export class CampEngine {
     this.container = container
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      // The multisampled HDR pipeline smooths edges, so the default framebuffer needn't
+      antialias: false,
       powerPreference: 'high-performance',
       preserveDrawingBuffer: true,
     })
     this.renderer.shadowMap.enabled = true
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.setSize(container.clientWidth, container.clientHeight)
     this.container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
-    this.buildSkyIBL()
+    this.pmrem = new THREE.PMREMGenerator(this.renderer)
     this.cameraRig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight))
     // Add camera to scene so 1st-person handheld viewmodel props render cleanly
     this.scene.add(this.cameraRig.camera)
 
-    // Cinematic Selective Bloom Post-Processing Pipeline
-    this.composer = new EffectComposer(this.renderer)
-    const renderPass = new RenderPass(this.scene, this.cameraRig.camera)
-    this.bloomPass = new UnrealBloomPass(
-      new THREE.Vector2(container.clientWidth, Math.max(1, container.clientHeight)),
-      0.21, // soft eye-friendly hearth halo without glare
-      0.44, // warm tight radius
-      0.94  // crisp threshold so only hot flame hearts, lanterns, stars & aurora softly shimmer
+    this.post = new PostPipeline(
+      this.renderer,
+      this.scene,
+      this.cameraRig.camera,
+      container.clientWidth,
+      Math.max(1, container.clientHeight)
     )
-    const outputPass = new OutputPass()
-    this.composer.addPass(renderPass)
-    this.composer.addPass(this.bloomPass)
-    this.composer.addPass(outputPass)
+    this.scene.add(this.footprints.mesh)
 
     this.atmosphere = new AtmosphereSystem(this.scene)
     this.player = new PlayerController(this.scene)
@@ -109,6 +119,9 @@ export class CampEngine {
     this.visitor = new BiomeVisitorSystem(this.scene)
     this.worldGames = new WorldMiniGameSystem(this.scene)
     this.audio = new SoundscapeEngine()
+    this.audio.setRunningListener((running) => {
+      if (useGameStore.getState().audioUnlocked !== running) useGameStore.getState().setAudioUnlocked(running)
+    })
 
     const initialState = useGameStore.getState()
     this.activeBiome = BiomeRegistry.get(initialState.biomeId)
@@ -129,7 +142,7 @@ export class CampEngine {
       }
       if (state.biomeGearMap !== prev.biomeGearMap) {
         const items = state.biomeGearMap[state.biomeId] ?? []
-        this.unpack.syncFromStore(items)
+        this.syncGear(items)
       }
       if (state.selectedGearToPlace && state.selectedGearToPlace !== prev.selectedGearToPlace) {
         // Immediately center 3D placement preview right in front of the player (huge win for mobile!)
@@ -139,6 +152,12 @@ export class CampEngine {
         // Swing smoothly to an intimate front-3/4 full-body portrait facing the camper!
         const frontYaw = this.player.headingYaw + Math.PI - 0.28
         this.cameraRig.setYawPitch(frontYaw, -0.02)
+      }
+      if (prev.cameraMode === 'seated' && state.cameraMode !== 'seated' && prev.seatedChairId) {
+        this.stepAwayFromSeat(prev.seatedChairId)
+      }
+      if (state.activeWorldGame && state.activeWorldGame !== prev.activeWorldGame) {
+        this.approachWorldGame(state.activeWorldGame)
       }
       if (state.animalFocusMode && !prev.animalFocusMode) {
         // Swing smoothly to an adorable front-3/4 portrait angle facing the animal!
@@ -150,59 +169,32 @@ export class CampEngine {
       }
     })
 
+    if (import.meta.env.DEV) {
+      // QA hook: lets browser automation frame shots and step systems. Stripped from production builds.
+      ;(window as unknown as { __camp?: CampEngine }).__camp = this
+    }
+
     this.lastTime = performance.now()
     this.loop(this.lastTime)
   }
 
-  /**
-   * Builds a lightweight procedural outdoor Sky/Sun/Ground equirectangular IBL map via PMREMGenerator.
-   * Gives brass lanterns, steel kettles, glass helmets, ceramic mugs, ice, and crystals genuine reflections!
-   */
-  private buildSkyIBL(): void {
-    const canvas = document.createElement('canvas')
-    canvas.width = 256
-    canvas.height = 128
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
-
-    const grad = ctx.createLinearGradient(0, 0, 0, 128)
-    grad.addColorStop(0.0, '#4f82bd') // cool zenith sky
-    grad.addColorStop(0.42, '#c8dff0') // soft daytime sky
-    grad.addColorStop(0.52, '#ffdbb0') // warm horizon bounce
-    grad.addColorStop(0.62, '#6c7c58') // forest ground bounce
-    grad.addColorStop(1.0, '#2a332b') // shadow ground
-    ctx.fillStyle = grad
-    ctx.fillRect(0, 0, 256, 128)
-
-    // Warm sun specular hot-spot for crisp highlights on glass & metal
-    const sunGrad = ctx.createRadialGradient(186, 40, 2, 186, 40, 26)
-    sunGrad.addColorStop(0, 'rgba(255, 252, 238, 1)')
-    sunGrad.addColorStop(0.35, 'rgba(255, 224, 170, 0.65)')
-    sunGrad.addColorStop(1, 'rgba(255, 224, 170, 0)')
-    ctx.fillStyle = sunGrad
-    ctx.fillRect(150, 10, 72, 60)
-
-    const equirect = new THREE.CanvasTexture(canvas)
-    equirect.mapping = THREE.EquirectangularReflectionMapping
-    equirect.colorSpace = THREE.SRGBColorSpace
-    equirect.needsUpdate = true
-
-    const pmrem = new THREE.PMREMGenerator(this.renderer)
-    pmrem.compileEquirectangularShader()
-    this.envRT = pmrem.fromEquirectangular(equirect)
-    this.scene.environment = this.envRT.texture
-    this.scene.environmentIntensity = 0.52
-    equirect.dispose()
-    pmrem.dispose()
-  }
-
   private applyQuality(quality: keyof typeof TUNING.graphics): void {
     const preset = TUNING.graphics[quality]
-    const dpr = Math.min(window.devicePixelRatio || 1, preset.maxDpr)
-    this.renderer.setPixelRatio(dpr)
-    this.composer.setPixelRatio(dpr)
+    this.post.configure({ maxDpr: preset.maxDpr, samples: preset.msaa, enabled: preset.postProcessing })
     this.atmosphere.setShadowMapSize(preset.shadowMapSize)
-    this.usePostProcessing = quality !== 'low'
+    this.atmosphere.loadBiome(this.activeBiome, preset.particleScale)
+    this.scaleVegetation()
+  }
+
+  /** Thins instanced meadows on lighter presets. Instances are placed centre-out at random, so any prefix looks even. */
+  private scaleVegetation(): void {
+    const density = TUNING.graphics[useGameStore.getState().quality].grassDensity
+    this.scene.traverse((o) => {
+      if (o.name !== 'meadow') return
+      const mesh = o as THREE.InstancedMesh
+      const full = (mesh.userData.fullCount ??= mesh.count) as number
+      mesh.count = Math.round(full * density)
+    })
   }
 
   private loadBiome(biomeId: string): void {
@@ -221,14 +213,23 @@ export class CampEngine {
     this.player.setSpawn(spawn.playerStart, spawn.lookAt)
     this.cameraRig.resetOrientation(spawn.playerStart, spawn.lookAt)
     const heightFn = (x: number, z: number) => this.activeBiome.getTerrainHeight(x, z)
+    this.atmosphere.loadBiome(this.activeBiome, TUNING.graphics[useGameStore.getState().quality].particleScale)
+    this.footprints.setEnabled(this.activeBiome.softGround ?? false)
+    this.scaleVegetation()
     this.visitor.loadForBiome(this.activeBiome.id, heightFn)
     this.worldGames.loadForBiome(this.activeBiome.id, heightFn)
 
     const store = useGameStore.getState()
     const existingItems = store.biomeGearMap[this.activeBiome.id] ?? []
-    this.unpack.syncFromStore(existingItems)
+    this.syncGear(existingItems)
     this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
     this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+  }
+
+  private syncGear(items: PlacedGearItem[]): void {
+    this.unpack.syncFromStore(items)
+    setGearOccluders(items.map((i) => ({ x: i.x, z: i.z, r: GEAR_BY_ID[i.itemId].pressRadius || -1 })))
+    if (!items.some((i) => i.itemId === 'firepit')) worldUniforms.uFirePos.value.set(0, -50, 0)
   }
 
   private getWorldGameCallbacks(): WorldMiniGameCallbacks {
@@ -250,6 +251,14 @@ export class CampEngine {
         }
       },
       onFishingPhase: (phase) => store.setFishingPhase(phase),
+      onCatchFish: () => {
+        const { fish, size } = rollFish({ biomeId: this.activeBiome.id, weather: store.weather, hour: useGameStore.getState().hour })
+        const { isNew, isRecord } = useProgressStore.getState().logFish(fish, size)
+        emitCampEvent({ type: 'fish', fishId: fish.id })
+        const tag = isNew ? ' · 수첩에 첫 기록!' : isRecord ? ' · 최고 기록 경신!' : ''
+        store.showToast(`${fish.emoji} ${fish.name} ${size}cm를 낚았어요${tag}`)
+        return fish.color
+      },
       onIncrementCairn: () => store.incrementCairnTier(),
       onAddJournal: (note) =>
         store.addJournalEntry({
@@ -264,7 +273,7 @@ export class CampEngine {
   }
 
   public triggerWorldGameAction(
-    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note' | 'catch',
     value = 0.85
   ): void {
     const cb = this.getWorldGameCallbacks()
@@ -275,6 +284,7 @@ export class CampEngine {
     else if (action === 'reel') this.worldGames.reelFishingLine(cb)
     else if (action === 'aurora') this.worldGames.pulseAuroraCrystal(value, cb)
     else if (action === 'snowman') this.worldGames.advanceSnowmanBuild(store.snowmanStep, cb)
+    else if (action === 'catch') this.worldGames.catchNextTarget(this.player.position, cb)
     else if (action === 'note') this.worldGames.ringNoteTarget(value, cb)
   }
 
@@ -540,10 +550,87 @@ export class CampEngine {
     } else if (itemId === 'lantern') {
       store.cycleLanternTone(instanceId)
       this.audio.playUnpackPop()
+    } else if (itemId === 'hammock') {
+      if (store.cameraMode === 'seated' && store.seatedChairId === instanceId) {
+        store.standUp()
+        return
+      }
+      store.sitOnChair(instanceId, '해먹에 누웠습니다 · 흔들흔들, 하늘을 올려다보세요')
+      const tf = this.unpack.getGearWorldTransform(instanceId)
+      if (tf) this.cameraRig.setYawPitch(tf.rotY, 0.34)
+    } else if (itemId === 'guitar') {
+      this.strumGuitar()
+    } else if (itemId === 'telescope') {
+      if (store.hour > 5 && store.hour < 20) store.setHour(22.4)
+      store.setActiveActivity('stargaze')
     } else if (itemId === 'garland') {
       store.cycleGarlandMusic(instanceId)
       this.audio.playNote(659.25, 0.9)
     }
+  }
+
+  /** Rises from a seat onto clear ground in front of it, never inside the frame. */
+  private stepAwayFromSeat(seatId: string): void {
+    const tf = this.unpack.getGearWorldTransform(seatId)
+    if (!tf) return
+    for (const turn of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
+      const x = tf.pos.x + Math.sin(tf.rotY + turn) * 0.95
+      const z = tf.pos.z + Math.cos(tf.rotY + turn) * 0.95
+      if (this.canStandAt(x, z)) {
+        this.player.position.set(x, this.walkHeight(x, z), z)
+        return
+      }
+    }
+  }
+
+  private readonly walkHeight = (x: number, z: number): number =>
+    this.activeBiome.getWalkHeight ? this.activeBiome.getWalkHeight(x, z) : this.activeBiome.getTerrainHeight(x, z)
+
+  private readonly canStandAt = (x: number, z: number): boolean => {
+    const open = this.activeBiome.canWalkAt
+      ? this.activeBiome.canWalkAt(x, z)
+      : this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
+    const store = useGameStore.getState()
+    return open && !gearBlocksStep(store.biomeGearMap[store.biomeId] ?? [], this.player.position, x, z)
+  }
+
+  /** Click-to-move that takes the bridge when water lies in the way. */
+  private walkTo(target: THREE.Vector3): void {
+    const biome = this.activeBiome
+    const open = (x: number, z: number) => (biome.canWalkAt ? biome.canWalkAt(x, z) : true)
+    this.player.setWalkTarget(target, planRoute(this.player.position, target, biome.crossings ?? [], open))
+  }
+
+  /** Walks the camper to where a mini-game happens and turns the view toward it. */
+  private approachWorldGame(mode: NonNullable<WorldGameMode>): void {
+    const stage = this.worldGames.getStage(mode)
+    if (!stage) return
+    const { stand, look } = stage
+    if (Math.hypot(this.player.position.x - stand.x, this.player.position.z - stand.z) > 1.2) {
+      this.walkTo(new THREE.Vector3(stand.x, this.walkHeight(stand.x, stand.z), stand.z))
+    }
+    this.cameraRig.glideTo(Math.atan2(look.x - stand.x, look.z - stand.z), stage.pitch)
+  }
+
+  public callMeteorShower(): void {
+    this.skyEvents.callShower()
+    this.cameraRig.glideTo(this.cameraRig.yaw, 0.3)
+  }
+
+  /** Each strum plays the next chord of a gentle folk progression. */
+  private strumGuitar(): void {
+    const chords = [
+      [196.0, 246.94, 293.66, 392.0, 493.88],
+      [146.83, 220.0, 293.66, 369.99, 440.0],
+      [164.81, 246.94, 329.63, 392.0, 493.88],
+      [130.81, 196.0, 261.63, 329.63, 392.0],
+    ]
+    const pattern = [0, 2, 3, 4, 3, 2]
+    const chord = chords[this.chordIndex++ % chords.length]
+    pattern.forEach((n, i) => this.audio.playPluck(chord[n], i * 0.17, i === 0 ? 0.36 : 0.24))
+    emitCampEvent({ type: 'guitar' })
+    const animal = this.visitor.getPosition()
+    if (animal && this.player.position.distanceTo(animal) < 7) this.visitor.spawnEmoteBurst('🎵', 2)
   }
 
   public aimSkyAt(yaw: number, pitch: number): void {
@@ -560,6 +647,15 @@ export class CampEngine {
 
   public triggerNearbyInteraction(): void {
     const store = useGameStore.getState()
+    // Seated, E always means "get up"; whatever happens to be nearby can wait
+    if (store.cameraMode === 'seated') {
+      store.standUp()
+      return
+    }
+    if (store.cameraMode === 'tent_rest') {
+      store.exitTent()
+      return
+    }
     const nearGear = store.nearbyInteraction
     const nearAnimal = store.nearbyAnimal
     if (nearAnimal && (!nearGear || nearAnimal.distance <= nearGear.distance + 0.6)) {
@@ -677,8 +773,7 @@ export class CampEngine {
     const w = this.container.clientWidth
     const h = Math.max(1, this.container.clientHeight)
     this.renderer.setSize(w, h)
-    this.composer.setSize(w, h)
-    this.bloomPass.resolution.set(w, h)
+    this.post.setSize(w, h)
     this.cameraRig.setAspect(w / h)
   }
 
@@ -690,9 +785,7 @@ export class CampEngine {
     const store = useGameStore.getState()
     if (!store.hasEnteredWorld || store.activeModal) return
 
-    if (!store.audioUnlocked) {
-      if (this.audio.unlock()) store.setAudioUnlocked(true)
-    }
+    if (!this.audio.isRunning()) this.audio.unlock()
 
     this.cameraRig.stopMomentum()
     this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY })
@@ -910,7 +1003,8 @@ export class CampEngine {
     }
 
     // 4. Direct 3D tap/click on any placed camping gear (Chair, Tent, Firepit, Table, Lantern, Garland)
-    const pickedGear = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera)
+    const ownSeat = store.cameraMode === 'seated' ? store.seatedChairId : store.restingTentId
+    const pickedGear = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera, false, ownSeat)
     if (pickedGear) {
       this.interactWithGear(pickedGear.instanceId, pickedGear.itemId)
       return
@@ -924,7 +1018,7 @@ export class CampEngine {
       if (store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') {
         store.standUp()
       }
-      this.player.setWalkTarget(groundPt)
+      this.walkTo(groundPt)
     }
   }
 
@@ -970,9 +1064,7 @@ export class CampEngine {
       e.preventDefault()
     }
 
-    if (!store.audioUnlocked) {
-      if (this.audio.unlock()) store.setAudioUnlocked(true)
-    }
+    if (!this.audio.isRunning()) this.audio.unlock()
 
     this.player.setKey(e.code, e.key, true)
 
@@ -997,9 +1089,11 @@ export class CampEngine {
       else if (store.cameraMode === 'photo') store.setCameraMode(store.previousStandingMode)
       else if (store.cameraMode === 'tent_rest') store.exitTent()
       else if (store.cameraMode === 'seated') store.standUp()
-    } else if (e.key >= '1' && e.key <= '7') {
-      const gear = GEAR_CATALOG[Number(e.key) - 1]
-      if (gear) store.selectGearToPlace(gear.id)
+    } else if (/^[0-9]$/.test(e.key)) {
+      const gear = GEAR_CATALOG.find((g) => g.hotkey === e.key)
+      if (gear && levelForWarmth(useProgressStore.getState().warmth).level < gear.unlockLevel) {
+        store.showToast(`🔒 ${gear.name}은(는) 캠퍼 Lv.${gear.unlockLevel}에 열려요`)
+      } else if (gear) store.selectGearToPlace(gear.id)
     }
   }
 
@@ -1047,7 +1141,9 @@ export class CampEngine {
     this.fpsFrames++
     this.fpsAccum += dt
     if (this.fpsAccum >= 1.0) {
-      store.setFps(Math.round(this.fpsFrames / this.fpsAccum))
+      const fps = Math.round(this.fpsFrames / this.fpsAccum)
+      store.setFps(fps)
+      this.post.adapt(fps)
       this.fpsFrames = 0
       this.fpsAccum = 0
     }
@@ -1071,6 +1167,8 @@ export class CampEngine {
     const isSeated = store.cameraMode === 'seated' && !!store.seatedChairId
     const seatTransform =
       isSeated && store.seatedChairId ? this.unpack.getGearWorldTransform(store.seatedChairId) : null
+    // The hammock's cloth hangs higher than a chair's sling
+    if (seatTransform && items.find((i) => i.instanceId === store.seatedChairId)?.itemId === 'hammock') seatTransform.pos.y += 0.27
     const tentTransform =
       store.cameraMode === 'tent_rest' && store.restingTentId
         ? this.unpack.getGearWorldTransform(store.restingTentId)
@@ -1082,15 +1180,6 @@ export class CampEngine {
       (store.cameraMode === 'seated' && store.seatedPerspective === 'first_person')
     const wardrobeFocusActive = store.activeActivity === 'wardrobe'
 
-    const walkHeightFn = (x: number, z: number) =>
-      this.activeBiome.getWalkHeight
-        ? this.activeBiome.getWalkHeight(x, z)
-        : this.activeBiome.getTerrainHeight(x, z)
-    const canWalkFn = (x: number, z: number) =>
-      this.activeBiome.canWalkAt
-        ? this.activeBiome.canWalkAt(x, z)
-        : this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
-
     this.player.update(
       dt,
       this.elapsed,
@@ -1100,8 +1189,8 @@ export class CampEngine {
       seatTransform,
       store.activeActivity === 'marshmallow',
       store.headBobEnabled,
-      walkHeightFn,
-      canWalkFn,
+      this.walkHeight,
+      this.canStandAt,
       store.wearingRaincoat,
       this.activeBiome.id === 'space',
       this.atmosphere.nightFactor
@@ -1134,7 +1223,7 @@ export class CampEngine {
       playerPos: this.player.position,
       firePos,
       behaviorMode: store.animalBehavior,
-      getTerrainHeight: (x, z) => this.activeBiome.getTerrainHeight(x, z),
+      getTerrainHeight: this.walkHeight,
       onArrive: (profile) => {
         store.showToast(profile.arrivalToast)
       },
@@ -1179,8 +1268,9 @@ export class CampEngine {
       wardrobeFocusActive,
       stargazeActive: store.activeActivity === 'stargaze',
       headBobOffset: this.player.headBobOffset,
-      getTerrainHeight: walkHeightFn,
+      getTerrainHeight: this.walkHeight,
     })
+    this.unpack.revealCamper(dt, this.player.position, this.cameraRig.camera.position, store.hasEnteredWorld && store.cameraMode === 'third_person')
 
     this.cameraRig.updateFirstPersonProps(
       this.elapsed,
@@ -1191,16 +1281,26 @@ export class CampEngine {
     )
 
     const palette = this.activeBiome.getAtmospherePalette(hour, store.weather)
-    this.atmosphere.update(
+    this.atmosphere.update({
       dt,
-      this.elapsed,
+      elapsed: this.elapsed,
       hour,
-      store.weather,
+      weather: store.weather,
       palette,
-      this.player.position,
-      store.activeActivity === 'stargaze',
-      store.discoveredConstellations
-    )
+      playerPos: this.player.position,
+      cameraPos: this.cameraRig.camera.position,
+      cameraYaw: this.cameraRig.yaw,
+      stargazing: store.activeActivity === 'stargaze',
+      discoveredIds: store.discoveredConstellations,
+      ...this.skyEvents.update(dt, {
+        weather: store.weather,
+        nightFactor: this.atmosphere.nightFactor,
+        active: store.hasEnteredWorld,
+        canRain: this.activeBiome.id !== 'space',
+      }),
+    })
+    this.atmosphere.refreshEnvironment(this.pmrem, hour, store.weather)
+    this.footprints.update(dt, this.player.position, this.player.headingYaw, this.player.currentSpeed > 0.3)
 
     this.activeBiomeHandle?.update(dt, this.elapsed, {
       hour,
@@ -1274,14 +1374,22 @@ export class CampEngine {
       garlandMusicMode: store.garlandMusicMode,
     })
 
-    // Modulate Sky IBL reflection intensity naturally between daylight and starlit night
-    this.scene.environmentIntensity = 0.54 - this.atmosphere.nightFactor * 0.28
+    // The baked sky already carries the time of day; just keep night interiors cosy
+    this.scene.environmentIntensity = 0.62 + this.atmosphere.nightFactor * 0.25
 
-    if (this.usePostProcessing) {
-      this.composer.render()
-    } else {
-      this.renderer.render(this.scene, this.cameraRig.camera)
-    }
+    // Eyes adapt: open up a little for dusk and night
+    const { nightFactor, lowSun } = this.atmosphere
+    const midday = (1 - nightFactor) * (1 - lowSun)
+    this.renderer.toneMappingExposure =
+      1.02 + lowSun * 0.3 + nightFactor * 0.42 - midday * (1.02 - (this.activeBiome.look?.dayExposure ?? 1.02))
+
+    this.post.render({
+      sunDirection: this.atmosphere.sunDirection,
+      sunColor: this.atmosphere.sunColor,
+      nightFactor: this.atmosphere.nightFactor,
+      elapsed: this.elapsed,
+      sunClarity: this.atmosphere.sunClarity,
+    })
   }
 
   public dispose(): void {
@@ -1302,8 +1410,6 @@ export class CampEngine {
     window.removeEventListener('pointercancel', this.onPointerCancel)
     el.removeEventListener('wheel', this.onWheel)
 
-    this.envRT?.dispose()
-    this.envRT = null
     this.activeBiomeHandle?.dispose()
     this.worldGames.dispose()
     this.visitor.dispose()
@@ -1311,7 +1417,9 @@ export class CampEngine {
     this.player.dispose(this.scene)
     this.atmosphere.dispose()
     this.audio.dispose()
-    this.composer.dispose()
+    this.footprints.dispose()
+    this.pmrem.dispose()
+    this.post.dispose()
     this.renderer.dispose()
     if (el.parentElement === this.container) {
       this.container.removeChild(el)

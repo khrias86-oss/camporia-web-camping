@@ -1,3 +1,4 @@
+import { josa } from '../utils/korean'
 import { create } from 'zustand'
 import type { GearId } from '../config/gearCatalog'
 import { TUNING, type GraphicsQuality } from '../config/tuning'
@@ -144,6 +145,7 @@ export type WorldGameMode =
   | 'rain_chime'
   | 'snowman'
   | 'mist_bell'
+  | 'snowflakes'
 
 export interface ScenarioChoice {
   id: string
@@ -322,7 +324,7 @@ export interface GameState {
   toggleCameraMode: () => void
   setPerspective: (perspective: StandingPerspective) => void
   setCameraMode: (mode: CameraMode) => void
-  sitOnChair: (chairInstanceId: string) => void
+  sitOnChair: (chairInstanceId: string, toast?: string) => void
   standUp: () => void
   enterTent: (tentInstanceId: string) => void
   exitTent: () => void
@@ -487,7 +489,10 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   activeModal: null,
   dockCollapsed: false,
-  quality: initialPersisted.quality ?? 'high',
+  // Phones start on the balanced preset; the choice is remembered once changed
+  quality:
+    initialPersisted.quality ??
+    (typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches ? 'standard' : 'high'),
   fps: 60,
   toast: null,
 
@@ -598,7 +603,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
   },
 
-  sitOnChair: (chairInstanceId) => {
+  sitOnChair: (chairInstanceId, toast) => {
     const s = get()
     const currentStanding: StandingPerspective =
       s.cameraMode === 'first_person' ? 'first_person' : s.previousStandingMode
@@ -612,7 +617,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       activeActivity: null,
       fireFocusMode: false,
     })
-    get().showToast('캠핑 의자에 앉았습니다 · 1인칭/3인칭 전환 및 불멍 집중이 가능해요')
+    get().showToast(toast ?? '캠핑 의자에 앉았습니다 · 1인칭/3인칭 전환 및 불멍 집중이 가능해요')
   },
 
   standUp: () => {
@@ -841,7 +846,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     get().showToast(
       get().potCooking
-        ? `화로대 위에서 ${dishNames[get().potDish]}이(가) 보글보글 끓기 시작합니다`
+        ? `화로대 위에서 ${josa(dishNames[get().potDish], '이', '가')} 보글보글 끓기 시작합니다`
         : '캠핑 냄비를 내렸습니다'
     )
   },
@@ -857,7 +862,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       persistSnapshot({ ...s, discoveredConstellations: next })
       return { discoveredConstellations: next }
     })
-    get().showToast(`⭐ 새로운 별자리 [${title}]을(를) 밤하늘에 연결했습니다!`)
+    get().showToast(`⭐ 새로운 별자리 [${title}], 밤하늘에 연결했습니다!`)
     get().unlockCozyMoment('star_weaver')
   },
 
@@ -1027,7 +1032,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       persistSnapshot({ ...s, animalGiftsClaimed: nextGifts })
       return { animalGiftsClaimed: nextGifts }
     })
-    get().showToast(`${giftEmoji} 보답 선물 [${giftName}]을(를) 캠핑 도감에 소중히 보관했습니다!`)
+    get().showToast(`${giftEmoji} 보답 선물 [${giftName}], 캠핑 도감에 소중히 보관했습니다!`)
     return true
   },
 

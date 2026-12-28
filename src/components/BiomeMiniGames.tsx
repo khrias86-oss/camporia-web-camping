@@ -2,11 +2,12 @@ import { Sparkles, X } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import { WORLD_REWARD_META } from '../engine/WorldMiniGameSystem'
+import type { WeatherType } from '../engine/biomes/types'
 import { useGameStore, type WorldGameMode } from '../store/gameStore'
 
 interface BiomeMiniGamesProps {
   onTriggerAction: (
-    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note' | 'catch',
     value?: number
   ) => void
   onChooseScenario: (choiceId: string) => void
@@ -28,6 +29,40 @@ const SNOWMAN_STEP_LABELS = [
 
 const CHIME_KEYS = ['도', '레', '미', '솔', '라']
 const RAIN_KEYS = ['톡', '똑', '타닥', '후두둑']
+
+interface GameTicket {
+  mode: NonNullable<WorldGameMode>
+  label: string
+  biomeId?: string
+  weather: WeatherType
+  hour?: number
+}
+
+const ALL_GAMES: GameTicket[] = [
+  { mode: 'fireflies', label: '✨ 반딧불이', biomeId: 'mountain', weather: 'clear', hour: 21 },
+  { mode: 'pebble', label: '💧 물수제비', biomeId: 'mountain', weather: 'clear', hour: 13 },
+  { mode: 'clover', label: '🍀 네잎클로버', biomeId: 'mountain', weather: 'clear', hour: 13 },
+  { mode: 'fishing', label: '🎣 파도 낚시', biomeId: 'beach', weather: 'clear', hour: 17.4 },
+  { mode: 'kite', label: '🪁 연날리기', biomeId: 'beach', weather: 'clear', hour: 13 },
+  { mode: 'sakura_petals', label: '🌸 벚꽃잎', biomeId: 'sakura', weather: 'clear', hour: 15 },
+  { mode: 'cloud_chime', label: '🔔 크리스탈 풍경', biomeId: 'cloud-sea', weather: 'clear', hour: 17.4 },
+  { mode: 'aurora', label: '🌌 오로라 공명', biomeId: 'antarctica', weather: 'clear', hour: 22 },
+  { mode: 'meteors', label: '🌠 달빛 유성우', biomeId: 'space', weather: 'clear', hour: 12 },
+  { mode: 'rain_chime', label: '🎋 대나무 빗소리', weather: 'rain' },
+  { mode: 'mist_bell', label: '🎐 안개 풍경', weather: 'mist' },
+  { mode: 'snowman', label: '⛄ 눈사람', weather: 'snow' },
+  { mode: 'snowflakes', label: '❄️ 눈꽃 잡기', weather: 'snow' },
+]
+
+/** Sets up the right camp, sky and hour for a game, then starts it. */
+function travelToGame(g: GameTicket): void {
+  const s = useGameStore.getState()
+  if (g.biomeId && g.biomeId !== s.biomeId) s.setBiome(g.biomeId)
+  s.setWeather(g.weather)
+  if (g.hour !== undefined) s.setHour(g.hour)
+  s.setActiveActivity('biome_game')
+  s.setActiveWorldGame(g.mode)
+}
 
 export function BiomeMiniGames({
   onTriggerAction,
@@ -55,6 +90,7 @@ export function BiomeMiniGames({
 
   const isNight = hour >= 19.5 || hour < 5.8
   const [timingNeedle, setTimingNeedle] = useState(50)
+  const [showAll, setShowAll] = useState(false)
 
   const availableTabs = useMemo<ModeTab[]>(() => {
     if (weather === 'rain') {
@@ -72,6 +108,11 @@ export function BiomeMiniGames({
           mode: 'snowman',
           label: '⛄ 3D 눈사람 만들기',
           hint: '단계를 누를 때마다 캠핑장 왼쪽에 실제 3D 눈사람이 실시간으로 완성됩니다',
+        },
+        {
+          mode: 'snowflakes',
+          label: '❄️ 눈꽃 잡기',
+          hint: '천천히 내려오는 커다란 눈꽃을 클릭해 6송이를 받아 보세요',
         },
       ]
     }
@@ -242,13 +283,41 @@ export function BiomeMiniGames({
         </div>
 
         <p className="world-hud-hint">{currentTab?.hint}</p>
+        <button
+          id="btn-all-games"
+          type="button"
+          className={`world-tab-chip ${showAll ? 'active' : ''}`}
+          aria-expanded={showAll}
+          onClick={() => setShowAll((v) => !v)}
+        >
+          전체 놀이 13종
+        </button>
+        {showAll && (
+          <div className="world-all-grid">
+            {ALL_GAMES.map((g) => (
+              <button
+                key={g.mode}
+                type="button"
+                className={`world-tab-chip ${activeWorldGame === g.mode ? 'active' : ''}`}
+                onClick={() => {
+                  travelToGame(g)
+                  setShowAll(false)
+                }}
+              >
+                {g.label}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Contextual Compact Action Controls (leaves 3D campsite completely open for walking & clicking!) */}
         <div className="world-hud-controls">
           {(activeWorldGame === 'fireflies' ||
             activeWorldGame === 'clover' ||
             activeWorldGame === 'sakura_petals' ||
+            activeWorldGame === 'snowflakes' ||
             activeWorldGame === 'meteors') && (
+            <div className="world-action-row">
             <div className="world-progress-pill">
               <span>
                 {activeWorldGame === 'fireflies'
@@ -257,8 +326,19 @@ export function BiomeMiniGames({
                     ? `🍀 찾은 3D 네잎클로버: ${worldGameScore}/3 (빛나는 풀 클릭!)`
                     : activeWorldGame === 'sakura_petals'
                       ? `🌸 담은 3D 벚꽃잎: ${worldGameScore}/5 (날아다니는 꽃잎 클릭!)`
-                      : `🌠 모은 3D 별똥별: ${worldGameScore}/4 (하늘 유성 클릭!)`}
+                      : activeWorldGame === 'snowflakes'
+                        ? `❄️ 받은 눈꽃: ${worldGameScore}/6 (내려오는 눈꽃 클릭!)`
+                        : `🌠 모은 3D 별똥별: ${worldGameScore}/4 (하늘 유성 클릭!)`}
               </span>
+            </div>
+              <button
+                id="btn-catch-next"
+                type="button"
+                className="world-act-btn primary"
+                onClick={() => onTriggerAction('catch')}
+              >
+                가까운 것 담기
+              </button>
             </div>
           )}
 

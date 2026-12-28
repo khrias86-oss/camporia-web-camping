@@ -1,5 +1,11 @@
 import * as THREE from 'three'
 import { getProceduralTextures } from '../assets/TextureFactory'
+import { createTerrain, valueNoise } from '../render/landscape'
+import { createPlanetEarth } from '../render/PlanetEarth'
+import { createRockMaterial } from '../render/surfaceMaterials'
+import { bindWorldUniforms } from '../render/worldUniforms'
+import { createSeededRandom } from '../vegetation/random'
+import { createBoulderGeometry, createRockField, type RockPlacement } from '../vegetation/rocks'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -85,6 +91,29 @@ export const spaceBiome: BiomePlugin = {
   badgeLabel: '확장 · 달/우주',
   description: '하늘에 푸른 지구가 커다랗게 떠 있는 고요한 달 분화구에서 달토끼와 함께 즐기는 우주 캠핑.',
 
+  softGround: true,
+  look: { fill: 0.7 },
+  mistAffinity: 0,
+  sky: { clouds: 0, galaxy: 1.7 },
+  particles: [
+    {
+      options: {
+        count: 260,
+        shape: 'glow',
+        volume: [28, 9, 28],
+        rise: 0.11,
+        size: 0.05,
+        colors: ['#a9f2ff', '#ffffff', '#ffe7b0'],
+        wander: 0.5,
+        windInfluence: 0.08,
+        additive: true,
+        glow: 1,
+        maxPixels: 10,
+      },
+      opacity: () => 0.75,
+    },
+  ],
+
   getTerrainHeight: getSpaceHeight,
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -135,97 +164,28 @@ export const spaceBiome: BiomePlugin = {
 
     const textures = getProceduralTextures()
 
-    // 1. Sculpted cratered lunar surface with procedural regolith bump map
-    const geo = new THREE.PlaneGeometry(140, 140, 100, 100)
-    geo.rotateX(-Math.PI / 2)
-    const pos = geo.attributes.position as THREE.BufferAttribute
-    const colors = new Float32Array(pos.count * 3)
-    const dustLight = new THREE.Color('#8e96a6')
-    const dustDark = new THREE.Color('#5a6273')
-    const rimTint = new THREE.Color('#a4afc2')
-    const tmp = new THREE.Color()
+    const rand = createSeededRandom(1969)
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i)
-      const z = pos.getZ(i)
-      const y = getSpaceHeight(x, z)
-      pos.setY(i, y)
-      const rimFactor = THREE.MathUtils.clamp(y / 6.5, 0, 1)
-      const n = 0.5 + 0.5 * Math.sin(x * 0.22 + z * 0.18)
-      tmp.copy(dustDark).lerp(dustLight, n).lerp(rimTint, rimFactor * 0.5)
-      colors[i * 3] = tmp.r
-      colors[i * 3 + 1] = tmp.g
-      colors[i * 3 + 2] = tmp.b
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    geo.computeVertexNormals()
-
-    const terrain = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        bumpMap: textures.lunarBump,
-        bumpScale: 0.28,
-        roughness: 0.9,
-        metalness: 0.06,
+    // 1. Mare basalt and bright highland dust
+    const dustDark = new THREE.Color('#676c78')
+    const dustLight = new THREE.Color('#a3a6ae')
+    group.add(
+      createTerrain({
+        kind: 'lunar',
+        size: 170,
+        segments: 180,
+        height: getSpaceHeight,
+        paint: (x, z, y, out) => {
+          const n = valueNoise(x * 0.06, z * 0.06, 8) * 0.7 + valueNoise(x * 0.2, z * 0.2, 9) * 0.3
+          out.color.copy(dustDark).lerp(dustLight, THREE.MathUtils.clamp(n * 0.8 + y * 0.07, 0, 1))
+        },
       })
     )
-    terrain.receiveShadow = true
-    group.add(terrain)
 
-    // 2. Giant Rotating Earth rising over the lunar horizon + Atmospheric Fresnel Glow
-    const earthGroup = new THREE.Group()
-    earthGroup.position.set(-10, 26, -70)
-
-    const earthMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(17.5, 48, 36),
-      new THREE.MeshStandardMaterial({
-        map: textures.earthAlbedo,
-        roughness: 0.56,
-        metalness: 0.05,
-        emissive: '#1e528a',
-        emissiveIntensity: 0.52,
-      })
-    )
-    const earthCloudMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(17.85, 42, 32),
-      new THREE.MeshStandardMaterial({
-        map: textures.earthClouds,
-        transparent: true,
-        opacity: 0.85,
-        roughness: 0.9,
-        depthWrite: false,
-      })
-    )
-    earthGroup.add(earthMesh, earthCloudMesh)
-
-    const earthHaloMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.BackSide,
-      blending: THREE.AdditiveBlending,
-      vertexShader: /* glsl */ `
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-          vNormal = normalize(normalMatrix * normal);
-          vViewDir = normalize(-mvPos.xyz);
-          gl_Position = projectionMatrix * mvPos;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        varying vec3 vNormal;
-        varying vec3 vViewDir;
-        void main() {
-          float rim = pow(clamp(1.0 + dot(vNormal, vViewDir), 0.0, 1.0), 3.0);
-          gl_FragColor = vec4(0.32, 0.72, 1.0, rim * 0.92);
-        }
-      `,
-    })
-    const earthHalo = new THREE.Mesh(new THREE.SphereGeometry(18.2, 32, 24), earthHaloMat)
-    earthGroup.add(earthHalo)
-    group.add(earthGroup)
+    // 2. Living Earth above the horizon
+    const earth = createPlanetEarth(17.5)
+    earth.group.position.set(-10, 28, -78)
+    group.add(earth.group)
 
     // 3. Distant Banded Ringed Planet (Saturn with translucent Cassini-gap ring shader!)
     const saturnGroup = new THREE.Group()
@@ -272,49 +232,52 @@ export const spaceBiome: BiomePlugin = {
     saturnGroup.add(saturnBody, saturnRing)
     group.add(saturnGroup)
 
-    // 4. Deep-Space Ionized Teal & Gold Nebula Ribbons
-    const nebulaGeo = new THREE.PlaneGeometry(170, 56, 32, 12)
-    const nebulaMat = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      uniforms: { uTime: { value: 0 } },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        varying vec2 vUv;
-        void main() {
-          float wave = sin(vUv.x * 10.0 + uTime * 0.12) * 0.5 + 0.5;
-          float cloud = sin(vUv.x * 22.0 - vUv.y * 8.0 + uTime * 0.08) * 0.5 + 0.5;
-          float mask = smoothstep(0.0, 0.25, vUv.x) * (1.0 - smoothstep(0.75, 1.0, vUv.x))
-                     * smoothstep(0.0, 0.35, vUv.y) * (1.0 - smoothstep(0.65, 1.0, vUv.y));
-          vec3 teal = vec3(0.12, 0.62, 0.78);
-          vec3 amber = vec3(0.95, 0.66, 0.32);
-          vec3 col = mix(teal, amber, wave * 0.45);
-          gl_FragColor = vec4(col, mask * (0.14 + 0.22 * cloud));
-        }
-      `,
-    })
-    const nebula = new THREE.Mesh(nebulaGeo, nebulaMat)
-    nebula.position.set(10, 42, -92)
-    nebula.rotation.z = -0.18
+    // 4. Nebula veil
+    const nebulaUniforms: Record<string, THREE.IUniform> = {}
+    bindWorldUniforms(nebulaUniforms, ['uNoise', 'uTime'])
+    const nebula = new THREE.Mesh(
+      new THREE.PlaneGeometry(250, 120),
+      new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        uniforms: nebulaUniforms,
+        vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uNoise; uniform float uTime; varying vec2 vUv;
+          void main() {
+            vec2 q = vUv * vec2(0.62, 0.3);
+            float w = texture2D(uNoise, q * 0.8 + uTime * 0.0004).r;
+            float a = texture2D(uNoise, q + (w - 0.5) * 0.22).r;
+            float b = texture2D(uNoise, q * 2.3 + (w - 0.5) * 0.3 + 0.4).a;
+            float d = smoothstep(0.4, 0.92, a * 0.72 + b * 0.36);
+            vec2 e = vUv * 2.0 - 1.0;
+            d *= smoothstep(1.0, 0.1, length(e * vec2(0.95, 1.05)));
+            vec3 col = mix(vec3(0.08, 0.34, 0.6), vec3(0.72, 0.24, 0.5), smoothstep(0.3, 0.75, b));
+            col = mix(col, vec3(1.0, 0.66, 0.36), smoothstep(0.62, 0.9, a) * 0.6);
+            gl_FragColor = vec4(col * d * 0.62, 1.0);
+          }
+        `,
+      })
+    )
+    nebula.position.set(40, 62, -150)
+    nebula.rotation.z = -0.32
+    nebula.renderOrder = -9
     group.add(nebula)
 
-    // 5. Glowing Lunar Crystal Clusters, Moon Boulders & Apollo-style Lunar Camp Rover + Flag!
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: '#6e7687',
-      bumpMap: textures.lunarBump,
-      bumpScale: 0.2,
-      roughness: 0.92,
-      flatShading: true,
-    })
+    // 5. Boulders, glowing crystals, camp rover and flag
+    const rockMat = createRockMaterial({ color: '#8c909c' })
+    const field: RockPlacement[] = []
+    for (let i = 0; i < 110; i++) {
+      const a = rand() * Math.PI * 2
+      const r = 9.5 + rand() * 26
+      const x = Math.cos(a) * r
+      const z = Math.sin(a) * r
+      const s = 0.09 + rand() * rand() * rand() * 1.5
+      field.push({ x, y: getSpaceHeight(x, z) + s * 0.25, z, sx: s * 1.1, sy: s * 0.8, sz: s, rot: rand() * 6.28 })
+    }
+    group.add(createRockField(field, { color: '#8c909c', seed: 90, detail: 4 }))
     const crystalMat = new THREE.MeshStandardMaterial({
       color: '#6ce8e0',
       emissive: '#34c9c2',
@@ -330,17 +293,26 @@ export const spaceBiome: BiomePlugin = {
     ]
     for (const c of crystalSpots) {
       const cy = getSpaceHeight(c.x, c.z)
-      const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.1 * c.s, 0), rockMat)
+      const rock = new THREE.Mesh(createBoulderGeometry(c.x * 7 + 100, 6), rockMat)
+      rock.scale.set(1.25 * c.s, 0.95 * c.s, 1.15 * c.s)
       rock.position.set(c.x, cy + 0.45 * c.s, c.z)
       rock.castShadow = true
       group.add(rock)
 
-      for (let k = 0; k < 3; k++) {
-        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.32 * c.s, 0), crystalMat)
-        shard.scale.set(0.55, 2.1 + k * 0.4, 0.55)
-        shard.position.set(c.x + (k - 1) * 0.42, cy + 0.85 * c.s, c.z + (k % 2) * 0.35)
-        shard.rotation.set((k - 1) * 0.2, k * 0.9, (k - 1) * 0.25)
-        group.add(shard)
+      // Hexagonal quartz points fanned out of the rock
+      for (let k = 0; k < 8; k++) {
+        const a = (k / 8) * Math.PI * 2 + rand()
+        const len = (0.4 + rand() * 0.75) * c.s
+        const w = (0.055 + rand() * 0.06) * c.s
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(w, w * 1.15, len, 6), crystalMat)
+        body.position.y = len / 2
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(w, w * 2.2, 6), crystalMat)
+        tip.position.y = len + w * 1.1
+        const spire = new THREE.Group()
+        spire.add(body, tip)
+        spire.position.set(c.x + Math.cos(a) * 0.32 * c.s, cy + 0.95 * c.s, c.z + Math.sin(a) * 0.32 * c.s)
+        spire.rotation.set(Math.sin(a) * (0.25 + rand() * 0.4), 0, -Math.cos(a) * (0.25 + rand() * 0.4))
+        group.add(spire)
       }
     }
 
@@ -393,7 +365,8 @@ export const spaceBiome: BiomePlugin = {
     // 6. Slowly Orbiting Floating Moon Asteroids & Soft-Glow Zero-G Stardust
     const asteroids: Array<{ mesh: THREE.Mesh; radius: number; speed: number; y: number; phase: number }> = []
     for (let i = 0; i < 10; i++) {
-      const ast = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 + (i % 3) * 0.35, 0), rockMat)
+      const ast = new THREE.Mesh(createBoulderGeometry(200 + i * 5, 4), rockMat)
+      ast.scale.setScalar(0.5 + (i % 3) * 0.35)
       group.add(ast)
       asteroids.push({
         mesh: ast,
@@ -404,36 +377,10 @@ export const spaceBiome: BiomePlugin = {
       })
     }
 
-    const dustCount = 120
-    const dustPos = new Float32Array(dustCount * 3)
-    for (let i = 0; i < dustCount; i++) {
-      const a = Math.random() * Math.PI * 2
-      const r = 2 + Math.random() * 22
-      dustPos[i * 3] = Math.cos(a) * r
-      dustPos[i * 3 + 1] = 0.5 + Math.random() * 9
-      dustPos[i * 3 + 2] = Math.sin(a) * r
-    }
-    const dustGeo = new THREE.BufferGeometry()
-    dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
-    const dustMat = new THREE.PointsMaterial({
-      color: '#9ef2ff',
-      map: textures.softGlowMap,
-      size: 0.28,
-      transparent: true,
-      opacity: 0.82,
-      alphaTest: 0.02,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    const dust = new THREE.Points(dustGeo, dustMat)
-    group.add(dust)
-
     return {
       update(dt: number, elapsed: number, _env: EnvironmentContext) {
-        earthMesh.rotation.y = elapsed * 0.032
-        earthCloudMesh.rotation.y = elapsed * 0.048
+        earth.update(dt)
         saturnBody.rotation.y = elapsed * 0.02
-        nebulaMat.uniforms.uTime.value = elapsed
         roverLedMat.color.set(Math.sin(elapsed * 3.2) > 0 ? '#5effea' : '#185c54')
 
         for (const a of asteroids) {
@@ -446,14 +393,6 @@ export const spaceBiome: BiomePlugin = {
           a.mesh.rotation.x += dt * 0.25
           a.mesh.rotation.y += dt * 0.18
         }
-
-        const attr = dust.geometry.getAttribute('position') as THREE.BufferAttribute
-        for (let i = 0; i < dustCount; i++) {
-          let y = attr.getY(i) + dt * 0.28
-          if (y > 10) y = 0.3
-          attr.setY(i, y)
-        }
-        attr.needsUpdate = true
       },
       dispose() {
         scene.remove(group)

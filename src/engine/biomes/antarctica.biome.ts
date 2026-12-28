@@ -1,5 +1,9 @@
 import * as THREE from 'three'
-import { getProceduralTextures } from '../assets/TextureFactory'
+import { createMountainRange, createTerrain } from '../render/landscape'
+import { createIceMaterial } from '../render/iceMaterial'
+import { bindWorldUniforms } from '../render/worldUniforms'
+import { createSeededRandom } from '../vegetation/random'
+import { createBoulderGeometry } from '../vegetation/rocks'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -96,6 +100,29 @@ export const antarcticaBiome: BiomePlugin = {
   badgeLabel: '확장 · 극지',
   description: '푸른 빙하 능선과 펭귄 친구들, 밤하늘을 수놓는 실시간 오로라 커튼 아래의 신비로운 극지 캠프.',
 
+  softGround: true,
+  look: { dayExposure: 0.56 },
+  mistAffinity: 0.2,
+  sky: { clouds: 0.8, galaxy: 1.3 },
+  particles: [
+    {
+      // Diamond dust: ice crystals hanging in still polar air
+      options: {
+        count: 420,
+        shape: 'flake',
+        volume: [26, 10, 26],
+        rise: -0.3,
+        size: 0.045,
+        colors: ['#ffffff', '#d8f1ff'],
+        wander: 0.6,
+        windInfluence: 0.5,
+        glow: 0.45,
+        maxPixels: 11,
+      },
+      opacity: () => 0.8,
+    },
+  ],
+
   getTerrainHeight: getAntarcticaHeight,
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -142,96 +169,97 @@ export const antarcticaBiome: BiomePlugin = {
     group.name = 'biome_antarctica'
     scene.add(group)
 
-    // 1. Glistening snow terrain
-    const geo = new THREE.PlaneGeometry(140, 140, 96, 96)
-    geo.rotateX(-Math.PI / 2)
-    const pos = geo.attributes.position as THREE.BufferAttribute
-    const colors = new Float32Array(pos.count * 3)
-    const snowWhite = new THREE.Color('#eef7fc')
-    const iceBlue = new THREE.Color('#b4dce8')
-    const tmp = new THREE.Color()
+    const rand = createSeededRandom(66)
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i)
-      const z = pos.getZ(i)
-      const y = getAntarcticaHeight(x, z)
-      pos.setY(i, y)
-      const iceBlend = THREE.MathUtils.clamp((y - 1.2) / 5.5, 0, 1)
-      tmp.copy(snowWhite).lerp(iceBlue, iceBlend)
-      colors[i * 3] = tmp.r
-      colors[i * 3 + 1] = tmp.g
-      colors[i * 3 + 2] = tmp.b
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    geo.computeVertexNormals()
-
-    const textures = getProceduralTextures()
-    const terrain = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({
-        vertexColors: true,
-        bumpMap: textures.snowBump,
-        bumpScale: 0.14,
-        roughness: 0.68,
-        metalness: 0.08,
+    // 1. Wind-carved snowfield with a frozen melt pond
+    const snowWhite = new THREE.Color('#d3dfea')
+    const iceBlue = new THREE.Color('#b7d8e8')
+    group.add(
+      createTerrain({
+        kind: 'snow',
+        size: 150,
+        segments: 150,
+        height: getAntarcticaHeight,
+        paint: (x, z, y, out) => {
+          out.color.copy(snowWhite).lerp(iceBlue, THREE.MathUtils.clamp((y - 1.2) / 6, 0, 1))
+          out.splat[0] = 1 - THREE.MathUtils.smoothstep(Math.hypot(x - 11, z + 7), 4.9, 6.1)
+        },
       })
     )
-    terrain.receiveShadow = true
-    group.add(terrain)
 
-    // 2. Frozen translucent ice pond
-    const pond = new THREE.Mesh(
-      new THREE.CircleGeometry(5.8, 28),
-      new THREE.MeshStandardMaterial({
-        color: '#8ad4e6',
-        roughness: 0.14,
-        metalness: 0.25,
+    // 2. Ranges of the interior
+    group.add(
+      createMountainRange({
+        seed: 77,
+        inner: 66,
+        outer: 185,
+        height: 60,
+        rock: '#5d6e80',
+        snow: '#eaf3fb',
+        forest: '#dbe8f2',
+        snowLine: 0.12,
       })
     )
-    pond.rotation.x = -Math.PI / 2
-    pond.position.set(11, 0.06, -7)
-    pond.receiveShadow = true
-    group.add(pond)
 
-    // 3. Faceted turquoise glacier spires
-    const iceMat = new THREE.MeshStandardMaterial({
-      color: '#7cc7dc',
-      roughness: 0.35,
-      metalness: 0.12,
-      flatShading: true,
-    })
-    const glacierDefs = [
-      { x: -24, z: -26, r: 9, h: 18 },
-      { x: -8, z: -34, r: 12, h: 24 },
-      { x: 16, z: -32, r: 11, h: 21 },
-      { x: 30, z: -18, r: 9, h: 16 },
-      { x: -28, z: 8, r: 8, h: 14 },
+    // 3. Blue-hearted seracs and icebergs
+    const iceMat = createIceMaterial()
+    const bergs = [
+      { x: -24, z: -26, s: [8, 13, 7] },
+      { x: -9, z: -36, s: [11, 17, 8] },
+      { x: 15, z: -33, s: [10, 14, 8] },
+      { x: 31, z: -19, s: [8, 10, 7] },
+      { x: -29, z: 8, s: [7, 9, 7] },
+      { x: -17.5, z: -13, s: [2.4, 4.2, 2.1] },
+      { x: 17.5, z: -14, s: [2.8, 3.6, 2.2] },
+      { x: 21, z: 6, s: [2.6, 3.1, 2.6] },
     ]
-    for (const g of glacierDefs) {
-      const spire = new THREE.Mesh(new THREE.ConeGeometry(g.r, g.h, 6), iceMat)
-      spire.position.set(g.x, g.h * 0.45, g.z)
-      spire.rotation.y = g.x * 0.2
-      spire.castShadow = true
-      group.add(spire)
-    }
-
-    // 3b. Translucent Crystal Glacier Arch framing the snowy clearing!
-    const crystalArchMat = new THREE.MeshStandardMaterial({
-      color: '#aeeeff',
-      emissive: '#38a8cc',
-      emissiveIntensity: 0.35,
-      roughness: 0.14,
-      metalness: 0.18,
-      transparent: true,
-      opacity: 0.82,
+    bergs.forEach((g, i) => {
+      const berg = new THREE.Mesh(createBoulderGeometry(80 + i * 11, 10, 15), iceMat)
+      berg.scale.set(g.s[0], g.s[1], g.s[2])
+      berg.position.set(g.x, getAntarcticaHeight(g.x, g.z) + g.s[1] * 0.34, g.z)
+      berg.rotation.set(0.08 * Math.sin(i * 3), i * 1.7, 0.1 * Math.cos(i * 2))
+      // Giants on the rim stand outside the shadow frustum; their clipped shadows would read as dark slabs
+      berg.castShadow = Math.hypot(g.x, g.z) < 24
+      berg.receiveShadow = true
+      group.add(berg)
     })
-    const archGroup = new THREE.Group()
-    archGroup.position.set(-8.5, 0, -14.5)
-    archGroup.rotation.y = 0.35
-    const archTorus = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.82, 8, 20, Math.PI), crystalArchMat)
-    archTorus.scale.set(1.15, 1.35, 0.82)
-    archGroup.add(archTorus)
-    group.add(archGroup)
+    const shardGeo = createBoulderGeometry(5, 4, 12)
+    const shards = new THREE.InstancedMesh(shardGeo, iceMat, 60)
+    const d = new THREE.Object3D()
+    for (let i = 0; i < 60; i++) {
+      const pondSide = i < 26
+      const a = rand() * Math.PI * 2
+      const r = pondSide ? 5.7 + rand() * 1.1 : 12 + rand() * 13
+      const x = (pondSide ? 11 : 0) + Math.cos(a) * r
+      const z = (pondSide ? -7 : 0) + Math.sin(a) * r
+      const s = 0.14 + rand() * rand() * 0.75
+      d.position.set(x, getAntarcticaHeight(x, z) + s * 0.2, z)
+      d.rotation.set(rand() * 0.6, rand() * 6.28, rand() * 0.6)
+      d.scale.set(s, s * 1.15, s * 0.9)
+      d.updateMatrix()
+      shards.setMatrixAt(i, d.matrix)
+    }
+    shards.castShadow = shards.receiveShadow = true
+    group.add(shards)
+
+    // 3b. A natural ice arch framing the clearing
+    const archGeo = new THREE.TorusGeometry(4.4, 0.95, 26, 72, Math.PI)
+    const ap = archGeo.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < ap.count; i++) {
+      const x = ap.getX(i)
+      const y = ap.getY(i)
+      const z = ap.getZ(i)
+      const facet = Math.sin(x * 2.1 + z * 1.3) * Math.sin(y * 1.9 - z) * 0.2 + Math.sin(x * 5.3 + y * 4.1) * 0.05
+      const foot = 1 + Math.max(0, 1.6 - y) * 0.26
+      ap.setXYZ(i, x * (1 + facet * 0.12), y * (1 + facet * 0.1), z * foot * (1 + facet))
+    }
+    archGeo.computeVertexNormals()
+    const arch = new THREE.Mesh(archGeo, iceMat)
+    arch.scale.set(1.15, 1.35, 1)
+    arch.position.set(-8.5, -0.3, -14.5)
+    arch.rotation.y = 0.35
+    arch.castShadow = arch.receiveShadow = true
+    group.add(arch)
 
     // 4. Detailed Emperor Penguin Colony (with eyes, golden ear patches, flippers & cute baby chick!)
     const penguinDark = new THREE.MeshStandardMaterial({ color: '#1f2833', roughness: 0.76 })
@@ -252,12 +280,12 @@ export const antarcticaBiome: BiomePlugin = {
       const pg = new THREE.Group()
       const s = p.isChick ? 0.56 : 1.0
       const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(0.24, 0.45, 6, 10),
+        new THREE.CapsuleGeometry(0.24, 0.45, 10, 22),
         p.isChick ? chickGray : penguinDark
       )
       body.position.y = 0.48
       body.castShadow = true
-      const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10), penguinWhite)
+      const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 10, 20), penguinWhite)
       belly.position.set(0, 0.46, 0.11)
       const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), penguinBeak)
       beak.rotation.x = Math.PI / 2
@@ -289,97 +317,88 @@ export const antarcticaBiome: BiomePlugin = {
       penguins.push({ root: pg, phase: i * 1.9 })
     }
 
-    // 5. Dual-Layer Real-time GLSL Aurora Borealis Curtains across the polar sky!
-    const auroraGeo = new THREE.PlaneGeometry(140, 34, 64, 16)
+    // 5. Aurora: folded curtains of fine vertical rays, green at the hem and violet aloft
+    const auroraUniforms: Record<string, THREE.IUniform> = { uClock: { value: 0 }, uIntensity: { value: 0.8 } }
+    bindWorldUniforms(auroraUniforms, ['uNoise'])
     const auroraMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
-      uniforms: {
-        uTime: { value: 0 },
-        uIntensity: { value: 0.8 },
-      },
+      uniforms: auroraUniforms,
       vertexShader: /* glsl */ `
-        uniform float uTime;
-        varying vec2 vUv;
+        uniform sampler2D uNoise; uniform float uClock;
+        attribute float aBand;
+        varying vec2 vUv; varying float vBand;
         void main() {
-          vUv = uv;
+          vUv = uv; vBand = aBand;
           vec3 p = position;
-          p.z += sin(p.x * 0.08 + uTime * 0.55) * 9.0 + cos(p.x * 0.04 - uTime * 0.35) * 6.0;
-          p.y += sin(p.x * 0.06 + uTime * 0.4) * 2.5;
+          float s = uv.x * 1.6 + aBand * 0.37;
+          float fold = texture2D(uNoise, vec2(s * 0.32 + uClock * 0.004, aBand * 0.31 + uClock * 0.0026)).r - 0.5;
+          float curl = texture2D(uNoise, vec2(s * 1.4 - uClock * 0.007, aBand * 0.7)).a - 0.5;
+          p.z += fold * 88.0 + curl * 17.0;
+          p.x += curl * 12.0;
+          p.y += fold * 13.0;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }
       `,
       fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform float uIntensity;
-        varying vec2 vUv;
+        uniform sampler2D uNoise; uniform float uClock; uniform float uIntensity;
+        varying vec2 vUv; varying float vBand;
         void main() {
-          float curtain = sin(vUv.x * 22.0 + uTime * 0.7) * 0.5 + 0.5;
-          float ripples = sin(vUv.x * 46.0 - uTime * 1.1) * 0.5 + 0.5;
-          float verticalFade = smoothstep(0.0, 0.28, vUv.y) * (1.0 - smoothstep(0.45, 1.0, vUv.y));
-          float edgeFade = smoothstep(0.0, 0.16, vUv.x) * (1.0 - smoothstep(0.84, 1.0, vUv.x));
-          vec3 green = vec3(0.18, 0.96, 0.68);
-          vec3 cyan = vec3(0.24, 0.75, 0.98);
-          vec3 rose = vec3(0.58, 0.45, 0.92);
-          vec3 col = mix(green, cyan, vUv.y * 0.7 + ripples * 0.3);
-          col = mix(col, rose, smoothstep(0.55, 0.95, vUv.y) * 0.45);
-          float alpha = verticalFade * edgeFade * (0.35 + 0.65 * curtain * ripples) * uIntensity;
-          gl_FragColor = vec4(col, alpha);
+          float u = vUv.x * 3.0 + vBand * 1.7;
+          float rays = texture2D(uNoise, vec2(u * 1.5 + uClock * 0.006, 0.2 + vBand * 0.3 + uClock * 0.002)).g;
+          float fine = texture2D(uNoise, vec2(u * 4.6 - uClock * 0.011, 0.6 + vBand * 0.2)).a;
+          float patchy = smoothstep(0.26, 0.72, texture2D(uNoise, vec2(vUv.x * 0.55 - uClock * 0.0035, vBand * 0.41 + uClock * 0.0018)).r);
+          float reach = 0.32 + rays * 0.55;
+          float hem = smoothstep(0.0, 0.055, vUv.y);
+          float fall = exp(-vUv.y / reach * 2.7);
+          float a = hem * fall * (0.3 + rays * 0.95) * (0.55 + fine * 0.7) * patchy;
+          a *= smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x) * smoothstep(1.0, 0.7, vUv.y);
+          vec3 col = mix(vec3(0.16, 1.0, 0.52), vec3(0.12, 0.72, 0.86), smoothstep(0.08, 0.42, vUv.y));
+          col = mix(col, vec3(0.6, 0.28, 0.95), smoothstep(0.3, 0.8, vUv.y));
+          col = mix(vec3(0.85, 0.42, 0.62), col, smoothstep(0.0, 0.07, vUv.y));
+          gl_FragColor = vec4(col * a * uIntensity * 1.35, 1.0);
         }
       `,
     })
-    const aurora = new THREE.Mesh(auroraGeo, auroraMat)
-    aurora.position.set(0, 23, -56)
-    const auroraBack = new THREE.Mesh(auroraGeo, auroraMat)
-    auroraBack.position.set(14, 30, -76)
-    auroraBack.rotation.y = 0.22
-    group.add(aurora, auroraBack)
-
-    // 6. Soft-glow drifting snow crystals
-    const snowCount = 340
-    const snowPos = new Float32Array(snowCount * 3)
-    for (let i = 0; i < snowCount; i++) {
-      snowPos[i * 3] = (Math.random() - 0.5) * 44
-      snowPos[i * 3 + 1] = Math.random() * 20
-      snowPos[i * 3 + 2] = (Math.random() - 0.5) * 44
-    }
-    const snowGeo = new THREE.BufferGeometry()
-    snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3))
-    const snowMat = new THREE.PointsMaterial({
-      color: '#ffffff',
-      map: textures.softGlowMap,
-      size: 0.28,
-      transparent: true,
-      opacity: 0.8,
-      alphaTest: 0.02,
-      depthWrite: false,
+    const aurora = new THREE.Group()
+    const bands: Array<[number, number, number, number, number, number]> = [
+      [0, 25, -92, 0, 260, 62],
+      [-46, 33, -84, 0.75, 210, 58],
+      [44, 38, -104, -0.55, 230, 66],
+    ]
+    bands.forEach(([x, y, z, ry, w, h], i) => {
+      const geo = new THREE.PlaneGeometry(w, h, 170, 6)
+      geo.translate(0, h / 2, 0)
+      geo.setAttribute('aBand', new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count).fill(i), 1))
+      const m = new THREE.Mesh(geo, auroraMat)
+      m.position.set(x, y, z)
+      m.rotation.set(0.24, ry, 0)
+      m.frustumCulled = false
+      m.renderOrder = -7
+      aurora.add(m)
     })
-    const snowPoints = new THREE.Points(snowGeo, snowMat)
-    group.add(snowPoints)
+    group.add(aurora)
+    // The sky's glow spills onto the snow
+    const auroraGlow = new THREE.HemisphereLight('#4dffb0', '#1a4a5c', 0)
+    group.add(auroraGlow)
+    let clock = 0
 
     return {
       update(dt: number, elapsed: number, env: EnvironmentContext) {
         const boost = env.auroraBoost ?? 0
-        auroraMat.uniforms.uTime.value = elapsed * (1 + boost * 0.45)
-        auroraMat.uniforms.uIntensity.value = Math.min(1.45, 0.28 + env.nightFactor * 0.78 + boost * 0.65)
-        aurora.scale.set(1 + boost * 0.14, 1 + boost * 0.22, 1)
-        auroraBack.scale.set(1.12 + boost * 0.12, 1 + boost * 0.18, 1)
+        clock += dt * (1 + boost * 1.6)
+        auroraUniforms.uClock.value = clock
+        const veil = env.weather === 'clear' ? 1 : env.weather === 'mist' ? 0.5 : 0.25
+        const glow = (0.06 + env.nightFactor * 0.94 + boost * 0.85) * veil
+        auroraUniforms.uIntensity.value = glow
+        auroraGlow.intensity = glow * (0.16 + 0.05 * Math.sin(clock * 0.5)) * env.nightFactor
 
         // Gentle penguin waddle
         for (const p of penguins) {
           p.root.rotation.z = Math.sin(elapsed * 2.2 + p.phase) * 0.08
         }
-
-        // Falling snow drift
-        const attr = snowPoints.geometry.getAttribute('position') as THREE.BufferAttribute
-        for (let i = 0; i < snowCount; i++) {
-          let y = attr.getY(i) - dt * 1.4
-          if (y < 0) y = 18 + Math.random() * 3
-          attr.setY(i, y)
-        }
-        attr.needsUpdate = true
       },
       dispose() {
         scene.remove(group)

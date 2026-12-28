@@ -2,12 +2,9 @@ import * as THREE from 'three'
 import { GEAR_BY_ID, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
 import type { NearbyInteraction, PlacedGearItem } from '../store/gameStore'
-import {
-  createGearMesh,
-  createHoverRing,
-  createPlacementGhost,
-  type GearRuntimeNode,
-} from './assets/GearMeshFactory'
+import { createGearMesh, type GearRuntimeNode } from './gear'
+import { intersectGround } from './navigation'
+import { createHoverRing, createPlacementGhost } from './gear/markers'
 import { disposeObjectTree } from './biomes/paletteHelper'
 import type { BiomePlugin } from './biomes/types'
 
@@ -45,13 +42,41 @@ export function validateGearPlacement(
   return { valid: true }
 }
 
+/** Tall gear that can hide the camper from a third-person camera. */
+const SEE_THROUGH = new Set<GearId>(['tent', 'tarp', 'garland'])
+
+/** Points on the camper (sideways, up) that should stay visible: dense enough to notice a thin pole. */
+const SILHOUETTE: ReadonlyArray<readonly [number, number]> = [
+  [0, 1.5], [-0.2, 1.4], [0.2, 1.4], [0, 0.95], [-0.15, 0.95], [0.15, 0.95], [-0.3, 0.95], [0.3, 0.95], [0, 0.35],
+]
+
+/** Fades a prop's own materials. Glows and shadows, already transparent, are left alone. */
+function setGearOpacity(root: THREE.Object3D, opacity: number): void {
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh
+    if (!mesh.isMesh) return
+    for (const mat of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+      if (mat.transparent && !mat.userData.veiled) continue
+      const veiled = opacity < 1
+      if (!!mat.userData.veiled !== veiled) {
+        mat.userData.veiled = veiled
+        mat.transparent = veiled
+        mat.needsUpdate = true
+      }
+      mat.opacity = opacity
+    }
+  })
+}
+
 export class UnpackSystem {
   private readonly scene: THREE.Scene
   private readonly group = new THREE.Group()
   private readonly nodes = new Map<string, GearRuntimeNode>()
   private readonly raycaster = new THREE.Raycaster()
-  private readonly groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
   private readonly hoverRing: THREE.Mesh
+  private readonly veil = new Map<string, number>()
+  private readonly blocking = new Set<string>()
+  private revealFrame = 0
 
   private ghostGroup: THREE.Group | null = null
   private ghostGearId: GearId | null = null
@@ -75,6 +100,8 @@ export class UnpackSystem {
         this.group.remove(node.root)
         disposeObjectTree(node.root)
         this.nodes.delete(id)
+        this.veil.delete(id)
+        this.blocking.delete(id)
       }
     }
 
@@ -99,7 +126,8 @@ export class UnpackSystem {
   public pickGearAt(
     ndc: THREE.Vector2,
     camera: THREE.Camera,
-    includeNonInteractive = false
+    includeNonInteractive = false,
+    ignoreId: string | null = null
   ): { instanceId: string; itemId: GearId } | null {
     if (this.group.children.length === 0) return null
     this.raycaster.setFromCamera(ndc, camera)
@@ -107,7 +135,7 @@ export class UnpackSystem {
     for (const hit of hits) {
       const id = hit.object.userData?.gearInstanceId as string | undefined
       const itemId = hit.object.userData?.gearItemId as GearId | undefined
-      if (id && itemId && (includeNonInteractive || GEAR_BY_ID[itemId]?.interactionLabel)) {
+      if (id && id !== ignoreId && itemId && (includeNonInteractive || GEAR_BY_ID[itemId]?.interactionLabel)) {
         return { instanceId: id, itemId }
       }
     }
@@ -133,22 +161,10 @@ export class UnpackSystem {
   /** Raycasts ground / walkable bridge surface for accurate click-to-move destination */
   public pickGroundPoint(ndc: THREE.Vector2, camera: THREE.Camera, biome: BiomePlugin): THREE.Vector3 | null {
     this.raycaster.setFromCamera(ndc, camera)
-    const hit = new THREE.Vector3()
-    if (!this.raycaster.ray.intersectPlane(this.groundPlane, hit)) return null
-    const getWalkY = (x: number, z: number) =>
+    const hit = intersectGround(this.raycaster.ray, (x, z) =>
       biome.getWalkHeight ? biome.getWalkHeight(x, z) : biome.getTerrainHeight(x, z)
-
-    const y0 = getWalkY(hit.x, hit.z)
-    if (Math.abs(y0) > 0.08) {
-      const elevatedPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -y0)
-      const refined = new THREE.Vector3()
-      if (this.raycaster.ray.intersectPlane(elevatedPlane, refined)) {
-        hit.copy(refined)
-      }
-    }
-
-    if (Math.hypot(hit.x, hit.z) > TUNING.player.worldRadiusLimit - 1) return null
-    hit.y = getWalkY(hit.x, hit.z)
+    )
+    if (!hit || Math.hypot(hit.x, hit.z) > TUNING.player.worldRadiusLimit - 1) return null
     return hit
   }
 
@@ -182,8 +198,8 @@ export class UnpackSystem {
     }
 
     this.raycaster.setFromCamera(ndc, camera)
-    const hit = new THREE.Vector3()
-    if (this.raycaster.ray.intersectPlane(this.groundPlane, hit)) {
+    const hit = intersectGround(this.raycaster.ray, (x, z) => biome.getTerrainHeight(x, z))
+    if (hit) {
       const dist = Math.hypot(hit.x, hit.z)
       if (dist > TUNING.unpack.maxPlacementDistance) {
         const s = TUNING.unpack.maxPlacementDistance / dist
@@ -218,6 +234,42 @@ export class UnpackSystem {
       pos: node.root.position.clone(),
       rotY: node.root.rotation.y,
     }
+  }
+
+  /** Lets the view through any tent, tarp or garland that stands between the camera and the camper. */
+  public revealCamper(dt: number, camper: THREE.Vector3, eye: THREE.Vector3, enabled: boolean): void {
+    const testNow = this.revealFrame++ % 5 === 0
+    for (const node of this.nodes.values()) {
+      if (!SEE_THROUGH.has(node.itemId)) continue
+      if (!enabled) this.blocking.delete(node.instanceId)
+      else if (testNow) {
+        if (this.blocksView(node.root, camper, eye)) this.blocking.add(node.instanceId)
+        else this.blocking.delete(node.instanceId)
+      }
+      const goal = this.blocking.has(node.instanceId) ? 0.16 : 1
+      const now = this.veil.get(node.instanceId) ?? 1
+      if (now === goal) continue
+      const next = Math.abs(goal - now) < 0.015 ? goal : THREE.MathUtils.lerp(now, goal, Math.min(1, dt * 7))
+      this.veil.set(node.instanceId, next)
+      setGearOpacity(node.root, next)
+    }
+  }
+
+  private blocksView(root: THREE.Object3D, camper: THREE.Vector3, eye: THREE.Vector3): boolean {
+    const start = new THREE.Vector3()
+    const dir = new THREE.Vector3()
+    const side = new THREE.Vector3(eye.z - camper.z, 0, camper.x - eye.x).normalize()
+    for (const [lateral, lift] of SILHOUETTE) {
+      start.copy(camper).addScaledVector(side, lateral)
+      start.y += lift
+      dir.copy(eye).sub(start)
+      this.raycaster.far = dir.length() - 0.1
+      this.raycaster.set(start, dir.normalize())
+      const hit = this.raycaster.intersectObject(root, true).length > 0
+      this.raycaster.far = Infinity
+      if (hit) return true
+    }
+    return false
   }
 
   public getFirstFirepitPosition(): THREE.Vector3 | null {

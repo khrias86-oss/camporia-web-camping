@@ -2,7 +2,8 @@ import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
 import type { CamperOutfit } from '../config/wardrobeCatalog'
 import { createCamperAvatar, type CamperAvatarHandle } from './assets/AvatarFactory'
-import { createWalkTargetMarker } from './assets/GearMeshFactory'
+import { steer } from './navigation'
+import { createWalkTargetMarker } from './gear/markers'
 
 const KOREAN_MOVE_MAP: Record<string, string> = {
   ㅈ: 'KeyW',
@@ -27,7 +28,10 @@ export class PlayerController {
   private virtualMoveX = 0
   private virtualMoveZ = 0
   private walkTarget: THREE.Vector3 | null = null
+  private waypoints: Array<{ x: number; z: number }> = []
   private bobTimer = 0
+  private bestDistance = Infinity
+  private stalled = 0
 
   constructor(scene: THREE.Scene) {
     this.avatar = createCamperAvatar()
@@ -76,14 +80,18 @@ export class PlayerController {
     }
   }
 
-  public setWalkTarget(target: THREE.Vector3): void {
+  public setWalkTarget(target: THREE.Vector3, via: Array<{ x: number; z: number }> = []): void {
+    this.waypoints = [...via]
     this.walkTarget = target.clone()
+    this.bestDistance = Infinity
+    this.stalled = 0
     this.walkMarker.position.set(target.x, target.y + 0.08, target.z)
     this.walkMarker.visible = true
   }
 
   public clearWalkTarget(): void {
     this.walkTarget = null
+    this.waypoints = []
     this.walkMarker.visible = false
   }
 
@@ -180,8 +188,14 @@ export class PlayerController {
       }
       moving = true
     } else if (this.walkTarget) {
-      const dx = this.walkTarget.x - this.position.x
-      const dz = this.walkTarget.z - this.position.z
+      let goal: { x: number; z: number } = this.waypoints[0] ?? this.walkTarget
+      if (this.waypoints.length > 0 && Math.hypot(goal.x - this.position.x, goal.z - this.position.z) < 0.4) {
+        this.waypoints.shift()
+        this.bestDistance = Infinity
+        goal = this.waypoints[0] ?? this.walkTarget
+      }
+      const dx = goal.x - this.position.x
+      const dz = goal.z - this.position.z
       const dist = Math.hypot(dx, dz)
       if (dist < 0.42) {
         this.clearWalkTarget()
@@ -194,27 +208,25 @@ export class PlayerController {
     }
 
     if (moving) {
-      const nextX = this.position.x + worldDirX * speed * dt
-      const nextZ = this.position.z + worldDirZ * speed * dt
-      const canFull = Math.hypot(nextX, nextZ) < TUNING.player.worldRadiusLimit && canWalkAt(nextX, nextZ)
-      if (canFull) {
-        this.position.x = nextX
-        this.position.z = nextZ
-        this.currentSpeed = speed
-      } else if (
-        Math.abs(worldDirX) > 0.08 &&
-        Math.hypot(nextX, this.position.z) < TUNING.player.worldRadiusLimit &&
-        canWalkAt(nextX, this.position.z)
-      ) {
-        this.position.x = nextX
-        this.currentSpeed = speed * Math.abs(worldDirX)
-      } else if (
-        Math.abs(worldDirZ) > 0.08 &&
-        Math.hypot(this.position.x, nextZ) < TUNING.player.worldRadiusLimit &&
-        canWalkAt(this.position.x, nextZ)
-      ) {
-        this.position.z = nextZ
-        this.currentSpeed = speed * Math.abs(worldDirZ)
+      const canStep = (x: number, z: number) => Math.hypot(x, z) < TUNING.player.worldRadiusLimit && canWalkAt(x, z)
+      const way = steer(this.position, worldDirX, worldDirZ, Math.max(0.06, speed * dt), canStep)
+      if (way) {
+        this.position.x += way.x * speed * way.ease * dt
+        this.position.z += way.z * speed * way.ease * dt
+        this.currentSpeed = speed * way.ease
+        worldDirX = way.x
+        worldDirZ = way.z
+        // Give up politely if a tapped destination turns out to be unreachable
+        if (this.walkTarget) {
+          const goal = this.waypoints[0] ?? this.walkTarget
+          const left = Math.hypot(goal.x - this.position.x, goal.z - this.position.z)
+          if (left < this.bestDistance - 0.02) {
+            this.bestDistance = left
+            this.stalled = 0
+          } else if ((this.stalled += dt) > 1.6) {
+            this.clearWalkTarget()
+          }
+        }
       } else {
         this.currentSpeed = 0
         if (this.walkTarget) this.clearWalkTarget()

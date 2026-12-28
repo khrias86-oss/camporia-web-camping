@@ -1,5 +1,11 @@
 import * as THREE from 'three'
 import { getProceduralTextures } from '../assets/TextureFactory'
+import { createMountainRange, createTerrain } from '../render/landscape'
+import { bakeWaterAttributes, createWaterMaterial } from '../render/WaterMaterial'
+import { createFlowerDrifts, createMeadow } from '../vegetation/meadow'
+import { createSeededRandom } from '../vegetation/random'
+import { createRockField, type RockPlacement } from '../vegetation/rocks'
+import { createConiferForest, type TreePlacement } from '../vegetation/trees'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -94,7 +100,7 @@ const MOUNTAIN_KEYFRAMES: TimeKeyframe[] = [
   },
 ]
 
-function streamCenterX(z: number): number {
+export function streamCenterX(z: number): number {
   return 11.2 + Math.sin(z * 0.11) * 2.6
 }
 
@@ -131,8 +137,9 @@ function getMountainHeight(x: number, z: number): number {
   const outerRim = THREE.MathUtils.smoothstep(distFromCamp, 25, 52)
   h += outerRim * 8.5
 
-  // Carve gentle creek channel on the right side
+  // The creek runs through its own level valley, so water never floats above or sinks below its banks
   const dxStream = Math.abs(x - streamCenterX(z))
+  h *= THREE.MathUtils.smoothstep(dxStream, 3.6, 12)
   if (dxStream < 4.2) {
     const carve = Math.cos((dxStream / 4.2) * Math.PI * 0.5)
     h -= carve * 1.15
@@ -160,8 +167,48 @@ export const mountainBiome: BiomePlugin = {
   badgeLabel: '기본 · 산',
   description: '피톤치드 가득한 침엽수림과 맑은 계곡, 설산 능선 아래 반딧불이 춤추는 아늑한 숲속 캠핑장.',
 
+  mistAffinity: 0.8,
+  particles: [
+    {
+      options: {
+        count: 90,
+        shape: 'firefly',
+        volume: [30, 3.4, 30],
+        rise: 0.02,
+        size: 0.15,
+        colors: ['#e4ff74', '#fff08a', '#c8f56a'],
+        wander: 1.4,
+        windInfluence: 0.12,
+        additive: true,
+        glow: 1,
+        floor: 0.25,
+        maxPixels: 24,
+      },
+      opacity: ({ nightFactor, weather }) => (weather === 'clear' || weather === 'mist' ? nightFactor : 0),
+    },
+    {
+      options: {
+        count: 34,
+        shape: 'leaf',
+        volume: [26, 9, 26],
+        rise: -0.5,
+        size: 0.09,
+        colors: ['#c9a13c', '#a8b04a', '#d07f35'],
+        wander: 0.9,
+        maxPixels: 18,
+      },
+      opacity: ({ weather }) => (weather === 'snow' ? 0 : 0.9),
+    },
+  ],
+
   getTerrainHeight: getMountainHeight,
   getWalkHeight: getMountainWalkHeight,
+  crossings: [
+    [
+      [MOUNTAIN_BRIDGE_CENTER_X - MOUNTAIN_BRIDGE_HALF_SPAN - 0.5, MOUNTAIN_BRIDGE_Z],
+      [MOUNTAIN_BRIDGE_CENTER_X + MOUNTAIN_BRIDGE_HALF_SPAN + 0.5, MOUNTAIN_BRIDGE_Z],
+    ],
+  ],
 
   canWalkAt(x: number, z: number): boolean {
     const dist = Math.hypot(x, z)
@@ -226,216 +273,86 @@ export const mountainBiome: BiomePlugin = {
     group.name = 'biome_mountain'
     scene.add(group)
 
-    // 1. Vertex-colored sculpted valley terrain
-    const size = 140
-    const segs = 110
-    const terrainGeo = new THREE.PlaneGeometry(size, size, segs, segs)
-    terrainGeo.rotateX(-Math.PI / 2)
-
-    const posAttr = terrainGeo.attributes.position as THREE.BufferAttribute
-    const colors = new Float32Array(posAttr.count * 3)
-    const grassA = new THREE.Color('#4c7b48')
-    const grassB = new THREE.Color('#668c4d')
-    const dirt = new THREE.Color('#8e7a5b')
-    const creekBed = new THREE.Color('#5a6764')
-    const alpineRock = new THREE.Color('#6f7976')
-    const tmp = new THREE.Color()
-
-    for (let i = 0; i < posAttr.count; i++) {
-      const x = posAttr.getX(i)
-      const z = posAttr.getZ(i)
-      const y = getMountainHeight(x, z)
-      posAttr.setY(i, y)
-
-      const dCamp = Math.hypot(x, z)
-      const dStream = Math.abs(x - streamCenterX(z))
-      if (dStream < 3.4) {
-        tmp.copy(creekBed)
-      } else if (dCamp < 6.5) {
-        const blend = THREE.MathUtils.smoothstep(dCamp, 1.8, 6.5)
-        tmp.copy(dirt).lerp(grassB, blend)
-      } else if (y > 4.8) {
-        tmp.copy(grassA).lerp(alpineRock, THREE.MathUtils.clamp((y - 4.8) / 4.5, 0, 1))
-      } else {
-        const n = 0.5 + 0.5 * Math.sin(x * 0.25) * Math.cos(z * 0.25)
-        tmp.copy(grassA).lerp(grassB, n)
-      }
-      colors[i * 3] = tmp.r
-      colors[i * 3 + 1] = tmp.g
-      colors[i * 3 + 2] = tmp.b
-    }
-
-    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    terrainGeo.computeVertexNormals()
-
     const textures = getProceduralTextures()
-    const terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      bumpMap: textures.grassBump,
-      bumpScale: 0.16,
-      roughness: 0.9,
-      metalness: 0.02,
-    })
-    const terrain = new THREE.Mesh(terrainGeo, terrainMat)
-    terrain.receiveShadow = true
-    group.add(terrain)
+    const rand = createSeededRandom(42)
+    const nearBridge = (x: number, z: number, pad: number) =>
+      Math.abs(z - MOUNTAIN_BRIDGE_Z) < 1.6 + pad && x > MOUNTAIN_BRIDGE_CENTER_X - 7 && x < MOUNTAIN_BRIDGE_CENTER_X + 7
 
-    // Soft drifting stylized sky clouds
-    const cloudGroup = new THREE.Group()
-    const skyCloudMat = new THREE.MeshStandardMaterial({
-      color: '#f8fbff',
-      roughness: 0.95,
-      transparent: true,
-      opacity: 0.85,
-    })
-    for (let c = 0; c < 9; c++) {
-      const cl = new THREE.Group()
-      const a = (c / 9) * Math.PI * 2
-      const r = 38 + (c % 3) * 18
-      cl.position.set(Math.cos(a) * r, 24 + (c % 4) * 3.5, Math.sin(a) * r)
-      for (let p = 0; p < 3; p++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(2.6 + (p === 1 ? 0.9 : 0), 10, 8), skyCloudMat)
-        puff.position.set((p - 1) * 2.4, p === 1 ? 0.6 : 0, (p % 2) * 0.6)
-        puff.scale.set(1.4, 0.58, 1.0)
-        cl.add(puff)
-      }
-      cloudGroup.add(cl)
-    }
-    group.add(cloudGroup)
+    // 1. Valley floor: worn earth at camp, a trodden path to the bridge, gravel banks along the creek
+    const meadowA = new THREE.Color('#45642f')
+    const meadowB = new THREE.Color('#657d3a')
+    const alpine = new THREE.Color('#5b6355')
+    group.add(
+      createTerrain({
+        kind: 'grass',
+        size: 150,
+        segments: 168,
+        height: getMountainHeight,
+        dirt: '#746753',
+        gravel: '#8d9089',
+        paint: (x, z, y, out) => {
+          const n = 0.5 + 0.5 * Math.sin(x * 0.25) * Math.cos(z * 0.25)
+          out.color.copy(meadowA).lerp(meadowB, n)
+          out.color.lerp(alpine, THREE.MathUtils.clamp((y - 4.8) / 5, 0, 1))
+          const camp = 1 - THREE.MathUtils.smoothstep(Math.hypot(x * 0.94, z * 1.05), 2.2, 5.6)
+          const pathZ = THREE.MathUtils.lerp(0, MOUNTAIN_BRIDGE_Z, THREE.MathUtils.clamp(x / 7, 0, 1))
+          const path = x > 0 && x < 19 ? 1 - THREE.MathUtils.smoothstep(Math.abs(z - pathZ), 0.35, 1.5) : 0
+          const d = Math.abs(x - streamCenterX(z))
+          out.splat[0] = Math.max(camp, path * 0.82)
+          out.splat[1] = 1 - THREE.MathUtils.smoothstep(d, 3.3, 4.5)
+        },
+      })
+    )
 
-    // 2. Sparkling flowing creek ribbon (custom shader)
-    const creekGeo = new THREE.PlaneGeometry(5.6, 120, 12, 80)
+    // 2. Living creek
+    const creekY = -0.35
+    const creekGeo = new THREE.PlaneGeometry(8, 130, 22, 150)
     creekGeo.rotateX(-Math.PI / 2)
     const cPos = creekGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < cPos.count; i++) {
-      const lx = cPos.getX(i)
-      const lz = cPos.getZ(i)
-      cPos.setX(i, lx + streamCenterX(lz))
-      cPos.setY(i, -0.35)
-    }
-    creekGeo.computeVertexNormals()
-
-    const creekMat = new THREE.ShaderMaterial({
-      transparent: true,
-      uniforms: {
-        uTime: { value: 0 },
-        uDeepColor: { value: new THREE.Color('#2c7d88') },
-        uFoamColor: { value: new THREE.Color('#c8f2f5') },
-        uNightFactor: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform vec3 uDeepColor;
-        uniform vec3 uFoamColor;
-        uniform float uNightFactor;
-        varying vec2 vUv;
-        void main() {
-          float flow = sin(vUv.y * 52.0 - uTime * 3.4 + sin(vUv.x * 9.0) * 1.4);
-          float shimmer = smoothstep(0.55, 0.98, flow) * 0.45;
-          float edgeFoam = smoothstep(0.36, 0.5, abs(vUv.x - 0.5)) * 0.55;
-          vec3 col = mix(uDeepColor, uFoamColor, clamp(shimmer + edgeFoam, 0.0, 1.0));
-          col *= (1.0 - uNightFactor * 0.55);
-          gl_FragColor = vec4(col, 0.82);
-        }
-      `,
+    for (let i = 0; i < cPos.count; i++) cPos.setX(i, cPos.getX(i) + streamCenterX(cPos.getZ(i)))
+    bakeWaterAttributes(creekGeo, creekY, getMountainHeight, (_x, z) => {
+      const dx = streamCenterX(z + 0.5) - streamCenterX(z - 0.5)
+      const l = Math.hypot(dx, 1)
+      return [dx / l, 1 / l]
     })
-    const creekMesh = new THREE.Mesh(creekGeo, creekMat)
-    group.add(creekMesh)
+    const creek = new THREE.Mesh(
+      creekGeo,
+      createWaterMaterial({ shallow: '#5f7a58', deep: '#1a5558', clarity: 0.42, flow: [0, 1.25], rippleScale: 1.7 })
+    )
+    creek.position.y = creekY
+    group.add(creek)
 
-    // 3. Distant snow-capped Alpine peaks ring
-    const peakGroup = new THREE.Group()
-    const rockMat = new THREE.MeshStandardMaterial({
-      color: '#5a6875',
-      roughness: 0.92,
-      flatShading: true,
-    })
-    const snowMat = new THREE.MeshStandardMaterial({
-      color: '#eef5fb',
-      roughness: 0.8,
-      flatShading: true,
-    })
-    const peakDefs = [
-      { angle: -2.4, dist: 86, r: 26, h: 42 },
-      { angle: -1.85, dist: 92, r: 30, h: 52 },
-      { angle: -1.35, dist: 84, r: 24, h: 38 },
-      { angle: -0.75, dist: 90, r: 28, h: 44 },
-      { angle: 0.25, dist: 94, r: 25, h: 36 },
-      { angle: 2.15, dist: 88, r: 27, h: 40 },
-      { angle: 2.75, dist: 92, r: 29, h: 46 },
-    ]
-    for (const p of peakDefs) {
-      const mtn = new THREE.Group()
-      const base = new THREE.Mesh(new THREE.ConeGeometry(p.r, p.h, 7), rockMat)
-      base.position.y = p.h * 0.5 - 3
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(p.r * 0.42, p.h * 0.42, 7), snowMat)
-      cap.position.y = p.h * 0.79 - 3
-      mtn.add(base, cap)
-      mtn.position.set(Math.cos(p.angle) * p.dist, 0, Math.sin(p.angle) * p.dist)
-      mtn.rotation.y = p.angle * 1.7
-      peakGroup.add(mtn)
-    }
-    group.add(peakGroup)
+    // 3. Eroded alpine range, opening where the creek leaves the valley
+    group.add(
+      createMountainRange({
+        seed: 12,
+        inner: 62,
+        outer: 185,
+        height: 74,
+        rock: '#6c7480',
+        snow: '#f2f7fc',
+        forest: '#2c4a33',
+        snowLine: 0.46,
+        gap: { angle: -1.42, width: 0.55, depth: 0.45 },
+      })
+    )
 
-    // 4. Instanced Pine Forest (trunk + 2 foliage tiers for rich silhouettes)
-    const treePositions: Array<{ x: number; y: number; z: number; scale: number; rot: number }> = []
-    let seed = 42
-    const rand = () => {
-      seed = (seed * 1664525 + 1013904223) % 4294967296
-      return seed / 4294967296
-    }
-    for (let i = 0; i < 165; i++) {
+    // 4. Conifer forest
+    const trees: TreePlacement[] = []
+    for (let i = 0; i < 520; i++) {
       const angle = rand() * Math.PI * 2
-      const dist = 12.5 + rand() * 42
+      const dist = 12.5 + Math.pow(rand(), 0.85) * 60
       const x = Math.cos(angle) * dist
       const z = Math.sin(angle) * dist
-      if (Math.abs(x - streamCenterX(z)) < 4.3) continue
-      // Keep the bridge approaches & east creekside lookout meadow clear and inviting
-      if (Math.hypot(x - 17.0, z - MOUNTAIN_BRIDGE_Z) < 4.8) continue
-      if (Math.abs(z - MOUNTAIN_BRIDGE_Z) < 2.8 && x > 5.0 && x < 18.5) continue
-      const y = getMountainHeight(x, z)
-      treePositions.push({ x, y, z, scale: 0.8 + rand() * 0.75, rot: rand() * Math.PI * 2 })
+      const scale = 0.72 + rand() * 0.72
+      const rot = rand() * Math.PI * 2
+      if (Math.abs(x - streamCenterX(z)) < 5.0) continue
+      if (Math.hypot(x - 17.0, z - MOUNTAIN_BRIDGE_Z) < 5.4) continue
+      if (Math.abs(z - MOUNTAIN_BRIDGE_Z) < 3.2 && x > 5.0 && x < 18.5) continue
+      if (trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.9)) continue
+      trees.push({ x, y: getMountainHeight(x, z), z, scale, rot })
     }
-
-    const count = treePositions.length
-    const trunkGeo = new THREE.CylinderGeometry(0.18, 0.3, 2.2, 6)
-    const trunkMat = new THREE.MeshStandardMaterial({ color: '#644732', roughness: 0.95, flatShading: true })
-    const fol1Geo = new THREE.ConeGeometry(1.75, 3.6, 7)
-    const fol2Geo = new THREE.ConeGeometry(1.25, 2.9, 7)
-    const folMat1 = new THREE.MeshStandardMaterial({ color: '#2c5c3e', roughness: 0.88, flatShading: true })
-    const folMat2 = new THREE.MeshStandardMaterial({ color: '#386e4a', roughness: 0.86, flatShading: true })
-
-    const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, count)
-    const fol1Inst = new THREE.InstancedMesh(fol1Geo, folMat1, count)
-    const fol2Inst = new THREE.InstancedMesh(fol2Geo, folMat2, count)
-    trunkInst.castShadow = true
-    fol1Inst.castShadow = true
-    fol2Inst.castShadow = true
-    fol1Inst.receiveShadow = true
-
-    const dummy = new THREE.Object3D()
-    treePositions.forEach((tp, idx) => {
-      dummy.position.set(tp.x, tp.y + 1.0 * tp.scale, tp.z)
-      dummy.rotation.set(0, tp.rot, 0)
-      dummy.scale.setScalar(tp.scale)
-      dummy.updateMatrix()
-      trunkInst.setMatrixAt(idx, dummy.matrix)
-
-      dummy.position.set(tp.x, tp.y + 3.0 * tp.scale, tp.z)
-      dummy.updateMatrix()
-      fol1Inst.setMatrixAt(idx, dummy.matrix)
-
-      dummy.position.set(tp.x, tp.y + 4.8 * tp.scale, tp.z)
-      dummy.updateMatrix()
-      fol2Inst.setMatrixAt(idx, dummy.matrix)
-    })
-    group.add(trunkInst, fol1Inst, fol2Inst)
+    group.add(createConiferForest(trees, ['#a9c084', '#93b486', '#b4c47e', '#86aa88']))
 
     // 5. Walkable artisan arched wooden bridge with flush bank aprons, curved stringers, handrails & warm corner lanterns
     const bridgeGroup = new THREE.Group()
@@ -574,35 +491,26 @@ export const mountainBiome: BiomePlugin = {
     bridgeGroup.add(benchGroup)
     group.add(bridgeGroup)
 
-    // 6. Mossy boulders, fallen mossy log & chopping stump with embedded camp hatchet
-    const boulderGeo = new THREE.DodecahedronGeometry(0.75, 1)
-    const boulderMat = new THREE.MeshStandardMaterial({
-      color: '#78807c',
-      bumpMap: textures.stoneBump,
-      bumpScale: 0.04,
-      roughness: 0.92,
-      flatShading: true,
-    })
-    const boulders = new THREE.InstancedMesh(boulderGeo, boulderMat, 26)
-    boulders.castShadow = true
-    boulders.receiveShadow = true
-    for (let i = 0; i < 26; i++) {
+    // 6. Mossy boulders in the meadow, water-worn stones along the creek
+    const rocks: RockPlacement[] = []
+    for (let i = 0; i < 34; i++) {
       const a = rand() * Math.PI * 2
-      const r = 9.5 + rand() * 14
+      const r = 10 + rand() * 17
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      if (isInsideBridgeDeck(x, z, 2.2, 2.5) || Math.hypot(x - 17.2, z - MOUNTAIN_BRIDGE_Z) < 4.5) {
-        dummy.scale.setScalar(0.001)
-      } else {
-        const s = 0.55 + rand() * 0.9
-        dummy.position.set(x, getMountainHeight(x, z) + s * 0.25, z)
-        dummy.rotation.set(rand(), rand(), rand())
-        dummy.scale.set(s * 1.2, s * 0.75, s)
-      }
-      dummy.updateMatrix()
-      boulders.setMatrixAt(i, dummy.matrix)
+      const s = 0.4 + rand() * rand() * 1.1
+      if (nearBridge(x, z, 1.6) || Math.hypot(x - 17.2, z - MOUNTAIN_BRIDGE_Z) < 4.8) continue
+      rocks.push({ x, y: getMountainHeight(x, z) + s * 0.18, z, sx: s * 1.2, sy: s * 0.78, sz: s, rot: rand() * 6.28 })
     }
-    group.add(boulders)
+    for (let i = 0; i < 96; i++) {
+      const z = -34 + rand() * 68
+      const side = rand() < 0.5 ? -1 : 1
+      const x = streamCenterX(z) + side * (1.5 + rand() * 2.6)
+      const s = 0.13 + rand() * rand() * 0.52
+      if (nearBridge(x, z, 0.4)) continue
+      rocks.push({ x, y: getMountainHeight(x, z) + s * 0.22, z, sx: s * 1.25, sy: s * 0.66, sz: s, rot: rand() * 6.28 })
+    }
+    group.add(createRockField(rocks, { color: '#9a9b94', moss: 0.75, seed: 7, detail: 5 }))
 
     // Fallen mossy log + firewood chopping stump with camp hatchet near clearing edge
     const barkMat = new THREE.MeshStandardMaterial({ map: textures.barkMap, roughness: 0.92 })
@@ -640,55 +548,34 @@ export const mountainBiome: BiomePlugin = {
     fallenLog.add(logCyl, mossCap, stump, axeHandle, axeHead)
     group.add(fallenLog)
 
-    // 6b. 260 lush swaying instanced meadow grass tufts around the forest clearing!
-    const grassCount = 260
-    const grassGeo = new THREE.ConeGeometry(0.08, 0.42, 4)
-    grassGeo.translate(0, 0.21, 0)
-    const grassMat = new THREE.MeshStandardMaterial({ color: '#4b7d45', roughness: 0.86 })
-    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount)
-    grassInst.receiveShadow = true
-    for (let i = 0; i < grassCount; i++) {
-      const a = rand() * Math.PI * 2
-      const r = 3.2 + rand() * 17.5
-      const x = Math.cos(a) * r
-      const z = Math.sin(a) * r
-      if (Math.abs(x - streamCenterX(z)) < 3.0) {
-        dummy.scale.setScalar(0.001)
-      } else {
-        dummy.position.set(x, getMountainHeight(x, z), z)
-        dummy.rotation.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22)
-        const s = 0.65 + rand() * 0.95
-        dummy.scale.set(s, s * (0.85 + rand() * 0.55), s)
-      }
-      dummy.updateMatrix()
-      grassInst.setMatrixAt(i, dummy.matrix)
+    // 6b. Tall meadow and drifts of wildflowers, thinning out where feet have worn the ground
+    const growth = (x: number, z: number) => {
+      const camp = Math.hypot(x * 0.94, z * 1.05)
+      if (Math.abs(x - streamCenterX(z)) < 3.7) return 0
+      const pathZ = THREE.MathUtils.lerp(0, MOUNTAIN_BRIDGE_Z, THREE.MathUtils.clamp(x / 7, 0, 1))
+      const path = x > 0 && x < 19 ? THREE.MathUtils.smoothstep(Math.abs(z - pathZ), 0.5, 1.6) : 1
+      return THREE.MathUtils.smoothstep(camp, 3.4, 6.2) * path
     }
-    group.add(grassInst)
-
-    // Multi-color wildflowers (buttercups, daisies & lavender) + cute red-capped spotted mushrooms
-    const flowerColors = ['#fae298', '#fff8eb', '#d4b8ff', '#ffbed0']
-    const flowerCount = 92
-    const flowerGeo = new THREE.SphereGeometry(0.105, 6, 5)
-    const flowerMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
-    const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount)
-    const fCol = new THREE.Color()
-    for (let i = 0; i < flowerCount; i++) {
-      const a = rand() * Math.PI * 2
-      const r = 4.2 + rand() * 14
-      const x = Math.cos(a) * r
-      const z = Math.sin(a) * r
-      if (Math.abs(x - streamCenterX(z)) < 3.2) {
-        dummy.scale.setScalar(0.001)
-      } else {
-        dummy.position.set(x, getMountainHeight(x, z) + 0.14, z)
-        dummy.scale.setScalar(0.68 + rand() * 0.65)
-      }
-      dummy.updateMatrix()
-      flowers.setMatrixAt(i, dummy.matrix)
-      flowers.setColorAt(i, fCol.set(flowerColors[i % flowerColors.length]))
-    }
-    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true
-    group.add(flowers)
+    group.add(
+      createMeadow({
+        count: 9500,
+        radius: 34,
+        seed: 21,
+        height: getMountainHeight,
+        density: growth,
+        colors: ['#5f8238', '#78963f', '#95a54e', '#52773b'],
+      }),
+      createFlowerDrifts(
+        [
+          { kind: 'daisy', count: 190 },
+          { kind: 'buttercup', count: 170 },
+          { kind: 'lavender', count: 190 },
+          { kind: 'bluebell', count: 130 },
+          { kind: 'poppy', count: 90 },
+        ],
+        { radius: 22, seed: 77, height: getMountainHeight, density: growth }
+      )
+    )
 
     const capMat = new THREE.MeshStandardMaterial({ color: '#d4483b', roughness: 0.55 })
     const stemMat = new THREE.MeshStandardMaterial({ color: '#f5ebd8', roughness: 0.8 })
@@ -713,64 +600,10 @@ export const mountainBiome: BiomePlugin = {
       group.add(mush)
     }
 
-    // 7. Night Fireflies (magical cozy warmth at dusk/night)
-    const fireflyCount = 48
-    const ffBase = new Float32Array(fireflyCount * 3)
-    const ffPos = new Float32Array(fireflyCount * 3)
-    for (let i = 0; i < fireflyCount; i++) {
-      const a = rand() * Math.PI * 2
-      const r = 3 + rand() * 16
-      ffBase[i * 3] = Math.cos(a) * r
-      ffBase[i * 3 + 1] = 0.7 + rand() * 2.6
-      ffBase[i * 3 + 2] = Math.sin(a) * r
-      ffPos[i * 3] = ffBase[i * 3]
-      ffPos[i * 3 + 1] = ffBase[i * 3 + 1]
-      ffPos[i * 3 + 2] = ffBase[i * 3 + 2]
-    }
-    const ffGeo = new THREE.BufferGeometry()
-    ffGeo.setAttribute('position', new THREE.BufferAttribute(ffPos, 3))
-    const ffMat = new THREE.PointsMaterial({
-      color: '#ffe37a',
-      map: textures.softGlowMap,
-      size: 0.34,
-      transparent: true,
-      opacity: 0,
-      alphaTest: 0.02,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    })
-    const fireflies = new THREE.Points(ffGeo, ffMat)
-    group.add(fireflies)
-
     return {
       update(_dt: number, elapsed: number, env: EnvironmentContext) {
-        creekMat.uniforms.uTime.value = elapsed
-        creekMat.uniforms.uNightFactor.value = env.nightFactor
-        grassInst.rotation.z = Math.sin(elapsed * 1.45) * 0.012
         postLanternGlassMat.emissiveIntensity =
-          0.25 + env.nightFactor * 1.35 + Math.sin(elapsed * 2.4) * 0.08 * env.nightFactor
-
-        // Gentle firefly dance only on clear or misty dusk/night (fireflies hide during rain/snow!)
-        const allowFireflies = env.weather === 'clear' || env.weather === 'mist'
-        const ffOpacity = allowFireflies
-          ? THREE.MathUtils.clamp((env.nightFactor - 0.15) * 1.4, 0, 0.92)
-          : 0
-        ffMat.opacity = ffOpacity * (0.7 + 0.3 * Math.sin(elapsed * 3.1))
-        if (ffOpacity > 0.02) {
-          const attr = fireflies.geometry.getAttribute('position') as THREE.BufferAttribute
-          for (let i = 0; i < fireflyCount; i++) {
-            const bx0 = ffBase[i * 3]
-            const by0 = ffBase[i * 3 + 1]
-            const bz0 = ffBase[i * 3 + 2]
-            attr.setXYZ(
-              i,
-              bx0 + Math.sin(elapsed * 0.7 + i) * 0.85,
-              by0 + Math.sin(elapsed * 1.3 + i * 1.7) * 0.45,
-              bz0 + Math.cos(elapsed * 0.65 + i * 0.9) * 0.85
-            )
-          }
-          attr.needsUpdate = true
-        }
+          0.25 + env.nightFactor * 2.4 + Math.sin(elapsed * 2.4) * 0.08 * env.nightFactor
       },
       dispose() {
         scene.remove(group)

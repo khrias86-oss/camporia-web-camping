@@ -5,17 +5,23 @@ import {
   ChevronUp,
   Coffee,
   Flame,
+  Guitar,
   Lamp,
+  Lock,
   Music,
   RotateCw,
   Sparkles,
+  Telescope,
   Tent,
   Trash2,
+  TreePalm,
   Umbrella,
   X,
 } from 'lucide-react'
 import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
+import { levelForWarmth } from '../game/levels'
 import { useGameStore } from '../store/gameStore'
+import { useProgressStore } from '../store/progressStore'
 
 interface GearDockProps {
   onQuickSetup: () => void
@@ -38,6 +44,12 @@ function GearIcon({ id }: { id: GearId }) {
       return <Umbrella size={19} />
     case 'garland':
       return <Music size={19} />
+    case 'guitar':
+      return <Guitar size={19} />
+    case 'telescope':
+      return <Telescope size={19} />
+    case 'hammock':
+      return <TreePalm size={19} />
   }
 }
 
@@ -52,6 +64,9 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
   const rotatePlacement = useGameStore((s) => s.rotatePlacement)
   const clearCurrentBiomeGear = useGameStore((s) => s.clearCurrentBiomeGear)
   const toggleDockCollapsed = useGameStore((s) => s.toggleDockCollapsed)
+
+  const level = useProgressStore((s) => levelForWarmth(s.warmth).level)
+  const showToast = useGameStore((s) => s.showToast)
 
   const placed = biomeGearMap[biomeId] ?? []
 
@@ -123,6 +138,7 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
           {GEAR_CATALOG.map((gear) => {
             const count = placed.filter((p) => p.itemId === gear.id).length
             const isMaxed = count >= gear.maxCount
+            const locked = level < gear.unlockLevel
             const isSelected = selectedGearToPlace === gear.id
 
             return (
@@ -130,15 +146,19 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
                 key={gear.id}
                 id={`gear-slot-${gear.id}`}
                 type="button"
-                className={`gear-slot ${isSelected ? 'selected' : ''} ${isMaxed ? 'maxed' : ''}`}
-                onClick={() => selectGearToPlace(gear.id)}
+                className={`gear-slot ${isSelected ? 'selected' : ''} ${isMaxed ? 'maxed' : ''} ${locked ? 'locked' : ''}`}
+                onClick={() =>
+                  locked
+                    ? showToast(`🔒 ${gear.name}은(는) 캠퍼 Lv.${gear.unlockLevel}에 열려요`)
+                    : selectGearToPlace(gear.id)
+                }
                 title={`${gear.name} — ${gear.description}`}
               >
                 <span className="gear-slot-key">{gear.hotkey}</span>
                 <span className="gear-slot-count">
-                  {count}/{gear.maxCount}
+                  {locked ? `Lv.${gear.unlockLevel}` : `${count}/${gear.maxCount}`}
                 </span>
-                <GearIcon id={gear.id} />
+                {locked ? <Lock size={17} /> : <GearIcon id={gear.id} />}
                 <span className="gear-slot-name">{gear.shortName}</span>
               </button>
             )

@@ -40,9 +40,9 @@ export const TUNING = {
     promptRange: 3.8,
   },
   graphics: {
-    high: { maxDpr: 2.0, shadowMapSize: 2048, particleScale: 1.0 },
-    standard: { maxDpr: 1.5, shadowMapSize: 1024, particleScale: 0.75 },
-    low: { maxDpr: 1.0, shadowMapSize: 512, particleScale: 0.45 },
+    high: { maxDpr: 2.0, shadowMapSize: 2048, particleScale: 1.0, grassDensity: 1.0, msaa: 4, postProcessing: true },
+    standard: { maxDpr: 1.5, shadowMapSize: 1024, particleScale: 0.65, grassDensity: 0.6, msaa: 2, postProcessing: true },
+    low: { maxDpr: 1.0, shadowMapSize: 512, particleScale: 0.3, grassDensity: 0.25, msaa: 0, postProcessing: false },
   },
 } as const
 

@@ -13,6 +13,7 @@ import {
   type AudioVolumes,
   type WorldRewardId,
 } from '../store/gameStore'
+import { useProgressStore } from '../store/progressStore'
 
 const AUDIO_LABELS: Array<{ key: keyof AudioVolumes; label: string }> = [
   { key: 'master', label: '전체 볼륨' },
@@ -445,7 +446,7 @@ export function Modals() {
             <strong>WASD / 방향키 / 지면 클릭 / 좌하단 조이스틱</strong> 이동 (Shift 달리기) ·{' '}
             <strong>드래그</strong> 시점 회전 · <strong>휠 / 두 손가락 핀치</strong> 줌
             <br />
-            <strong>1~7</strong> 장비 선택 · <strong>좌클릭</strong> 펼치기/상호작용 ·{' '}
+            <strong>1~9, 0</strong> 장비 선택 · <strong>좌클릭</strong> 펼치기/상호작용 ·{' '}
             <strong>우클릭</strong> 개별 장비 수납 · <strong>R</strong> 회전
             <br />
             <strong>E / 동물 클릭</strong> 동물 친구 교감 & 주변 장비 사용 · <strong>V</strong> 1인칭/3인칭 전환 ·{' '}
@@ -463,6 +464,7 @@ export function Modals() {
                 return
               }
               resetAllProgress()
+              useProgressStore.getState().reset()
               setConfirmReset(false)
             }}
           >

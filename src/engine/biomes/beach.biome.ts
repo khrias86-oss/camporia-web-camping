@@ -1,5 +1,12 @@
 import * as THREE from 'three'
 import { getProceduralTextures } from '../assets/TextureFactory'
+import { createTerrain } from '../render/landscape'
+import { bakeWaterAttributes, createWaterMaterial } from '../render/WaterMaterial'
+import { createRockMaterial } from '../render/surfaceMaterials'
+import { createMeadow } from '../vegetation/meadow'
+import { createSeededRandom } from '../vegetation/random'
+import { createBoulderGeometry, createRockField, type RockPlacement } from '../vegetation/rocks'
+import { createPalm } from '../vegetation/trees'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -94,7 +101,7 @@ const BEACH_KEYFRAMES: TimeKeyframe[] = [
   },
 ]
 
-function shorelineZ(x: number): number {
+export function shorelineZ(x: number): number {
   return -9.5 + Math.sin(x * 0.08) * 2.4
 }
 
@@ -122,7 +129,34 @@ export const beachBiome: BiomePlugin = {
   badgeLabel: '기본 · 바다',
   description: '잔잔한 에메랄드 파도와 노을 윤슬, 멀리 등대가 반짝이는 아늑한 백사장 해변 캠핑장.',
 
+  softGround: true,
+  look: { dayExposure: 0.8 },
+  mistAffinity: 0.35,
+  particles: [
+    {
+      // Fine sea spray drifting ashore
+      options: {
+        count: 160,
+        shape: 'glow',
+        volume: [26, 3, 26],
+        rise: 0.06,
+        size: 0.03,
+        colors: ['#ffffff', '#fff1dc'],
+        wander: 0.8,
+        windInfluence: 1.1,
+        additive: true,
+        maxPixels: 7,
+      },
+      opacity: ({ nightFactor }) => 0.5 - nightFactor * 0.3,
+    },
+  ],
+
   getTerrainHeight: getBeachHeight,
+
+  canWalkAt(x: number, z: number): boolean {
+    // Ankle-deep wading is fine, swimming is not
+    return Math.hypot(x, z) < 27 && z > shorelineZ(x) - 0.9
+  },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
     if (Math.hypot(x, z) > 25) return false
@@ -173,130 +207,52 @@ export const beachBiome: BiomePlugin = {
     group.name = 'biome_beach'
     scene.add(group)
 
-    // 1. Sculpted golden sandy cove & inland grassy dunes
-    const terrainGeo = new THREE.PlaneGeometry(150, 150, 100, 100)
-    terrainGeo.rotateX(-Math.PI / 2)
-    const pos = terrainGeo.attributes.position as THREE.BufferAttribute
-    const colors = new Float32Array(pos.count * 3)
-    const wetSand = new THREE.Color('#c2a57a')
-    const drySand = new THREE.Color('#ebd5b0')
-    const duneGrass = new THREE.Color('#7b9659')
-    const tmp = new THREE.Color()
+    const rand = createSeededRandom(314)
 
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i)
-      const z = pos.getZ(i)
-      const y = getBeachHeight(x, z)
-      pos.setY(i, y)
+    // 1. Rippled sand cove rising to grassy dunes
+    const drySand = new THREE.Color('#d8bd90')
+    const dampSand = new THREE.Color('#c4a577')
+    group.add(
+      createTerrain({
+        kind: 'sand',
+        size: 170,
+        segments: 170,
+        height: getBeachHeight,
+        paint: (x, z, _y, out) => {
+          const d = z - shorelineZ(x)
+          out.color.copy(dampSand).lerp(drySand, THREE.MathUtils.smoothstep(d, 1, 6))
+          out.splat[0] = THREE.MathUtils.smoothstep(d + Math.sin(x * 0.3) * 1.5, 20, 29)
+        },
+      })
+    )
 
-      const dShore = z - shorelineZ(x)
-      if (dShore < 2.2) {
-        tmp.copy(wetSand)
-      } else if (dShore < 15) {
-        tmp.copy(wetSand).lerp(drySand, THREE.MathUtils.clamp((dShore - 2.2) / 3.5, 0, 1))
-      } else {
-        tmp.copy(drySand).lerp(duneGrass, THREE.MathUtils.clamp((dShore - 15) / 8, 0, 1))
-      }
-      colors[i * 3] = tmp.r
-      colors[i * 3 + 1] = tmp.g
-      colors[i * 3 + 2] = tmp.b
-    }
-    terrainGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-    terrainGeo.computeVertexNormals()
-
-    const textures = getProceduralTextures()
-    const terrainMat = new THREE.MeshStandardMaterial({
-      vertexColors: true,
-      bumpMap: textures.sandBump,
-      bumpScale: 0.14,
-      roughness: 0.9,
-    })
-    const terrain = new THREE.Mesh(terrainGeo, terrainMat)
-    terrain.receiveShadow = true
-    group.add(terrain)
-
-    // Soft coastal clouds on the horizon
-    const skyCloudMat = new THREE.MeshStandardMaterial({
-      color: '#fff7f0',
-      roughness: 0.95,
-      transparent: true,
-      opacity: 0.82,
-    })
-    for (let c = 0; c < 7; c++) {
-      const cl = new THREE.Group()
-      cl.position.set(-55 + c * 19, 21 + (c % 3) * 3.2, -62 - (c % 2) * 14)
-      for (let p = 0; p < 3; p++) {
-        const puff = new THREE.Mesh(new THREE.SphereGeometry(3.2, 10, 8), skyCloudMat)
-        puff.position.set((p - 1) * 2.8, p === 1 ? 0.65 : 0, 0)
-        puff.scale.set(1.5, 0.52, 0.95)
-        cl.add(puff)
-      }
-      group.add(cl)
-    }
-
-    // 2. Animated Ocean with waves, shoreline foam, and sunset/moonlight sunpath reflection
-    const oceanGeo = new THREE.PlaneGeometry(240, 150, 72, 64)
+    // 2. Ocean: rolling swell, surf lines and a glittering sun path
+    const seaY = 0.02
+    const oceanGeo = new THREE.PlaneGeometry(420, 226, 150, 150)
     oceanGeo.rotateX(-Math.PI / 2)
-    const oceanMat = new THREE.ShaderMaterial({
-      transparent: true,
-      uniforms: {
-        uTime: { value: 0 },
-        uSunDir: { value: new THREE.Vector3(0.3, 0.4, -0.8) },
-        uShallowColor: { value: new THREE.Color('#39b2b8') },
-        uDeepColor: { value: new THREE.Color('#145a7a') },
-        uSunColor: { value: new THREE.Color('#ffbd7a') },
-        uNightFactor: { value: 0 },
-      },
-      vertexShader: /* glsl */ `
-        uniform float uTime;
-        varying vec3 vWorldPos;
-        varying float vWave;
-        void main() {
-          vec3 p = position;
-          float w = sin(p.z * 0.24 + uTime * 1.45) * 0.16 + cos(p.x * 0.18 + uTime * 1.1) * 0.08;
-          p.y += w;
-          vec4 wp = modelMatrix * vec4(p, 1.0);
-          vWorldPos = wp.xyz;
-          vWave = w;
-          gl_Position = projectionMatrix * viewMatrix * wp;
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform float uTime;
-        uniform vec3 uSunDir;
-        uniform vec3 uShallowColor;
-        uniform vec3 uDeepColor;
-        uniform vec3 uSunColor;
-        uniform float uNightFactor;
-        varying vec3 vWorldPos;
-        varying float vWave;
-
-        void main() {
-          float shore = -9.5 + sin(vWorldPos.x * 0.08) * 2.4;
-          float distOut = clamp((shore - vWorldPos.z) / 38.0, 0.0, 1.0);
-          vec3 baseCol = mix(uShallowColor, uDeepColor, pow(distOut, 0.65));
-
-          // Animated shoreline foam
-          float foamBand = 1.0 - smoothstep(0.0, 2.8, abs(vWorldPos.z - shore));
-          float foamWave = smoothstep(0.15, 0.85, sin(vWorldPos.z * 1.4 + uTime * 2.1 + sin(vWorldPos.x * 0.35)));
-          baseCol = mix(baseCol, vec3(0.95, 0.98, 1.0), foamBand * (0.45 + 0.4 * foamWave));
-
-          // Water sunpath sparkle (윤슬)
-          vec3 viewDir = normalize(cameraPosition - vWorldPos);
-          vec3 normal = normalize(vec3(sin(vWorldPos.x * 0.4 + uTime) * 0.08, 1.0, cos(vWorldPos.z * 0.4 + uTime * 1.2) * 0.12));
-          vec3 refl = reflect(-normalize(uSunDir), normal);
-          float spec = pow(max(dot(viewDir, refl), 0.0), 42.0);
-          vec3 sparkleCol = mix(uSunColor, vec3(0.75, 0.88, 1.0), uNightFactor);
-
-          baseCol *= (1.0 - uNightFactor * 0.62);
-          baseCol += sparkleCol * spec * 1.25;
-
-          gl_FragColor = vec4(baseCol, 0.88);
-        }
-      `,
-    })
-    const ocean = new THREE.Mesh(oceanGeo, oceanMat)
-    ocean.position.set(0, 0.05, -75)
+    const oPos = oceanGeo.attributes.position as THREE.BufferAttribute
+    // Pack vertices toward the shore, where the detail is
+    for (let i = 0; i < oPos.count; i++) {
+      const t = (oPos.getZ(i) + 113) / 226
+      oPos.setZ(i, -230 + 226 * (1 - Math.pow(1 - t, 2.6)))
+      const u = oPos.getX(i) / 210
+      oPos.setX(i, Math.sign(u) * Math.pow(Math.abs(u), 1.5) * 210)
+    }
+    bakeWaterAttributes(oceanGeo, seaY, getBeachHeight, () => [0, 1])
+    const ocean = new THREE.Mesh(
+      oceanGeo,
+      createWaterMaterial({
+        shallow: '#4fb5a6',
+        deep: '#0c4a66',
+        clarity: 0.85,
+        flow: [0.12, 0.3],
+        swell: 0.16,
+        surf: true,
+        rippleScale: 0.9,
+      })
+    )
+    ocean.position.y = seaY
+    ocean.frustumCulled = false
     group.add(ocean)
 
     // 3. Coastal Palm Trees
@@ -310,66 +266,46 @@ export const beachBiome: BiomePlugin = {
       { x: -2.2, z: 15.8, lean: 0.21, rot: 0.2, s: 1.1 },
       { x: 4.5, z: 16.5, lean: 0.19, rot: -0.5, s: 1.02 },
     ]
-    const palmTrunkMat = new THREE.MeshStandardMaterial({ color: '#8f6b47', roughness: 0.92, flatShading: true })
-    const palmLeafMat = new THREE.MeshStandardMaterial({ color: '#46874a', roughness: 0.8, side: THREE.DoubleSide })
-
-    const coconutMat = new THREE.MeshStandardMaterial({ color: '#5c3c22', roughness: 0.85 })
-    const palmCrowns: THREE.Group[] = []
-
-    for (const p of palmPositions) {
-      const palm = new THREE.Group()
-      const py = getBeachHeight(p.x, p.z)
-      palm.position.set(p.x, py, p.z)
+    palmPositions.forEach((p, i) => {
+      const palm = createPalm(60 + i * 7, p.lean)
+      palm.position.set(p.x, getBeachHeight(p.x, p.z), p.z)
       palm.rotation.y = p.rot
       palm.scale.setScalar(p.s)
-
-      // Curved segmented trunk
-      let topY = 0
-      let topX = 0
-      for (let seg = 0; seg < 6; seg++) {
-        const cyl = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.18 - seg * 0.015, 0.22 - seg * 0.015, 1.05, 7),
-          palmTrunkMat
-        )
-        const tilt = p.lean * (seg + 1) * 0.45
-        cyl.position.set(topX + Math.sin(tilt) * 0.45, topY + 0.48, 0)
-        cyl.rotation.z = -tilt
-        cyl.castShadow = true
-        palm.add(cyl)
-        topX += Math.sin(tilt) * 0.92
-        topY += Math.cos(tilt) * 0.92
-      }
-
-      // Fronds crown + hanging coconuts!
-      const crown = new THREE.Group()
-      crown.position.set(topX, topY + 0.15, 0)
-      for (let c = 0; c < 3; c++) {
-        const ca = (c / 3) * Math.PI * 2
-        const nut = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 7), coconutMat)
-        nut.position.set(Math.cos(ca) * 0.22, -0.22, Math.sin(ca) * 0.22)
-        crown.add(nut)
-      }
-      for (let f = 0; f < 8; f++) {
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.9, 4), palmLeafMat)
-        frond.scale.set(1, 1, 0.18)
-        const a = (f / 8) * Math.PI * 2
-        frond.position.set(Math.cos(a) * 1.15, -0.15, Math.sin(a) * 1.15)
-        frond.rotation.z = -Math.PI * 0.62
-        frond.rotation.y = -a
-        frond.castShadow = true
-        crown.add(frond)
-      }
-      palm.add(crown)
-      palmCrowns.push(crown)
       group.add(palm)
+    })
+
+    // Marram grass on the dunes and a few tufts creeping onto the beach
+    group.add(
+      createMeadow({
+        count: 2600,
+        radius: 46,
+        seed: 9,
+        scale: 1.7,
+        height: getBeachHeight,
+        density: (x, z) => {
+          const d = z - shorelineZ(x)
+          return THREE.MathUtils.smoothstep(d, 18, 28) * 0.9
+        },
+        colors: ['#a3a860', '#8b9a52', '#b9b372'],
+      })
+    )
+
+    // Tide-worn rocks at both ends of the cove
+    const rocks: RockPlacement[] = []
+    for (let i = 0; i < 46; i++) {
+      const side = i % 2 ? 1 : -1
+      const x = side * (13 + rand() * 17)
+      const z = shorelineZ(x) - 3.5 + rand() * 6
+      const s = 0.25 + rand() * rand() * 1.9
+      rocks.push({ x, y: getBeachHeight(x, z) + s * 0.2, z, sx: s * 1.3, sy: s * 0.85, sz: s, rot: rand() * 6.28 })
     }
+    group.add(createRockField(rocks, { color: '#8d8478', moss: 0.12, seed: 19, detail: 5 }))
 
     // 4. Distant Rocky Headland & Lighthouse Island with Rotating 3D Volumetric Light Beam!
     const island = new THREE.Group()
     island.position.set(28, -0.5, -56)
-    const rockMat = new THREE.MeshStandardMaterial({ color: '#6b6f75', roughness: 0.94, flatShading: true })
-    const islandRock = new THREE.Mesh(new THREE.DodecahedronGeometry(9, 1), rockMat)
-    islandRock.scale.set(1.8, 0.55, 1.2)
+    const islandRock = new THREE.Mesh(createBoulderGeometry(4, 24, 14), createRockMaterial({ color: '#8f8779', moss: 0.85 }))
+    islandRock.scale.set(17, 5.6, 11)
     island.add(islandRock)
 
     const towerWhite = new THREE.MeshStandardMaterial({ color: '#f5f2eb', roughness: 0.7 })
@@ -404,7 +340,8 @@ export const beachBiome: BiomePlugin = {
     group.add(island)
 
     // 5. Coastal Driftwood, Mooring Pier Post with Coiled Rope, Seashells & Coral Starfish
-    const driftMat = new THREE.MeshStandardMaterial({ color: '#9c8873', roughness: 0.94, flatShading: true })
+    const wood = getProceduralTextures()
+    const driftMat = new THREE.MeshStandardMaterial({ map: wood.barkMap, bumpMap: wood.barkBump, bumpScale: 1.5, color: '#e0d2bd', roughness: 0.95 })
     const drift = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 4.2, 7), driftMat)
     drift.position.set(-8.2, getBeachHeight(-8.2, -5.2) + 0.16, -5.2)
     drift.rotation.set(0.05, 0.5, Math.PI / 2)
@@ -487,20 +424,12 @@ export const beachBiome: BiomePlugin = {
 
     return {
       update(_dt: number, elapsed: number, env: EnvironmentContext) {
-        oceanMat.uniforms.uTime.value = elapsed
-        oceanMat.uniforms.uSunDir.value.copy(env.sunDirection)
-        oceanMat.uniforms.uNightFactor.value = env.nightFactor
-
-        // Subtle tropical breeze palm sway
-        for (let i = 0; i < palmCrowns.length; i++) {
-          palmCrowns[i].rotation.z = Math.sin(elapsed * 1.4 + i) * 0.05
-        }
-
         // Rotating 3D volumetric lighthouse beacon beam sweeping across dusk/night ocean!
         const pulse = 0.55 + 0.45 * Math.sin(elapsed * 2.2)
         beaconBulb.scale.setScalar(0.85 + env.nightFactor * 0.45 * pulse)
         beamPivot.rotation.y = elapsed * 0.52
-        beamMat.opacity = 0.04 + env.nightFactor * 0.22
+        beamPivot.visible = env.nightFactor > 0.05
+        beamMat.opacity = env.nightFactor * 0.16
 
         // Seagulls circle peacefully during daylight
         gullGroup.visible = env.nightFactor < 0.72

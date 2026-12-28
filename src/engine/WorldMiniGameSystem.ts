@@ -2,6 +2,8 @@ import * as THREE from 'three'
 import type { ActiveScenario, SnowmanStyle, WorldGameMode, WorldRewardId } from '../store/gameStore'
 import { createCampSnowman } from './assets/AvatarFactory'
 import { getProceduralTextures } from './assets/TextureFactory'
+import { shorelineZ } from './biomes/beach.biome'
+import { streamCenterX } from './biomes/mountain.biome'
 import { disposeObjectTree } from './biomes/paletteHelper'
 
 export interface WorldRewardMeta {
@@ -45,6 +47,8 @@ export interface WorldMiniGameCallbacks {
   onKiteAltitude: (alt: number) => void
   onFishingPhase: (phase: 'idle' | 'casting' | 'bite') => void
   onIncrementCairn: () => number
+  /** Rolls a catch and returns its body colour. */
+  onCatchFish: () => string
   onAddJournal: (note: string) => void
   onSnowmanStepChange: (step: number) => void
 }
@@ -65,7 +69,7 @@ interface FloatingTarget {
   phase: number
   speed: number
   radius: number
-  kind: 'firefly' | 'clover' | 'petal' | 'chime' | 'meteor' | 'rain_tube' | 'mist_bell'
+  kind: 'firefly' | 'clover' | 'petal' | 'chime' | 'meteor' | 'rain_tube' | 'mist_bell' | 'flake'
   noteFreq?: number
   swingVel?: number
   swingAngle?: number
@@ -96,6 +100,12 @@ const MOON_MESSAGES = [
 const CHIME_FREQS = [523.25, 587.33, 659.25, 783.99, 880.0]
 const RAIN_FREQS = [392.0, 440.0, 523.25, 659.25]
 
+/** Stretch of creek used for stone skipping: upstream of the bridge, water all the way. */
+const SKIP_START_Z = -6.4
+const CREEK_SURFACE_Y = -0.35
+const FISHING_X = 2.4
+const BITE_WINDOW = 2.4
+
 export class WorldMiniGameSystem {
   private readonly scene: THREE.Scene
   private readonly activeGameGroup = new THREE.Group()
@@ -125,6 +135,8 @@ export class WorldMiniGameSystem {
   private fishingState: 'idle' | 'casting' | 'bite' = 'idle'
   private fishingBiteTimer = 0
   private fishingSplashAccum = 0
+
+  private leapingFish: { mesh: THREE.Group; from: THREE.Vector3; age: number } | null = null
 
   private auroraCrystal: THREE.Group | null = null
 
@@ -177,6 +189,7 @@ export class WorldMiniGameSystem {
     this.fishingBobber = null
     this.fishingLine = null
     this.fishingState = 'idle'
+    this.leapingFish = null
     this.auroraCrystal = null
     this.score = 0
     this.kiteSweetSeconds = 0
@@ -221,6 +234,7 @@ export class WorldMiniGameSystem {
     else if (mode === 'meteors') this.spawnMeteorsGame()
     else if (mode === 'rain_chime') this.spawnRainChimeGame()
     else if (mode === 'mist_bell') this.spawnMistBellGame()
+    else if (mode === 'snowflakes') this.spawnSnowflakesGame()
   }
 
   public syncSnowman(step: number, style: SnowmanStyle): void {
@@ -407,6 +421,117 @@ export class WorldMiniGameSystem {
     }
   }
 
+  /** Real six-armed crystals, each with its own branching, drifting down around camp. */
+  private spawnSnowflakesGame(): void {
+    const tex = getProceduralTextures()
+    for (let i = 0; i < 9; i++) {
+      const g = new THREE.Group()
+      const mat = new THREE.MeshStandardMaterial({ color: '#eaf7ff', emissive: '#a8dcff', emissiveIntensity: 0.9, roughness: 0.15 })
+      const barbs = 2 + (i % 3)
+      for (let a = 0; a < 6; a++) {
+        const arm = new THREE.Group()
+        arm.rotation.z = (a / 6) * Math.PI * 2
+        const stem = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.24, 0.012), mat)
+        stem.position.y = 0.12
+        arm.add(stem)
+        for (let b = 0; b < barbs; b++) {
+          for (const s of [-1, 1]) {
+            const barb = new THREE.Mesh(new THREE.BoxGeometry(0.014, 0.085 - b * 0.016, 0.01), mat)
+            barb.position.set(s * 0.028, 0.1 + b * 0.05, 0)
+            barb.rotation.z = s * -0.95
+            arm.add(barb)
+          }
+        }
+        g.add(arm)
+      }
+      const glow = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: tex.softGlowMap, color: '#bfe6ff', transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false })
+      )
+      g.add(glow)
+      const id = `flake_${i}`
+      const label = '❄️ 커다란 눈꽃 · 클릭해서 받기'
+      this.addHitSphere(g, 0.55, 'target', id, label)
+      this.tagPickable(g, 'target', id, label)
+      this.activeGameGroup.add(g)
+      const t: FloatingTarget = {
+        id,
+        group: g,
+        basePos: new THREE.Vector3(),
+        phase: Math.random() * Math.PI * 2,
+        speed: 0.8 + Math.random() * 0.5,
+        radius: 0.45,
+        kind: 'flake',
+      }
+      this.placeFlake(t)
+      t.basePos.y -= Math.random() * 2.2
+      this.targets.push(t)
+    }
+  }
+
+  private placeFlake(t: FloatingTarget): void {
+    const x = (Math.random() - 0.5) * 9
+    const z = (Math.random() - 0.5) * 8 + 0.5
+    t.basePos.set(x, this.getTerrainHeight(x, z) + 3.2 + Math.random() * 1.2, z)
+  }
+
+  /** Sends a glistening fish arcing out of the water toward the angler. */
+  private launchFish(color: string): void {
+    if (!this.fishingBobber) return
+    const fish = new THREE.Group()
+    const skin = new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.35 })
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), skin)
+    body.scale.set(0.42, 0.72, 1.5)
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.15, 0.2, 4), skin)
+    tail.scale.set(0.2, 1, 1)
+    tail.rotation.x = Math.PI / 2
+    tail.position.z = -0.36
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.16, 4), skin)
+    fin.scale.set(0.16, 1, 1)
+    fin.position.y = 0.17
+    fish.add(body, tail, fin)
+    const eyeMat = new THREE.MeshStandardMaterial({ color: '#10151a', roughness: 0.1 })
+    for (const s of [-1, 1]) {
+      const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 10, 8), eyeMat)
+      eye.position.set(s * 0.066, 0.035, 0.2)
+      fish.add(eye)
+    }
+    fish.position.copy(this.fishingBobber.position)
+    this.activeGameGroup.add(fish)
+    this.leapingFish = { mesh: fish, from: fish.position.clone(), age: 0 }
+  }
+
+  /** Where to stand and what to look at for games tied to a place. */
+  public getStage(mode: NonNullable<WorldGameMode>): { stand: THREE.Vector3; look: THREE.Vector3; pitch: number } | null {
+    const v = (x: number, z: number) => new THREE.Vector3(x, 0, z)
+    switch (mode) {
+      case 'pebble':
+        return { stand: v(streamCenterX(SKIP_START_Z + 0.6) - 3.3, SKIP_START_Z + 0.6), look: v(streamCenterX(-16), -16), pitch: -0.2 }
+      case 'fishing':
+        return { stand: v(FISHING_X - 1.1, shorelineZ(FISHING_X) + 2.6), look: v(FISHING_X + 0.4, -20), pitch: -0.12 }
+      case 'kite':
+        return { stand: v(2.6, 1.2), look: v(7, -8), pitch: 0.16 }
+      case 'aurora':
+        return { stand: v(0, 3.4), look: v(0, -6), pitch: 0.12 }
+      case 'cloud_chime':
+        return { stand: v(0, 2.6), look: v(0, -5), pitch: 0 }
+      case 'rain_chime':
+        return { stand: v(-3.3, 2.4), look: v(-3.4, -3), pitch: -0.08 }
+      case 'mist_bell':
+        return { stand: v(-2.6, 1.4), look: v(-3.2, -3), pitch: -0.05 }
+      case 'snowman':
+        return { stand: v(-0.6, 5.6), look: v(-2.6, 3.4), pitch: -0.16 }
+      default:
+        return null
+    }
+  }
+
+  /** One-tap collecting: takes the nearest glowing target, so small moving things never need precise aim. */
+  public catchNextTarget(from: THREE.Vector3, cb: WorldMiniGameCallbacks): void {
+    const pool = this.targets.filter((t) => t.kind !== 'clover' || t.id === 'clover_lucky')
+    const near = pool.sort((a, b) => a.group.position.distanceToSquared(from) - b.group.position.distanceToSquared(from))[0]
+    if (near) this.handle3DClick({ kind: 'target', id: near.id, label: '', worldPos: near.group.position.clone() }, cb)
+  }
+
   private spawnPebblePreview(): void {
     // Glowing target ring on the mountain creek showing where stones will skip!
     const ring = new THREE.Mesh(
@@ -419,7 +544,7 @@ export class WorldMiniGameSystem {
       })
     )
     ring.rotation.x = -Math.PI / 2
-    ring.position.set(-1.5, this.getTerrainHeight(-1.5, -8.5) + 0.06, -8.5)
+    ring.position.set(streamCenterX(SKIP_START_Z - 4), CREEK_SURFACE_Y + 0.05, SKIP_START_Z - 4)
     this.activeGameGroup.add(ring)
   }
 
@@ -486,8 +611,8 @@ export class WorldMiniGameSystem {
   }
 
   private spawnFishingGame(): void {
-    const shoreX = 7.4
-    const shoreZ = 2.0
+    const shoreX = FISHING_X
+    const shoreZ = shorelineZ(FISHING_X) + 1.5
     const shoreY = this.getTerrainHeight(shoreX, shoreZ)
 
     const rodGroup = new THREE.Group()
@@ -502,9 +627,8 @@ export class WorldMiniGameSystem {
       new THREE.CylinderGeometry(0.014, 0.032, 3.1, 8),
       new THREE.MeshStandardMaterial({ color: '#c89e5a', roughness: 0.6 })
     )
-    pole.position.set(1.05, 1.4, 0.32)
-    pole.rotation.z = -0.78
-    pole.rotation.y = -0.25
+    pole.position.set(0, 1.35, -1.0)
+    pole.rotation.x = -0.82
     pole.castShadow = true
     rodGroup.add(stand, pole)
     this.fishingRodGroup = rodGroup
@@ -526,13 +650,13 @@ export class WorldMiniGameSystem {
     )
     tip.position.y = 0.2
     bobber.add(topHalf, botHalf, tip)
-    bobber.position.set(12.8, 0.05, 3.2)
+    bobber.position.set(shoreX, 0.05, shoreZ - 6)
     bobber.visible = false
     this.fishingBobber = bobber
     this.activeGameGroup.add(bobber)
 
     const lineGeo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(shoreX + 2.1, shoreY + 2.45, shoreZ + 0.6),
+      new THREE.Vector3(shoreX, shoreY + 2.4, shoreZ - 2.13),
       bobber.position.clone(),
     ])
     this.fishingLine = new THREE.Line(
@@ -1329,7 +1453,9 @@ export class WorldMiniGameSystem {
       this.spawnSparkleBurst(pos, '#7cff8a', 12)
       cb.onToast(`🍀 행운의 3D 네잎클로버를 발견했습니다! (${this.score}개)`)
       // Respawn clover field with a fresh lucky position
+      const found = this.score
       this.clearActiveGame()
+      this.score = found
       this.spawnCloverGame()
       if (this.score === 3 && !this.scenarioShownForMode.has('clover')) {
         this.scenarioShownForMode.add('clover')
@@ -1364,7 +1490,7 @@ export class WorldMiniGameSystem {
       this.spawnSparkleBurst(pos, '#ffb0cf', 12)
       target.basePos.set(
         -3.6 + Math.random() * 8.4,
-        this.getTerrainHeight(0, 0) + 1.2 + Math.random() * 1.8,
+        this.getTerrainHeight(0, 0) + 1.1 + Math.random() * 1.5,
         -3.8 + Math.random() * 8.2
       )
       if (this.score === 5 && !this.scenarioShownForMode.has('sakura')) {
@@ -1464,6 +1590,17 @@ export class WorldMiniGameSystem {
           ],
         })
       }
+      return
+    }
+
+    if (target.kind === 'flake') {
+      this.score += 1
+      cb.onScoreChange(this.score)
+      cb.onRecordBest('snowflakes', this.score)
+      cb.onPlayNote(CHIME_FREQS[this.score % CHIME_FREQS.length] * 1.5)
+      this.spawnSparkleBurst(pos, '#d8f2ff', 12)
+      this.placeFlake(target)
+      if (this.score === 6) cb.onToast('❄️ 눈꽃 6송이! 손바닥 위에서 모두 다른 모양으로 반짝입니다')
       return
     }
 
@@ -1571,9 +1708,9 @@ export class WorldMiniGameSystem {
       this.activePebble = null
     }
     const skips = Math.max(2, Math.min(8, Math.round(2 + accuracy01 * 6.2)))
-    const startX = -1.6
-    const startZ = -5.4
-    const waterY = this.getTerrainHeight(startX, -8.5) + 0.08
+    const startZ = SKIP_START_Z
+    const startX = streamCenterX(startZ) - 1.6
+    const waterY = CREEK_SURFACE_Y + 0.02
 
     const mesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.11, 0),
@@ -1587,7 +1724,7 @@ export class WorldMiniGameSystem {
     this.activePebble = {
       mesh,
       pos: mesh.position.clone(),
-      vel: new THREE.Vector3((Math.random() - 0.5) * 1.1, 1.8, -4.8 - accuracy01 * 2.4),
+      vel: new THREE.Vector3(0, 1.1, -5.6 - accuracy01 * 3.2),
       bouncesLeft: skips,
       totalSkips: skips,
       waterY,
@@ -1632,7 +1769,11 @@ export class WorldMiniGameSystem {
     this.fishingBiteTimer = 1.6 + Math.random() * 1.4
     this.fishingBobber.visible = true
     this.fishingLine.visible = true
-    this.fishingBobber.position.set(12.6 + (Math.random() - 0.5) * 1.2, 0.06, 2.8 + (Math.random() - 0.5) * 1.2)
+    this.fishingBobber.position.set(
+      FISHING_X + (Math.random() - 0.5) * 2.4,
+      0.06,
+      shorelineZ(FISHING_X) - 5 - Math.random() * 2.5
+    )
     this.spawnExpandingRing(this.fishingBobber.position, '#a6eeff')
     cb.onFishingPhase('casting')
     cb.onPlayNote(392)
@@ -1648,12 +1789,17 @@ export class WorldMiniGameSystem {
       this.fishingBobber.visible = false
     }
     if (this.fishingLine) this.fishingLine.visible = false
+    if (this.fishingRodGroup) this.fishingRodGroup.rotation.z = 0
     this.score += 1
+    this.launchFish(cb.onCatchFish())
     cb.onScoreChange(this.score)
     cb.onRecordBest('beach', this.score)
     cb.onPlayNote(523.25)
     window.setTimeout(() => cb.onPlayNote(783.99), 120)
 
+    // The bottle and shell story belongs to the first catch of a visit; after that it's about the fish
+    if (this.scenarioShownForMode.has('fishing')) return
+    this.scenarioShownForMode.add('fishing')
     cb.onTriggerScenario({
       id: 'fishing_scenario',
       emoji: '🎣',
@@ -1860,6 +2006,15 @@ export class WorldMiniGameSystem {
           t.basePos.y + Math.sin(elapsed * 2.1 + t.phase) * 0.34,
           t.basePos.z + Math.cos(elapsed * t.speed * 0.85 + t.phase) * t.radius
         )
+      } else if (t.kind === 'flake') {
+        t.basePos.y -= dt * 0.42 * t.speed
+        if (t.basePos.y < this.getTerrainHeight(t.basePos.x, t.basePos.z) + 0.35) this.placeFlake(t)
+        t.group.position.set(
+          t.basePos.x + Math.sin(elapsed * 0.8 + t.phase) * t.radius,
+          t.basePos.y,
+          t.basePos.z + Math.cos(elapsed * 0.6 + t.phase) * t.radius
+        )
+        t.group.rotation.set(Math.sin(elapsed * 0.7 + t.phase) * 0.5, elapsed * 0.8 + t.phase, 0)
       } else if (t.kind === 'clover') {
         t.group.rotation.y = Math.sin(elapsed * 1.4 + t.phase) * 0.14
       } else if (t.kind === 'petal') {
@@ -1895,6 +2050,8 @@ export class WorldMiniGameSystem {
       const p = this.activePebble
       p.vel.y -= 9.5 * dt
       p.pos.addScaledVector(p.vel, dt)
+      // The stone rides the bend of the creek
+      p.pos.x += (streamCenterX(p.pos.z) - p.pos.x) * Math.min(1, dt * 2.2)
       p.mesh.position.copy(p.pos)
       p.mesh.rotation.y += dt * 14
       if (p.pos.y <= p.waterY) {
@@ -1902,8 +2059,8 @@ export class WorldMiniGameSystem {
         this.spawnExpandingRing(p.pos, '#a6ecff')
         if (p.bouncesLeft > 1) {
           p.bouncesLeft -= 1
-          p.vel.y = 2.0 + p.bouncesLeft * 0.26
-          p.vel.z *= 0.88
+          p.vel.y = 1.15 + p.bouncesLeft * 0.2
+          p.vel.z *= 0.92
           cb.onPlayNote(360 + (p.totalSkips - p.bouncesLeft) * 65, 0.35)
         } else {
           p.done = true
@@ -1975,12 +2132,22 @@ export class WorldMiniGameSystem {
         this.fishingBobber.position.y = 0.08 + Math.sin(elapsed * 3.2) * 0.05
         if (this.fishingBiteTimer <= 0) {
           this.fishingState = 'bite'
+          this.fishingBiteTimer = BITE_WINDOW
           cb.onFishingPhase('bite')
           cb.onPlayNote(659.25)
           this.spawnExpandingRing(this.fishingBobber.position, '#fff299')
         }
       } else if (this.fishingState === 'bite') {
         this.fishingBobber.position.y = -0.06 + Math.sin(elapsed * 18) * 0.14
+        this.fishingBiteTimer -= dt
+        if (this.fishingBiteTimer <= 0) {
+          this.fishingState = 'idle'
+          this.fishingBobber.visible = false
+          this.fishingLine.visible = false
+          if (this.fishingRodGroup) this.fishingRodGroup.rotation.z = 0
+          cb.onFishingPhase('idle')
+          cb.onToast('🌊 아쉽게 놓쳤어요 · 찌가 출렁일 때 바로 당겨 보세요')
+        }
         if (this.fishingRodGroup) {
           this.fishingRodGroup.rotation.z = Math.sin(elapsed * 16) * 0.09 - 0.08
         }
@@ -1995,6 +2162,24 @@ export class WorldMiniGameSystem {
       const attr = this.fishingLine.geometry.getAttribute('position') as THREE.BufferAttribute
       attr.setXYZ(1, this.fishingBobber.position.x, this.fishingBobber.position.y + 0.16, this.fishingBobber.position.z)
       attr.needsUpdate = true
+    }
+
+    if (this.leapingFish) {
+      const f = this.leapingFish
+      f.age += dt
+      const t = Math.min(1, f.age / 1.05)
+      f.mesh.position.set(
+        THREE.MathUtils.lerp(f.from.x, FISHING_X - 0.8, t),
+        f.from.y + Math.sin(t * Math.PI) * 2.7 + t * 0.6,
+        THREE.MathUtils.lerp(f.from.z, shorelineZ(FISHING_X) + 1.8, t)
+      )
+      f.mesh.rotation.set(-1.1 + t * 2.4, Math.sin(f.age * 26) * 0.4, 0)
+      if (t >= 1) {
+        this.spawnSparkleBurst(f.mesh.position, '#cfefff', 12)
+        this.activeGameGroup.remove(f.mesh)
+        disposeObjectTree(f.mesh)
+        this.leapingFish = null
+      }
     }
 
     // 5. Active 3D Aurora Resonance Crystal Spin

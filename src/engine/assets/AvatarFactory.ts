@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { contactShadow } from '../gear/modelKit'
 import { DEFAULT_CAMPER_OUTFIT, type CamperOutfit } from '../../config/wardrobeCatalog'
 import type { SnowmanStyle } from '../../store/gameStore'
 import { disposeObjectTree } from '../biomes/paletteHelper'
@@ -114,18 +115,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   })
 
   // Soft contact shadow disc right under the boots for grounded diorama look
-  const shadowDisc = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.95, 0.95),
-    new THREE.MeshBasicMaterial({
-      color: '#101512',
-      alphaMap: tex.softGlowMap,
-      transparent: true,
-      opacity: 0.36,
-      depthWrite: false,
-    })
-  )
-  shadowDisc.rotation.x = -Math.PI / 2
-  shadowDisc.position.y = 0.015
+  const shadowDisc = contactShadow(0.42, 0.36, 0.55)
   root.add(shadowDisc)
 
   const bodyPivot = new THREE.Group()
@@ -759,6 +749,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   syncOutfitMaterialsAndVisibility(false, false)
 
   let walkPhase = 0
+  let packOff = false
   let blinkClock = 0
 
   return {
@@ -807,6 +798,15 @@ export function createCamperAvatar(): CamperAvatarHandle {
       scarfTailPivot.rotation.z = Math.cos(elapsed * 2.1) * 0.08
       mugPivot.rotation.z = Math.sin(elapsed * 3.4) * (moveSpeed > 0.15 ? 0.35 : 0.06)
 
+      // Set the pack down while seated so it never pokes through the backrest
+      if (isSeated !== packOff) {
+        packOff = isSeated
+        syncOutfitMaterialsAndVisibility(showRaincoat, isSpaceBiome)
+      }
+      if (packOff) {
+        backpackGroup.visible = false
+        miniPackGroup.visible = false
+      }
       if (isSeated) {
         bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, -0.26, Math.min(1, dt * 10))
         leftLegObj.pivot.rotation.x = THREE.MathUtils.lerp(leftLegObj.pivot.rotation.x, -1.35, Math.min(1, dt * 10))

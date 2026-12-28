@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { contactShadow } from './gear/modelKit'
+import { growFur } from './render/fur'
 import type { AnimalBehaviorMode, FireColorMode } from '../store/gameStore'
 import { disposeObjectTree } from './biomes/paletteHelper'
 import type { WeatherType } from './biomes/types'
@@ -484,65 +486,55 @@ function buildVisitorRig(biomeId: string): AnimalRig {
   let baseBodyY = 0
 
   // Soft contact shadow disc on ground so animal feels firmly grounded
-  const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 18),
-    new THREE.MeshBasicMaterial({
-      color: '#0e141c',
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-    })
-  )
-  shadowDisc.rotation.x = -Math.PI / 2
-  shadowDisc.position.y = 0.025
+  const shadowDisc = contactShadow(0.55, 0.55, 0.45)
   root.add(shadowDisc)
 
   if (biomeId === 'mountain') {
     // Adorable Red Fox (토리) with pink inner ears & forest camp bandana
-    const orange = new THREE.MeshStandardMaterial({ color: '#df6c34', roughness: 0.82 })
+    const orange = new THREE.MeshStandardMaterial({ color: '#d9824a', roughness: 0.82 })
     const cream = new THREE.MeshStandardMaterial({ color: '#f9eedb', roughness: 0.86 })
     const pinkInner = new THREE.MeshStandardMaterial({ color: '#f5b3b8', roughness: 0.82 })
     const bandanaMat = new THREE.MeshStandardMaterial({ color: '#397358', roughness: 0.84 })
     const dark = new THREE.MeshStandardMaterial({ color: '#2b221e', roughness: 0.8 })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 8, 12), orange)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 10, 22), orange)
     body.rotation.x = Math.PI / 2
     body.position.set(0, 0.36, 0)
     body.castShadow = true
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), cream)
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 14), cream)
     chest.position.set(0, 0.34, 0.23)
-    const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 6, 16), bandanaMat)
+    const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 10, 28), bandanaMat)
     bandana.rotation.x = Math.PI / 2 + 0.28
     bandana.position.set(0, 0.44, 0.25)
     bodyGroup.add(body, chest, bandana)
 
     headGroup.position.set(0, 0.56, 0.34)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), orange)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), orange)
     head.castShadow = true
-    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 10), cream)
+    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 18), cream)
     snout.rotation.x = Math.PI / 2
     snout.position.set(0, -0.04, 0.21)
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), dark)
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 20, 14), dark)
     nose.position.set(0, -0.03, 0.34)
     for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.24, 6), orange)
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.24, 18), orange)
       ear.position.set(sx * 0.12, 0.23, -0.02)
       ear.rotation.z = sx * -0.15
-      const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 6), pinkInner)
+      const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 18), pinkInner)
       earIn.position.set(sx * 0.12, 0.22, 0.012)
       earIn.rotation.z = sx * -0.15
       headGroup.add(ear, earIn)
     }
     headGroup.add(head, snout, nose)
-    addCuteEyes(headGroup, 0.095, 0.04, 0.185, 0.026)
+    addCuteEyes(headGroup, 0.105, 0.045, 0.232, 0.034)
     bodyGroup.add(headGroup)
 
     const tail = new THREE.Group()
     tail.position.set(0, 0.38, -0.3)
-    const tailBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.34, 6, 10), orange)
+    const tailBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.34, 10, 22), orange)
     tailBase.rotation.x = -0.82
     tailBase.position.set(0, 0.14, -0.18)
-    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), cream)
+    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), cream)
     tailTip.position.set(0, 0.29, -0.35)
     tail.add(tailBase, tailTip)
     tailGroup = tail
@@ -556,13 +548,17 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const legPivot = new THREE.Group()
       legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.26, 8), dark)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.26, 18), dark)
       leg.position.y = -0.13
       leg.castShadow = true
       legPivot.add(leg)
       limbs.push(legPivot)
       bodyGroup.add(legPivot)
     }
+    growFur(bodyGroup, [
+      { material: orange, length: 0.042, density: 190 },
+      { material: cream, length: 0.046, density: 180 },
+    ])
   } else if (biomeId === 'beach') {
     // Baby Sea Turtle (코코) with sculpted hexagonal shell scutes
     const shellMat = new THREE.MeshStandardMaterial({ color: '#2b7d64', roughness: 0.65 })
@@ -571,13 +567,13 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     const skinMat = new THREE.MeshStandardMaterial({ color: '#7cc28f', roughness: 0.74 })
 
     const shell = new THREE.Mesh(
-      new THREE.SphereGeometry(0.37, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.SphereGeometry(0.37, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
       shellMat
     )
     shell.scale.set(1.0, 0.65, 1.2)
     shell.position.y = 0.18
     shell.castShadow = true
-    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 18), rimMat)
+    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 10, 28), rimMat)
     shellRim.rotation.x = Math.PI / 2
     shellRim.scale.set(1.0, 1.18, 1.0)
     shellRim.position.y = 0.18
@@ -597,8 +593,26 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       bodyGroup.add(scute)
     }
 
+    // A ring of marginal plates and freckled skin
+    for (let i = 0; i < 14; i++) {
+      const a = (i / 14) * Math.PI * 2
+      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.066, 0.03, 6), scuteMat)
+      plate.position.set(Math.cos(a) * 0.315, 0.275, Math.sin(a) * 0.378)
+      plate.rotation.set(Math.sin(a) * 0.95, 0, -Math.cos(a) * 0.95)
+      bodyGroup.add(plate)
+    }
+    const freckleMat = new THREE.MeshStandardMaterial({ color: '#4f9a72', roughness: 0.8 })
+    for (let i = 0; i < 9; i++) {
+      const a = i * 2.4
+      const r = 0.05 + (i % 3) * 0.035
+      const freckle = new THREE.Mesh(new THREE.SphereGeometry(0.018 + (i % 2) * 0.007, 8, 6), freckleMat)
+      freckle.position.set(Math.cos(a) * r, Math.sqrt(0.165 ** 2 - r * r) - 0.006, Math.sin(a) * r - 0.02)
+      freckle.scale.y = 0.4
+      headGroup.add(freckle)
+    }
+
     headGroup.position.set(0, 0.27, 0.46)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), skinMat)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 20, 14), skinMat)
     head.castShadow = true
     headGroup.add(head)
     addCuteEyes(headGroup, 0.08, 0.04, 0.135, 0.025)
@@ -612,7 +626,9 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const finPivot = new THREE.Group()
       finPivot.position.set(fx, 0.12, fz)
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.16), skinMat)
+      const fin = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 14), skinMat)
+      fin.scale.set(1.15, 0.2, 0.55)
+      fin.position.x = Math.sign(fx) * 0.07
       fin.rotation.y = ry
       fin.castShadow = true
       finPivot.add(fin)
@@ -627,16 +643,16 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     const antlerMat = new THREE.MeshStandardMaterial({ color: '#8f6545', roughness: 0.84 })
     const hoofMat = new THREE.MeshStandardMaterial({ color: '#3b2b22', roughness: 0.72 })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.48, 8, 12), coat)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.48, 10, 22), coat)
     body.rotation.x = Math.PI / 2
     body.position.set(0, 0.52, 0)
     body.castShadow = true
 
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), cream)
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), cream)
     belly.scale.set(0.92, 0.76, 1.38)
     belly.position.set(0, 0.46, 0.04)
 
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.34, 10), coat)
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.34, 18), coat)
     neck.position.set(0, 0.72, 0.24)
     neck.rotation.x = 0.26
     neck.castShadow = true
@@ -651,7 +667,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       [-0.06, 0.7, -0.22],
     ]
     for (const [sx, sy, sz] of spotCoords) {
-      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), cream)
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.036, 20, 14), cream)
       spot.scale.set(1, 0.45, 1.15)
       spot.position.set(sx, sy, sz)
       bodyGroup.add(spot)
@@ -659,21 +675,21 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     bodyGroup.add(body, belly, neck)
 
     headGroup.position.set(0, 0.9, 0.32)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 14, 12), coat)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 14), coat)
     head.castShadow = true
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8), cream)
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.098, 20, 14), cream)
     muzzle.scale.set(0.92, 0.75, 1.35)
     muzzle.position.set(0, -0.04, 0.16)
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), hoofMat)
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 20, 14), hoofMat)
     nose.position.set(0, -0.02, 0.275)
 
     // Graceful oval deer ears with blush-pink interiors + tiny velvet antlers
     for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), coat)
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 14), coat)
       ear.scale.set(0.55, 1.45, 0.45)
       ear.position.set(sx * 0.18, 0.14, -0.02)
       ear.rotation.z = sx * -0.58
-      const earIn = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), pink)
+      const earIn = new THREE.Mesh(new THREE.SphereGeometry(0.052, 20, 14), pink)
       earIn.scale.set(0.45, 1.25, 0.3)
       earIn.position.set(sx * 0.18, 0.14, 0.015)
       earIn.rotation.z = sx * -0.58
@@ -693,13 +709,13 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     blossomGroup.rotation.set(0.35, 0.2, -0.2)
     for (let p = 0; p < 5; p++) {
       const a = (p / 5) * Math.PI * 2
-      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), pink)
+      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.036, 20, 14), pink)
       pet.scale.set(1, 0.45, 1.25)
       pet.position.set(Math.cos(a) * 0.034, 0, Math.sin(a) * 0.034)
       blossomGroup.add(pet)
     }
     const center = new THREE.Mesh(
-      new THREE.SphereGeometry(0.022, 8, 6),
+      new THREE.SphereGeometry(0.022, 20, 14),
       new THREE.MeshBasicMaterial({ color: '#ffe58a' })
     )
     blossomGroup.add(center)
@@ -711,7 +727,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     // Fluffy white fawn tail
     const tail = new THREE.Group()
     tail.position.set(0, 0.56, -0.34)
-    const tMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), cream)
+    const tMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 20, 14), cream)
     tMesh.scale.set(0.85, 1.25, 0.85)
     tMesh.position.set(0, 0.05, -0.05)
     tail.add(tMesh)
@@ -727,15 +743,19 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const legPivot = new THREE.Group()
       legPivot.position.set(lx, 0.42, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.03, 0.36, 8), coat)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.03, 0.36, 18), coat)
       leg.position.y = -0.18
       leg.castShadow = true
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.07, 8), hoofMat)
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.07, 18), hoofMat)
       hoof.position.y = -0.38
       legPivot.add(leg, hoof)
       limbs.push(legPivot)
       bodyGroup.add(legPivot)
     }
+    growFur(bodyGroup, [
+      { material: coat, length: 0.02, density: 240 },
+      { material: cream, length: 0.024, density: 230 },
+    ])
   } else if (biomeId === 'cloud-sea') {
     // Fluffy Cloud Sheep (뭉게) WITH ARTICULATED LUMINOUS 3D ANGEL WINGS & GOLDEN HALO!!
     isHopper = true
@@ -773,12 +793,12 @@ function buildVisitorRig(biomeId: string): AnimalRig {
 
     // Cute sky-blue ribbon collar + golden neck bell
     const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(0.18, 0.025, 6, 16),
+      new THREE.TorusGeometry(0.18, 0.025, 10, 28),
       new THREE.MeshStandardMaterial({ color: '#8ad4ff', roughness: 0.6 })
     )
     collar.rotation.x = Math.PI / 2 + 0.25
     collar.position.set(0, 0.5, 0.26)
-    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), horn)
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), horn)
     bell.position.set(0, 0.42, 0.38)
     bodyGroup.add(collar, bell)
 
@@ -788,7 +808,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       pivot.position.set(side * 0.26, 0.64, -0.02)
 
       // Upper arch shoulder pad
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), wingFeatherMat)
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), wingFeatherMat)
       shoulder.scale.set(1.2, 0.65, 0.8)
       shoulder.position.set(side * 0.08, 0.04, 0)
       pivot.add(shoulder)
@@ -819,18 +839,18 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     bodyGroup.add(wingL, wingR)
 
     headGroup.position.set(0, 0.58, 0.36)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), face)
-    const woolBang = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), wool)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), face)
+    const woolBang = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), wool)
     woolBang.position.set(0, 0.16, 0.06)
-    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 8), horn)
+    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 18), horn)
     hL.position.set(-0.11, 0.2, -0.01)
     hL.rotation.z = 0.32
-    const hR = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 8), horn)
+    const hR = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 18), horn)
     hR.position.set(0.11, 0.2, -0.01)
     hR.rotation.z = -0.32
 
     // Radiant Floating Golden Angel Halo above Mungge's head!
-    const angelHalo = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.02, 8, 24), haloMat)
+    const angelHalo = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.02, 10, 28), haloMat)
     angelHalo.rotation.x = Math.PI / 2
     angelHalo.position.set(0, 0.36, -0.01)
     halo = angelHalo
@@ -839,7 +859,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     addCuteEyes(headGroup, 0.085, 0.03, 0.17, 0.026)
     bodyGroup.add(headGroup)
 
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), wool)
+    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), wool)
     fluffyTail.position.set(0, 0.48, -0.44)
     tailGroup = fluffyTail
     bodyGroup.add(fluffyTail)
@@ -852,12 +872,13 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const legPivot = new THREE.Group()
       legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 8), hoof)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 18), hoof)
       leg.position.y = -0.12
       legPivot.add(leg)
       limbs.push(legPivot)
       bodyGroup.add(legPivot)
     }
+    growFur(bodyGroup, [{ material: wool, length: 0.075, density: 105, curl: 1 }])
   } else if (biomeId === 'antarctica') {
     // Curious Baby Emperor Penguin (포포) with golden ear patches & cozy knit scarf tail
     const dark = new THREE.MeshStandardMaterial({ color: '#273547', roughness: 0.76 })
@@ -866,12 +887,12 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     const beak = new THREE.MeshStandardMaterial({ color: '#f59c42', roughness: 0.56 })
     const scarf = new THREE.MeshStandardMaterial({ color: '#e0584a', roughness: 0.82 })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.4, 10, 14), dark)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.4, 10, 22), dark)
     body.position.y = 0.44
     body.castShadow = true
-    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.32, 10, 12), white)
+    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.32, 10, 22), white)
     belly.position.set(0, 0.43, 0.12)
-    const cozyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.052, 8, 16), scarf)
+    const cozyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.052, 10, 28), scarf)
     cozyScarf.rotation.x = Math.PI / 2
     cozyScarf.position.y = 0.62
     const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.032), scarf)
@@ -880,12 +901,12 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     bodyGroup.add(body, belly, cozyScarf, scarfTail)
 
     headGroup.position.set(0, 0.76, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), dark)
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 8), beak)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), dark)
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 18), beak)
     nose.rotation.x = Math.PI / 2
     nose.position.set(0, -0.02, 0.24)
     for (const sx of [-1, 1]) {
-      const earPatch = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), goldPatch)
+      const earPatch = new THREE.Mesh(new THREE.SphereGeometry(0.058, 20, 14), goldPatch)
       earPatch.scale.set(0.55, 1.1, 0.9)
       earPatch.position.set(sx * 0.175, -0.02, 0.05)
       headGroup.add(earPatch)
@@ -911,6 +932,10 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       limbs.push(footPivot)
       bodyGroup.add(footPivot)
     }
+    growFur(bodyGroup, [
+      { material: dark, length: 0.014, density: 260 },
+      { material: white, length: 0.016, density: 250 },
+    ])
   } else {
     // Adorable Astronaut Moon Rabbit (달토끼 루나) with golden chest star emblem & glossy visor
     isHopper = true
@@ -936,34 +961,34 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       metalness: 0.32,
     })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 8, 12), suit)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 10, 22), suit)
     body.position.y = 0.44
     body.castShadow = true
     const starBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), starBadgeMat)
     starBadge.position.set(0, 0.48, 0.21)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 8, 18), collar)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 10, 28), collar)
     ring.rotation.x = Math.PI / 2
     ring.position.y = 0.64
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), fur)
+    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 14), fur)
     fluffyTail.position.set(0, 0.36, -0.24)
     tailGroup = fluffyTail
     bodyGroup.add(body, starBadge, ring, fluffyTail)
 
     headGroup.position.set(0, 0.84, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), fur)
-    const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 6, 8), fur)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), fur)
+    const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 10, 22), fur)
     earL.position.set(-0.085, 0.3, 0)
     earL.rotation.z = 0.16
-    const earR = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 6, 8), fur)
+    const earR = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 10, 22), fur)
     earR.position.set(0.085, 0.3, 0)
     earR.rotation.z = -0.16
-    const innerL = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 4, 6), pinkEar)
+    const innerL = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 10, 22), pinkEar)
     innerL.position.set(-0.085, 0.3, 0.032)
     innerL.rotation.z = 0.16
-    const innerR = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 4, 6), pinkEar)
+    const innerR = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 10, 22), pinkEar)
     innerR.position.set(0.085, 0.3, 0.032)
     innerR.rotation.z = -0.16
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), glass)
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), glass)
     helmet.position.set(0, 0.1, 0)
     headGroup.add(head, earL, earR, innerL, innerR, helmet)
     addCuteEyes(headGroup, 0.075, 0.02, 0.165, 0.024)
@@ -972,20 +997,21 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     for (const side of [-1, 1]) {
       const footPivot = new THREE.Group()
       footPivot.position.set(side * 0.11, 0.16, 0.02)
-      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.12, 4, 6), fur)
+      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.12, 10, 22), fur)
       foot.rotation.x = Math.PI / 2
       foot.position.y = -0.08
       footPivot.add(foot)
       limbs.push(footPivot)
       bodyGroup.add(footPivot)
     }
+    growFur(bodyGroup, [{ material: fur, length: 0.028, density: 220 }])
   }
 
   root.add(bodyGroup)
 
   // Forgiving invisible hit sphere so clicking/tapping moving animals feels effortless on desktop & mobile
   const hitSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.95, 10, 8),
+    new THREE.SphereGeometry(0.95, 20, 14),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   )
   hitSphere.position.y = 0.65
@@ -1026,8 +1052,8 @@ function buildSnackMesh(snackId: SnackId): THREE.Group {
   const accMat = new THREE.MeshStandardMaterial({ color: spec.accent, roughness: 0.6 })
 
   if (snackId === 'marshmallow') {
-    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 10), mainMat)
-    const toastTop = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.04, 10), accMat)
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.18, 18), mainMat)
+    const toastTop = new THREE.Mesh(new THREE.CylinderGeometry(0.112, 0.112, 0.04, 18), accMat)
     toastTop.position.y = 0.06
     g.add(m, toastTop)
   } else if (snackId === 'forest_berry') {
@@ -1036,26 +1062,26 @@ function buildSnackMesh(snackId: SnackId): THREE.Group {
       [-0.08, 0.05, 0.06],
       [0.08, 0.06, -0.05],
     ]) {
-      const b = new THREE.Mesh(new THREE.SphereGeometry(0.075, 8, 6), mainMat)
+      const b = new THREE.Mesh(new THREE.SphereGeometry(0.075, 20, 14), mainMat)
       b.position.set(bx, by, bz)
       g.add(b)
     }
-    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.05, 5), accMat)
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.05, 18), accMat)
     leaf.position.y = 0.15
     g.add(leaf)
   } else if (snackId === 'sakura_wagashi') {
     for (let i = 0; i < 5; i++) {
       const a = (i / 5) * Math.PI * 2
-      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mainMat)
+      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.065, 20, 14), mainMat)
       pet.scale.set(1, 0.65, 1)
       pet.position.set(Math.cos(a) * 0.06, 0.08, Math.sin(a) * 0.06)
       g.add(pet)
     }
-    const center = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), accMat)
+    const center = new THREE.Mesh(new THREE.SphereGeometry(0.048, 20, 14), accMat)
     center.position.y = 0.11
     g.add(center)
   } else if (snackId === 'fish_treat') {
-    const fishBody = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mainMat)
+    const fishBody = new THREE.Mesh(new THREE.SphereGeometry(0.1, 20, 14), mainMat)
     fishBody.scale.set(0.65, 0.72, 1.65)
     fishBody.position.y = 0.09
     const tail = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.12, 4), accMat)
@@ -1069,14 +1095,14 @@ function buildSnackMesh(snackId: SnackId): THREE.Group {
       emissiveIntensity: 0.7,
       roughness: 0.45,
     })
-    const mochi = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 8), glowMat)
+    const mochi = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), glowMat)
     mochi.scale.set(1.15, 0.65, 1.15)
     mochi.position.y = 0.09
     g.add(mochi)
   } else {
     const item = new THREE.Mesh(new THREE.DodecahedronGeometry(0.12, 1), mainMat)
     item.position.y = 0.11
-    const accent = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), accMat)
+    const accent = new THREE.Mesh(new THREE.SphereGeometry(0.05, 20, 14), accMat)
     accent.position.set(0, 0.21, 0)
     g.add(item, accent)
   }

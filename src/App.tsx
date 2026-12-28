@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ActivityPanel } from './components/ActivityPanel'
+import { CampMoments, CampProgress } from './components/CampProgress'
 import { GearDock } from './components/GearDock'
 import { Modals } from './components/Modals'
 import { PhotoOverlay } from './components/PhotoOverlay'
@@ -9,6 +10,7 @@ import { VirtualJoystick } from './components/VirtualJoystick'
 import { ZenCompanionOverlay } from './components/ZenCompanionOverlay'
 import { CampEngine } from './engine/CampEngine'
 import { useGameStore } from './store/gameStore'
+import { startProgression } from './store/progressStore'
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -23,7 +25,8 @@ export function App() {
   const toast = useGameStore((s) => s.toast)
 
   const enterWorld = useGameStore((s) => s.enterWorld)
-  const setAudioUnlocked = useGameStore((s) => s.setAudioUnlocked)
+  const audioUnlocked = useGameStore((s) => s.audioUnlocked)
+  const audioMuted = useGameStore((s) => s.audioMuted)
   const setZenAutoOrbit = useGameStore((s) => s.setZenAutoOrbit)
   const showToast = useGameStore((s) => s.showToast)
 
@@ -38,10 +41,10 @@ export function App() {
     }
   }, [])
 
+  useEffect(() => startProgression(), [])
+
   const handleStart = (biomeId: string) => {
-    if (engineRef.current?.audio.unlock()) {
-      setAudioUnlocked(true)
-    }
+    engineRef.current?.audio.unlock()
     enterWorld(biomeId)
   }
 
@@ -78,6 +81,18 @@ export function App() {
             onToggleZenMode={() => setZenMode(true)}
             onOpenVisitor={() => engineRef.current?.openVisitorInteraction()}
           />
+          <CampProgress onCallShower={() => engineRef.current?.callMeteorShower()} />
+          <CampMoments />
+          {!audioUnlocked && !audioMuted && !activeActivity && (
+            <button
+              id="btn-audio-unlock"
+              type="button"
+              className="audio-unlock-badge glass-strong"
+              onClick={() => engineRef.current?.audio.unlock()}
+            >
+              🔈 한 번 탭하면 자연의 소리가 켜져요
+            </button>
+          )}
           <ActivityPanel
             onInteract={() => engineRef.current?.triggerNearbyInteraction()}
             onCelebrateVisitor={() => engineRef.current?.celebrateVisitor()}
@@ -105,9 +120,6 @@ export function App() {
             onQuickSetup={() => engineRef.current?.applyRecommendedPreset()}
             onConfirmPlacement={() => engineRef.current?.confirmSelectedGearPlacement()}
           />
-          <div className="controls-hint">
-            WASD/조이스틱/지면클릭 이동 · 장비·3D오브제 클릭 상호작용 / 우클릭·길게누르기 수납 · 동물 클릭/E 교감 · V 시점 · P 포토
-          </div>
         </>
       )}
 
@@ -124,7 +136,7 @@ export function App() {
       {hasEnteredWorld && <Modals />}
 
       {toast && (
-        <div key={toast.id} className="toast-pill glass-strong" role="status">
+        <div key={toast.id} className={`toast-pill glass-strong ${activeActivity === 'biome_game' ? 'low' : ''}`} role="status">
           {toast.message}
         </div>
       )}
