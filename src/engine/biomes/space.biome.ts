@@ -178,16 +178,26 @@ export const spaceBiome: BiomePlugin = {
     earthGroup.position.set(-10, 26, -70)
 
     const earthMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(17.5, 42, 32),
+      new THREE.SphereGeometry(17.5, 48, 36),
       new THREE.MeshStandardMaterial({
         map: textures.earthAlbedo,
-        roughness: 0.58,
-        metalness: 0.04,
+        roughness: 0.56,
+        metalness: 0.05,
         emissive: '#1e528a',
         emissiveIntensity: 0.52,
       })
     )
-    earthGroup.add(earthMesh)
+    const earthCloudMesh = new THREE.Mesh(
+      new THREE.SphereGeometry(17.85, 42, 32),
+      new THREE.MeshStandardMaterial({
+        map: textures.earthClouds,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.9,
+        depthWrite: false,
+      })
+    )
+    earthGroup.add(earthMesh, earthCloudMesh)
 
     const earthHaloMat = new THREE.ShaderMaterial({
       transparent: true,
@@ -209,36 +219,55 @@ export const spaceBiome: BiomePlugin = {
         varying vec3 vViewDir;
         void main() {
           float rim = pow(clamp(1.0 + dot(vNormal, vViewDir), 0.0, 1.0), 3.0);
-          gl_FragColor = vec4(0.32, 0.72, 1.0, rim * 0.9);
+          gl_FragColor = vec4(0.32, 0.72, 1.0, rim * 0.92);
         }
       `,
     })
-    const earthHalo = new THREE.Mesh(new THREE.SphereGeometry(17.5, 32, 24), earthHaloMat)
+    const earthHalo = new THREE.Mesh(new THREE.SphereGeometry(18.2, 32, 24), earthHaloMat)
     earthGroup.add(earthHalo)
     group.add(earthGroup)
 
-    // 3. Distant Ringed Planet (Saturn-like amber gas giant)
+    // 3. Distant Banded Ringed Planet (Saturn with translucent Cassini-gap ring shader!)
     const saturnGroup = new THREE.Group()
     saturnGroup.position.set(42, 34, -84)
     saturnGroup.rotation.z = 0.38
     const saturnBody = new THREE.Mesh(
-      new THREE.SphereGeometry(6.8, 28, 20),
+      new THREE.SphereGeometry(6.8, 32, 24),
       new THREE.MeshStandardMaterial({
-        color: '#e0bc86',
+        map: textures.saturnBands,
         emissive: '#593d1c',
-        emissiveIntensity: 0.3,
-        roughness: 0.75,
+        emissiveIntensity: 0.32,
+        roughness: 0.7,
       })
     )
-    const saturnRing = new THREE.Mesh(
-      new THREE.RingGeometry(9.2, 15.2, 48),
-      new THREE.MeshBasicMaterial({
-        color: '#e8cfa6',
-        transparent: true,
-        opacity: 0.55,
-        side: THREE.DoubleSide,
-      })
-    )
+    const saturnRingMat = new THREE.ShaderMaterial({
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        varying vec3 vPos;
+        void main() {
+          vUv = uv;
+          vPos = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        varying vec3 vPos;
+        void main() {
+          float r = length(vPos.xy);
+          float t = clamp((r - 9.0) / 6.5, 0.0, 1.0);
+          // Cassini division gap around t = 0.62
+          float cassini = 1.0 - smoothstep(0.58, 0.61, t) * (1.0 - smoothstep(0.66, 0.70, t));
+          float bands = 0.65 + 0.35 * sin(t * 42.0);
+          float edge = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.92, 1.0, t));
+          vec3 col = mix(vec3(0.78, 0.66, 0.48), vec3(0.96, 0.88, 0.72), bands);
+          gl_FragColor = vec4(col, edge * cassini * 0.68);
+        }
+      `,
+    })
+    const saturnRing = new THREE.Mesh(new THREE.RingGeometry(9.0, 15.5, 64), saturnRingMat)
     saturnRing.rotation.x = Math.PI / 2 - 0.18
     saturnGroup.add(saturnBody, saturnRing)
     group.add(saturnGroup)
@@ -278,7 +307,7 @@ export const spaceBiome: BiomePlugin = {
     nebula.rotation.z = -0.18
     group.add(nebula)
 
-    // 5. Glowing Lunar Crystal Clusters & Moon Boulders
+    // 5. Glowing Lunar Crystal Clusters, Moon Boulders & Apollo-style Lunar Camp Rover + Flag!
     const rockMat = new THREE.MeshStandardMaterial({
       color: '#6e7687',
       bumpMap: textures.lunarBump,
@@ -315,7 +344,53 @@ export const spaceBiome: BiomePlugin = {
       }
     }
 
-    // 6. Slowly Orbiting Floating Moon Asteroids & Zero-G Stardust
+    // Apollo-style Miniature Lunar Camp Rover + Blinking Cyan Comm Dish + Camp Flag!
+    const rover = new THREE.Group()
+    const rx = -8.6
+    const rz = -4.5
+    rover.position.set(rx, getSpaceHeight(rx, rz), rz)
+    rover.rotation.y = 0.72
+    const goldFoil = new THREE.MeshStandardMaterial({ color: '#e6b84c', metalness: 0.85, roughness: 0.28 })
+    const alloyMat = new THREE.MeshStandardMaterial({ color: '#d0dae6', metalness: 0.72, roughness: 0.32 })
+    const wheelMat = new THREE.MeshStandardMaterial({ color: '#454e59', metalness: 0.5, roughness: 0.7 })
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(1.35, 0.26, 2.1), goldFoil)
+    chassis.position.y = 0.46
+    chassis.castShadow = true
+    const dishPole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.95, 8), alloyMat)
+    dishPole.position.set(0.35, 0.98, -0.55)
+    const dish = new THREE.Mesh(
+      new THREE.SphereGeometry(0.38, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.45),
+      alloyMat
+    )
+    dish.position.set(0.35, 1.48, -0.55)
+    dish.rotation.x = Math.PI + 0.45
+    const roverLedMat = new THREE.MeshBasicMaterial({ color: '#5effea' })
+    const roverLed = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), roverLedMat)
+    roverLed.position.set(0.35, 1.62, -0.55)
+    for (const [wx, wz] of [
+      [-0.75, 0.75],
+      [0.75, 0.75],
+      [-0.75, -0.75],
+      [0.75, -0.75],
+    ]) {
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.2, 12), wheelMat)
+      wheel.rotation.z = Math.PI / 2
+      wheel.position.set(wx, 0.32, wz)
+      wheel.castShadow = true
+      rover.add(wheel)
+    }
+    // Camporia Lunar Flag right beside the rover
+    const flagPole = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 1.85, 8), alloyMat)
+    flagPole.position.set(1.65, 0.92, 0.4)
+    const flagCloth = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.86, 0.52),
+      new THREE.MeshStandardMaterial({ color: '#e88b48', roughness: 0.6, side: THREE.DoubleSide })
+    )
+    flagCloth.position.set(2.08, 1.56, 0.4)
+    rover.add(chassis, dishPole, dish, roverLed, flagPole, flagCloth)
+    group.add(rover)
+
+    // 6. Slowly Orbiting Floating Moon Asteroids & Soft-Glow Zero-G Stardust
     const asteroids: Array<{ mesh: THREE.Mesh; radius: number; speed: number; y: number; phase: number }> = []
     for (let i = 0; i < 10; i++) {
       const ast = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5 + (i % 3) * 0.35, 0), rockMat)
@@ -342,9 +417,11 @@ export const spaceBiome: BiomePlugin = {
     dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3))
     const dustMat = new THREE.PointsMaterial({
       color: '#9ef2ff',
-      size: 0.16,
+      map: textures.softGlowMap,
+      size: 0.28,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.82,
+      alphaTest: 0.02,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
@@ -353,8 +430,11 @@ export const spaceBiome: BiomePlugin = {
 
     return {
       update(dt: number, elapsed: number, _env: EnvironmentContext) {
-        earthMesh.rotation.y = elapsed * 0.035
+        earthMesh.rotation.y = elapsed * 0.032
+        earthCloudMesh.rotation.y = elapsed * 0.048
+        saturnBody.rotation.y = elapsed * 0.02
         nebulaMat.uniforms.uTime.value = elapsed
+        roverLedMat.color.set(Math.sin(elapsed * 3.2) > 0 ? '#5effea' : '#185c54')
 
         for (const a of asteroids) {
           const ang = elapsed * a.speed + a.phase

@@ -313,6 +313,9 @@ export const beachBiome: BiomePlugin = {
     const palmTrunkMat = new THREE.MeshStandardMaterial({ color: '#8f6b47', roughness: 0.92, flatShading: true })
     const palmLeafMat = new THREE.MeshStandardMaterial({ color: '#46874a', roughness: 0.8, side: THREE.DoubleSide })
 
+    const coconutMat = new THREE.MeshStandardMaterial({ color: '#5c3c22', roughness: 0.85 })
+    const palmCrowns: THREE.Group[] = []
+
     for (const p of palmPositions) {
       const palm = new THREE.Group()
       const py = getBeachHeight(p.x, p.z)
@@ -325,7 +328,7 @@ export const beachBiome: BiomePlugin = {
       let topX = 0
       for (let seg = 0; seg < 6; seg++) {
         const cyl = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.18 - seg * 0.015, 0.22 - seg * 0.015, 1.05, 6),
+          new THREE.CylinderGeometry(0.18 - seg * 0.015, 0.22 - seg * 0.015, 1.05, 7),
           palmTrunkMat
         )
         const tilt = p.lean * (seg + 1) * 0.45
@@ -337,24 +340,31 @@ export const beachBiome: BiomePlugin = {
         topY += Math.cos(tilt) * 0.92
       }
 
-      // Fronds crown
+      // Fronds crown + hanging coconuts!
       const crown = new THREE.Group()
       crown.position.set(topX, topY + 0.15, 0)
-      for (let f = 0; f < 7; f++) {
-        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.8, 4), palmLeafMat)
+      for (let c = 0; c < 3; c++) {
+        const ca = (c / 3) * Math.PI * 2
+        const nut = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 7), coconutMat)
+        nut.position.set(Math.cos(ca) * 0.22, -0.22, Math.sin(ca) * 0.22)
+        crown.add(nut)
+      }
+      for (let f = 0; f < 8; f++) {
+        const frond = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.9, 4), palmLeafMat)
         frond.scale.set(1, 1, 0.18)
-        const a = (f / 7) * Math.PI * 2
-        frond.position.set(Math.cos(a) * 1.1, -0.15, Math.sin(a) * 1.1)
+        const a = (f / 8) * Math.PI * 2
+        frond.position.set(Math.cos(a) * 1.15, -0.15, Math.sin(a) * 1.15)
         frond.rotation.z = -Math.PI * 0.62
         frond.rotation.y = -a
         frond.castShadow = true
         crown.add(frond)
       }
       palm.add(crown)
+      palmCrowns.push(crown)
       group.add(palm)
     }
 
-    // 4. Distant Rocky Headland & Lighthouse Island
+    // 4. Distant Rocky Headland & Lighthouse Island with Rotating 3D Volumetric Light Beam!
     const island = new THREE.Group()
     island.position.set(28, -0.5, -56)
     const rockMat = new THREE.MeshStandardMaterial({ color: '#6b6f75', roughness: 0.94, flatShading: true })
@@ -364,25 +374,92 @@ export const beachBiome: BiomePlugin = {
 
     const towerWhite = new THREE.MeshStandardMaterial({ color: '#f5f2eb', roughness: 0.7 })
     const towerRed = new THREE.MeshStandardMaterial({ color: '#d45142', roughness: 0.7 })
-    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, 9.5, 10), towerWhite)
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.7, 9.5, 12), towerWhite)
     tower.position.y = 6.5
-    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.28, 1.48, 2.4, 10), towerRed)
+    const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.28, 1.48, 2.4, 12), towerRed)
     stripe.position.y = 7.4
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.0, 10), towerRed)
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.4, 2.0, 12), towerRed)
     roof.position.y = 12.6
     const beaconGlowMat = new THREE.MeshBasicMaterial({ color: '#ffe89c' })
-    const beaconBulb = new THREE.Mesh(new THREE.SphereGeometry(0.85, 8, 8), beaconGlowMat)
+    const beaconBulb = new THREE.Mesh(new THREE.SphereGeometry(0.85, 10, 8), beaconGlowMat)
     beaconBulb.position.y = 11.4
-    island.add(tower, stripe, roof, beaconBulb)
+
+    // Sweeping volumetric lighthouse searchlight beam cone
+    const beamPivot = new THREE.Group()
+    beamPivot.position.y = 11.4
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: '#ffebb0',
+      transparent: true,
+      opacity: 0.16,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+    const beamCone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 36, 16, 1, true), beamMat)
+    beamCone.rotation.z = Math.PI / 2
+    beamCone.position.x = 18.5
+    beamPivot.add(beamCone)
+
+    island.add(tower, stripe, roof, beaconBulb, beamPivot)
     group.add(island)
 
-    // 5. Coastal Rocks & Driftwood
-    const driftMat = new THREE.MeshStandardMaterial({ color: '#9c8873', roughness: 0.95, flatShading: true })
+    // 5. Coastal Driftwood, Mooring Pier Post with Coiled Rope, Seashells & Coral Starfish
+    const driftMat = new THREE.MeshStandardMaterial({ color: '#9c8873', roughness: 0.94, flatShading: true })
     const drift = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 4.2, 7), driftMat)
     drift.position.set(-8.2, getBeachHeight(-8.2, -5.2) + 0.16, -5.2)
     drift.rotation.set(0.05, 0.5, Math.PI / 2)
     drift.castShadow = true
     group.add(drift)
+
+    // Weathered mooring pier post with coiled hemp rope
+    const pierPost = new THREE.Group()
+    const ppX = -7.6
+    const ppZ = -3.8
+    pierPost.position.set(ppX, getBeachHeight(ppX, ppZ), ppZ)
+    const postCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.2, 1.35, 10), driftMat)
+    postCyl.position.y = 0.65
+    postCyl.castShadow = true
+    const ropeCoilMat = new THREE.MeshStandardMaterial({ color: '#cbb489', roughness: 0.92 })
+    for (let r = 0; r < 3; r++) {
+      const coil = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.036, 6, 14), ropeCoilMat)
+      coil.rotation.x = Math.PI / 2
+      coil.position.y = 0.85 + r * 0.075
+      pierPost.add(coil)
+    }
+    pierPost.add(postCyl)
+    group.add(pierPost)
+
+    // Scattered pastel seashells & bright coral starfish on the sand
+    const shellColors = ['#ffe5ec', '#fff0d4', '#ffd8c2', '#e0f4ff']
+    const starMat = new THREE.MeshStandardMaterial({ color: '#ef7658', roughness: 0.65 })
+    for (let s = 0; s < 22; s++) {
+      const sx = -11 + ((s * 3.7) % 22)
+      const sz = -6.5 + ((s * 2.3) % 13)
+      const sy = getBeachHeight(sx, sz)
+      if (sy < 0.22) continue
+      if (s % 5 === 0) {
+        const star = new THREE.Group()
+        star.position.set(sx, sy + 0.035, sz)
+        star.rotation.y = s * 0.7
+        for (let arm = 0; arm < 5; arm++) {
+          const a = (arm / 5) * Math.PI * 2
+          const leg = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 4), starMat)
+          leg.rotation.x = Math.PI / 2
+          leg.rotation.z = -a
+          leg.position.set(Math.sin(a) * 0.1, 0, Math.cos(a) * 0.1)
+          star.add(leg)
+        }
+        group.add(star)
+      } else {
+        const shell = new THREE.Mesh(
+          new THREE.ConeGeometry(0.08, 0.16, 7),
+          new THREE.MeshStandardMaterial({ color: shellColors[s % shellColors.length], roughness: 0.4 })
+        )
+        shell.position.set(sx, sy + 0.04, sz)
+        shell.rotation.set(Math.PI / 2, s * 1.3, 0.3)
+        group.add(shell)
+      }
+    }
 
     // 6. Gentle Soaring Seagulls
     const gullGroup = new THREE.Group()
@@ -414,9 +491,16 @@ export const beachBiome: BiomePlugin = {
         oceanMat.uniforms.uSunDir.value.copy(env.sunDirection)
         oceanMat.uniforms.uNightFactor.value = env.nightFactor
 
-        // Lighthouse gentle pulse at night
+        // Subtle tropical breeze palm sway
+        for (let i = 0; i < palmCrowns.length; i++) {
+          palmCrowns[i].rotation.z = Math.sin(elapsed * 1.4 + i) * 0.05
+        }
+
+        // Rotating 3D volumetric lighthouse beacon beam sweeping across dusk/night ocean!
         const pulse = 0.55 + 0.45 * Math.sin(elapsed * 2.2)
         beaconBulb.scale.setScalar(0.85 + env.nightFactor * 0.45 * pulse)
+        beamPivot.rotation.y = elapsed * 0.52
+        beamMat.opacity = 0.04 + env.nightFactor * 0.22
 
         // Seagulls circle peacefully during daylight
         gullGroup.visible = env.nightFactor < 0.72

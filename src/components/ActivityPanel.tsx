@@ -37,6 +37,8 @@ import {
 } from '../store/gameStore'
 import { BiomeMiniGames } from './BiomeMiniGames'
 
+import type { GearId } from '../config/gearCatalog'
+
 interface ActivityPanelProps {
   onInteract: () => void
   onCelebrateVisitor: () => void
@@ -47,6 +49,12 @@ interface ActivityPanelProps {
   onBondLevelUpSound: () => void
   onFireWhoosh: () => void
   onAimSky: (yaw: number, pitch: number) => void
+  onTriggerWorldGame: (
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    value?: number
+  ) => void
+  onChooseScenario: (choiceId: string) => void
+  onPackGear: (itemId: GearId) => void
 }
 
 const POWDER_OPTIONS: Array<{ id: FireColorMode; label: string; dot: string }> = [
@@ -91,6 +99,9 @@ export function ActivityPanel({
   onBondLevelUpSound,
   onFireWhoosh,
   onAimSky,
+  onTriggerWorldGame,
+  onChooseScenario,
+  onPackGear,
 }: ActivityPanelProps) {
   const nearby = useGameStore((s) => s.nearbyInteraction)
   const nearbyAnimal = useGameStore((s) => s.nearbyAnimal)
@@ -202,7 +213,7 @@ export function ActivityPanel({
 
   return (
     <>
-      {hoveredGear && !activeActivity && (
+      {hoveredGear && (!activeActivity || activeActivity === 'biome_game') && (
         <div className="hover-gear-badge glass-panel">
           <span>{hoveredGear.isVisitor ? hoveredGear.label : `클릭 · ${hoveredGear.label}`}</span>
         </div>
@@ -260,8 +271,14 @@ export function ActivityPanel({
         </button>
       )}
 
-      {/* Biome-Specific Cozy Mini-Games */}
-      {activeActivity === 'biome_game' && <BiomeMiniGames onPlayNote={onPlayNote} />}
+      {/* In-World 3D Cozy Mini-Games & Multi-Branch Scenario Cards */}
+      {activeActivity === 'biome_game' && (
+        <BiomeMiniGames
+          onTriggerAction={onTriggerWorldGame}
+          onChooseScenario={onChooseScenario}
+          onPlayNote={onPlayNote}
+        />
+      )}
 
       {/* Cozy Tent Rest Card */}
       {activeActivity === 'tent' && (
@@ -314,6 +331,10 @@ export function ActivityPanel({
             </button>
             <button id="btn-exit-tent" type="button" className="act-btn primary" onClick={exitTent}>
               <span>텐트 밖으로 나오기</span>
+            </button>
+            <button type="button" className="act-btn" onClick={() => onPackGear('tent')}>
+              <span>텐트 가방에 수납하기</span>
+              <span>🎒</span>
             </button>
           </div>
         </aside>
@@ -422,6 +443,10 @@ export function ActivityPanel({
                 <UtensilsCrossed size={14} />
               </button>
             )}
+            <button type="button" className="act-btn" onClick={() => onPackGear('firepit')}>
+              <span>화로대 가방에 수납하기</span>
+              <span>🎒</span>
+            </button>
           </div>
         </aside>
       )}
@@ -531,6 +556,10 @@ export function ActivityPanel({
                     ? '새로 한 잔 더 내리기'
                     : '꾹 눌러서 뜨거운 물 붓기'}
               </span>
+            </button>
+            <button type="button" className="act-btn" onClick={() => onPackGear('table')}>
+              <span>커피 테이블 수납하기</span>
+              <span>🎒</span>
             </button>
           </div>
         </aside>

@@ -55,6 +55,9 @@ export function App() {
     setZenAutoOrbit(false)
   }, [setZenAutoOrbit])
 
+  const activeActivity = useGameStore((s) => s.activeActivity)
+  const activeModal = useGameStore((s) => s.activeModal)
+  const activeScenario = useGameStore((s) => s.activeScenario)
   const isPhotoMode = cameraMode === 'photo'
   const filterClass = isPhotoMode ? `filter-${photoFilter}` : ''
   const cursorClass = selectedGearToPlace ? 'placing' : hoveredGear ? 'hovering' : ''
@@ -85,11 +88,25 @@ export function App() {
             onBondLevelUpSound={() => engineRef.current?.audio.playBondLevelUp()}
             onFireWhoosh={() => engineRef.current?.audio.playFireWhoosh()}
             onAimSky={(yaw, pitch) => engineRef.current?.aimSkyAt(yaw, pitch)}
+            onTriggerWorldGame={(action, val) => engineRef.current?.triggerWorldGameAction(action, val)}
+            onChooseScenario={(choiceId) => engineRef.current?.chooseScenarioOption(choiceId)}
+            onPackGear={(itemId) => engineRef.current?.packGearByType(itemId)}
           />
-          <VirtualJoystick onMove={(x, z) => engineRef.current?.setVirtualJoystick(x, z)} />
-          <GearDock onQuickSetup={() => engineRef.current?.applyRecommendedPreset()} />
+          <VirtualJoystick
+            onMove={(x, z) => engineRef.current?.setVirtualJoystick(x, z)}
+            hidden={
+              !!activeModal ||
+              !!activeScenario ||
+              !!selectedGearToPlace ||
+              (!!activeActivity && activeActivity !== 'biome_game')
+            }
+          />
+          <GearDock
+            onQuickSetup={() => engineRef.current?.applyRecommendedPreset()}
+            onConfirmPlacement={() => engineRef.current?.confirmSelectedGearPlacement()}
+          />
           <div className="controls-hint">
-            WASD/조이스틱/지면클릭 이동 · 장비 클릭 상호작용 / 우클릭 수납 · 동물 클릭/E 교감 · V 시점 · P 포토
+            WASD/조이스틱/지면클릭 이동 · 장비·3D오브제 클릭 상호작용 / 우클릭·길게누르기 수납 · 동물 클릭/E 교감 · V 시점 · P 포토
           </div>
         </>
       )}

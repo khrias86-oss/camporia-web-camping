@@ -7,6 +7,7 @@ export type SnackId =
   | 'marshmallow'
   | 'forest_berry'
   | 'sea_kelp'
+  | 'sakura_wagashi'
   | 'honey_clover'
   | 'fish_treat'
   | 'star_mochi'
@@ -45,6 +46,14 @@ export const SNACK_CATALOG: Record<SnackId, SnackSpec> = {
     color: '#349c74',
     accent: '#7cd9ad',
     desc: '에메랄드 파도가 길러낸 아삭한 해초',
+  },
+  sakura_wagashi: {
+    id: 'sakura_wagashi',
+    name: '벚꽃 화과자',
+    emoji: '🌸',
+    color: '#ffadc8',
+    accent: '#fff2f7',
+    desc: '봄바람과 은은한 벚꽃 향을 담은 말랑한 꽃과자',
   },
   honey_clover: {
     id: 'honey_clover',
@@ -160,32 +169,59 @@ export const VISITOR_BY_BIOME: Record<string, VisitorProfile> = {
     },
     journalMemory: '🐢 백사장을 천천히 거닐던 아기 바다거북 코코에게 바다해초를 나눠주고 파도 소리를 들었다.',
   },
+  sakura: {
+    biomeId: 'sakura',
+    id: 'fawn_hana',
+    name: '하나',
+    species: '벚꽃 아기 꽃사슴',
+    emoji: '🦌',
+    arrivalToast: '🦌 벚꽃 화관을 쓴 아기 꽃사슴 하나가 벚꽃길을 따라 다가왔어요! 클릭하거나 [E]로 교감해 보세요',
+    greetings: [
+      '사뿐사뿐… 벚꽃 잎이 눈처럼 내리는 언덕에 멋진 캠핑장이 생겼네!',
+      '내 작은 뿔 위에 내려앉은 벚꽃 보이니? 봄바람이 불 때마다 기분이 설레어 🌸',
+    ],
+    snackOptions: ['sakura_wagashi', 'apple_slice', 'marshmallow'],
+    favoriteSnack: 'sakura_wagashi',
+    favoriteReply: '와아!! 은은한 벚꽃 향이 나는 화과자야!! 너무 달콤해서 폴짝 뛰고 싶어 🌸✨',
+    likedReply: '아삭아삭… 벚꽃 아래에서 함께 먹는 피크닉 간식은 정말 행복해!',
+    petReplies: [
+      '부드러운 목덜미를 살살 쓰다듬어 주니까 벚꽃잎처럼 마음이 사르르 녹아 🦌💗',
+      '달빛 연못 위로 꽃잎이 흐르는 걸 네 옆에서 오래 보고 싶어.',
+      '봄밤의 고요한 바람 소리가 꼭 우리 둘을 위한 노래 같아 🌸',
+    ],
+    keepsake: {
+      name: '천년 벚꽃 유리구슬',
+      emoji: '🌸',
+      story: '하나가 달빛 연못가에서 찾아낸 맑은 유리구슬. 안에 영원히 지지 않는 벚꽃 한 송이가 떠 있다.',
+    },
+    journalMemory: '🦌 벚꽃 달빛 언덕을 사뿐히 거닐던 아기 꽃사슴 하나에게 벚꽃 화과자를 건네며 봄밤을 보냈다.',
+  },
   'cloud-sea': {
     biomeId: 'cloud-sea',
     id: 'sheep_mungge',
     name: '뭉게',
-    species: '하얀 구름양',
+    species: '천사 날개 구름양',
     emoji: '🐑',
-    arrivalToast: '🐑 하얀 구름양 뭉게가 둥실둥실 운해 캠프를 산책하고 있어요! 간식을 건네 보세요',
+    arrivalToast: '🐑 순백의 천사 날개를 단 구름양 뭉게가 둥실둥실 운해 캠프를 날아다녀요! 간식을 건네 보세요',
     greetings: [
-      '메에~ 구름 위까지 텐트를 들고 올라온 여행자라니 정말 반가워!',
+      '메에~ 구름 위까지 텐트를 들고 올라온 여행자라니 정말 반가워! 내 천사 날개 예쁘지? 🪽',
       '발밑이 푹신하지? 여기선 시계 초침 소리도 구름 속에 쏙 숨어버려.',
     ],
     snackOptions: ['honey_clover', 'marshmallow', 'apple_slice'],
     favoriteSnack: 'honey_clover',
-    favoriteReply: '메에에~!! 달콤한 구름 꿀클로버잖아! 털이 솜사탕처럼 더 부풀어 올랐어 🍀🌈',
+    favoriteReply: '메에에~!! 달콤한 구름 꿀클로버잖아! 천사 날개가 반짝이며 파닥파닥 춤춰 🍀🪽',
     likedReply: '몽실몽실… 입안에서 사르르 녹아! 구름 위 피크닉 최고야.',
     petReplies: [
-      '몽실몽실 내 구름 털 만지니까 손끝까지 포근하지? 언제든 기대도 돼 🐑☁️',
+      '몽실몽실 구름 털이랑 날개 끝을 만지니까 손끝까지 포근하지? 언제든 기대도 돼 🐑🪽',
       '무지개 바람이 불 때마다 네 좋은 소식이 실려 오는 기분이야.',
       '오늘 하루 고생 많았어. 구름 위에서는 그냥 둥실 쉬어가자.',
     ],
     keepsake: {
-      name: '구름 깃털 풍경',
-      emoji: '🎐',
-      story: '뭉게의 솜털과 무지개 조각으로 엮은 작은 풍경. 바람이 불면 고요한 하늘 소리가 울린다.',
+      name: '천사 깃털 풍경',
+      emoji: '🪽',
+      story: '뭉게의 빛나는 천사 깃털과 무지개 조각으로 엮은 작은 풍경. 바람이 불면 고요한 하늘 화음이 울린다.',
     },
-    journalMemory: '🐑 구름 위 천공 캠프를 둥실 거닐던 구름양 뭉게를 쓰다듬으며 무지개 너머를 바라봤다.',
+    journalMemory: '🐑 구름 위 천공 캠프를 천사 날개로 둥실 거닐던 구름양 뭉게를 쓰다듬으며 무지개 너머를 바라봤다.',
   },
   antarctica: {
     biomeId: 'antarctica',
@@ -264,6 +300,14 @@ export const BIOME_PATROL_PATHS: Record<string, Array<[number, number]>> = {
     [-6.0, -2.4],
     [-0.8, -4.4],
   ],
+  sakura: [
+    [5.4, -2.8],
+    [4.4, 3.2],
+    [0.0, 5.4],
+    [-4.2, 3.6],
+    [-4.4, -2.6],
+    [0.6, -5.2],
+  ],
   'cloud-sea': [
     [5.8, -3.0],
     [4.6, 3.4],
@@ -324,7 +368,7 @@ export function generateVisitorDialogue(params: {
     }
     if (weather === 'snow') {
       return snowmanBuilt
-        ? '네가 만든 3D 눈사람 옆에 슬쩍 서 봤어! 당근 코랑 빨간 목도리가 우리 캠프의 마스코트 같아 ⛄❄️'
+        ? '네가 만든 3D 눈사람 옆에 슬쩍 서 봤어! 당근 코랑 목도리가 우리 캠프의 마스코트 같아 ⛄❄️'
         : '함박눈이 사박사박 쌓이니까 세상이 하얀 도화지 같아! 힐링 놀이에서 같이 눈사람 만들어 볼래? ❄️'
     }
     if (weather === 'mist') {
@@ -334,6 +378,9 @@ export function generateVisitorDialogue(params: {
       return '하늘이 살구빛 노을로 물드는 이 짧은 순간이 제일 마법 같아. 잠깐 멈춰서 사진 한 장 남겨도 예쁠 거야 🌅'
     }
     if (isNight) {
+      if (biomeId === 'sakura') {
+        return '보름달 빛이 벚꽃 잎과 석등에 내려앉는 밤이야… 연못 물결에 비친 벚꽃도 꼭 바라봐 줘 🌸🌕'
+      }
       return biomeId === 'space'
         ? '별빛 가득한 우주 하늘에 푸른 지구가 환하게 떠 있는 거 보여? 밤하늘 별자리도 같이 이어보자 🌕⭐'
         : '별빛이 이렇게 선명한 밤엔 고개만 살짝 들어도 마음이 맑아져. 모닥불 곁에서 밤하늘을 천천히 감상해 봐 ✨'
@@ -364,9 +411,13 @@ export function generateVisitorDialogue(params: {
       '파도가 잔잔할 때 바다낚시를 하면 아주 가끔 누군가의 따뜻한 편지가 담긴 유리병이 걸려 올라온대 🍾',
       '사실 바다해초를 제일 좋아해! 모래사장에서 아삭아삭 먹으면 바다의 기운이 가득 차오르거든 🌿',
     ],
+    sakura: [
+      '언덕 위를 춤추듯 떠다니는 빛나는 3D 벚꽃잎 5송이를 모으면 캠핑장에 향긋한 벚꽃 다도상이 차려진대 🌸🍵',
+      '내가 가장 좋아하는 간식은 말랑하고 달콤한 벚꽃 화과자야! 한 입 먹으면 봄바람을 탄 것처럼 행복해져 🌸',
+    ],
     'cloud-sea': [
-      '구름 위 풍경을 천천히 울리면 무지개 아치가 살짝 더 반짝이는 거 알고 있었어? 🎐🌈',
-      '구름 이슬이 맺힌 꿀클로버는 내 최애 간식이야! 한 입 먹으면 하루 종일 둥실둥실 기분이 좋아져 🍀',
+      '구름 위 3D 크리스탈 풍경을 울리면 내 천사 날개가 더 눈부시게 반짝이며 천공 모빌이 걸린대 🪽🔔',
+      '구름 이슬이 맺힌 꿀클로버는 내 최애 간식이야! 한 입 먹으면 천사 날개로 둥실둥실 춤추고 싶어져 🍀',
     ],
     antarctica: [
       '남극 밤하늘의 오로라는 우리가 리듬에 맞춰 호응할수록 더 크고 선명한 에메랄드 커튼으로 춤춘대 🌌',
@@ -386,6 +437,8 @@ interface AnimalRig {
   bodyGroup: THREE.Group
   headGroup: THREE.Group
   tailGroup: THREE.Object3D | null
+  wings: [THREE.Object3D, THREE.Object3D] | null
+  halo: THREE.Object3D | null
   limbs: THREE.Object3D[]
   marker: THREE.Object3D
   isHopper: boolean
@@ -401,12 +454,21 @@ function addCuteEyes(
 ): void {
   const eyeMat = new THREE.MeshBasicMaterial({ color: '#1b1715' })
   const gleamMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+  const blushMat = new THREE.MeshStandardMaterial({
+    color: '#f2939c',
+    roughness: 0.82,
+    transparent: true,
+    opacity: 0.65,
+  })
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 8, 6), eyeMat)
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), eyeMat)
     eye.position.set(side * xOffset, y, z)
-    const gleam = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.38, 6, 6), gleamMat)
-    gleam.position.set(side * xOffset + 0.006, y + radius * 0.35, z + radius * 0.72)
-    parent.add(eye, gleam)
+    const gleam = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.4, 6, 6), gleamMat)
+    gleam.position.set(side * xOffset + 0.006, y + radius * 0.36, z + radius * 0.72)
+    const cheek = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.15, 8, 6), blushMat)
+    cheek.scale.set(1.2, 0.65, 0.35)
+    cheek.position.set(side * (xOffset + radius * 1.25), y - radius * 1.35, z - radius * 0.25)
+    parent.add(eye, gleam, cheek)
   }
 }
 
@@ -415,6 +477,8 @@ function buildVisitorRig(biomeId: string): AnimalRig {
   const bodyGroup = new THREE.Group()
   const headGroup = new THREE.Group()
   let tailGroup: THREE.Object3D | null = null
+  let wings: [THREE.Object3D, THREE.Object3D] | null = null
+  let halo: THREE.Object3D | null = null
   const limbs: THREE.Object3D[] = []
   let isHopper = false
   let baseBodyY = 0
@@ -434,43 +498,51 @@ function buildVisitorRig(biomeId: string): AnimalRig {
   root.add(shadowDisc)
 
   if (biomeId === 'mountain') {
-    // Adorable Red Fox (토리)
+    // Adorable Red Fox (토리) with pink inner ears & forest camp bandana
     const orange = new THREE.MeshStandardMaterial({ color: '#df6c34', roughness: 0.82 })
     const cream = new THREE.MeshStandardMaterial({ color: '#f9eedb', roughness: 0.86 })
+    const pinkInner = new THREE.MeshStandardMaterial({ color: '#f5b3b8', roughness: 0.82 })
+    const bandanaMat = new THREE.MeshStandardMaterial({ color: '#397358', roughness: 0.84 })
     const dark = new THREE.MeshStandardMaterial({ color: '#2b221e', roughness: 0.8 })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 6, 10), orange)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 8, 12), orange)
     body.rotation.x = Math.PI / 2
     body.position.set(0, 0.36, 0)
     body.castShadow = true
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 8), cream)
+    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.185, 12, 10), cream)
     chest.position.set(0, 0.34, 0.23)
-    bodyGroup.add(body, chest)
+    const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 6, 16), bandanaMat)
+    bandana.rotation.x = Math.PI / 2 + 0.28
+    bandana.position.set(0, 0.44, 0.25)
+    bodyGroup.add(body, chest, bandana)
 
     headGroup.position.set(0, 0.56, 0.34)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), orange)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 14, 12), orange)
     head.castShadow = true
-    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 8), cream)
+    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 10), cream)
     snout.rotation.x = Math.PI / 2
     snout.position.set(0, -0.04, 0.21)
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 6), dark)
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), dark)
     nose.position.set(0, -0.03, 0.34)
-    const earL = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 5), orange)
-    earL.position.set(-0.12, 0.23, -0.02)
-    earL.rotation.z = 0.14
-    const earR = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.24, 5), orange)
-    earR.position.set(0.12, 0.23, -0.02)
-    earR.rotation.z = -0.14
-    headGroup.add(head, snout, nose, earL, earR)
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.24, 6), orange)
+      ear.position.set(sx * 0.12, 0.23, -0.02)
+      ear.rotation.z = sx * -0.15
+      const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 6), pinkInner)
+      earIn.position.set(sx * 0.12, 0.22, 0.012)
+      earIn.rotation.z = sx * -0.15
+      headGroup.add(ear, earIn)
+    }
+    headGroup.add(head, snout, nose)
     addCuteEyes(headGroup, 0.095, 0.04, 0.185, 0.026)
     bodyGroup.add(headGroup)
 
     const tail = new THREE.Group()
     tail.position.set(0, 0.38, -0.3)
-    const tailBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.11, 0.34, 5, 8), orange)
+    const tailBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.34, 6, 10), orange)
     tailBase.rotation.x = -0.82
     tailBase.position.set(0, 0.14, -0.18)
-    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 6), cream)
+    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), cream)
     tailTip.position.set(0, 0.29, -0.35)
     tail.add(tailBase, tailTip)
     tailGroup = tail
@@ -484,7 +556,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const legPivot = new THREE.Group()
       legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.26, 6), dark)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.26, 8), dark)
       leg.position.y = -0.13
       leg.castShadow = true
       legPivot.add(leg)
@@ -492,26 +564,41 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       bodyGroup.add(legPivot)
     }
   } else if (biomeId === 'beach') {
-    // Baby Sea Turtle (코코)
-    const shellMat = new THREE.MeshStandardMaterial({ color: '#2b7d64', roughness: 0.7 })
-    const rimMat = new THREE.MeshStandardMaterial({ color: '#45a17e', roughness: 0.74 })
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#7cc28f', roughness: 0.78 })
+    // Baby Sea Turtle (코코) with sculpted hexagonal shell scutes
+    const shellMat = new THREE.MeshStandardMaterial({ color: '#2b7d64', roughness: 0.65 })
+    const scuteMat = new THREE.MeshStandardMaterial({ color: '#3fa381', roughness: 0.58 })
+    const rimMat = new THREE.MeshStandardMaterial({ color: '#4db38d', roughness: 0.7 })
+    const skinMat = new THREE.MeshStandardMaterial({ color: '#7cc28f', roughness: 0.74 })
 
     const shell = new THREE.Mesh(
-      new THREE.SphereGeometry(0.37, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      new THREE.SphereGeometry(0.37, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
       shellMat
     )
     shell.scale.set(1.0, 0.65, 1.2)
     shell.position.y = 0.18
     shell.castShadow = true
-    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 6, 16), rimMat)
+    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 8, 18), rimMat)
     shellRim.rotation.x = Math.PI / 2
     shellRim.scale.set(1.0, 1.18, 1.0)
     shellRim.position.y = 0.18
     bodyGroup.add(shell, shellRim)
 
+    // Raised hexagonal shell scutes across the dome
+    const scuteCoords: Array<[number, number, number]> = [
+      [0, 0.42, 0],
+      [0, 0.39, 0.2],
+      [0, 0.39, -0.2],
+      [-0.18, 0.36, 0.06],
+      [0.18, 0.36, 0.06],
+    ]
+    for (const [sx, sy, sz] of scuteCoords) {
+      const scute = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.035, 6), scuteMat)
+      scute.position.set(sx, sy, sz)
+      bodyGroup.add(scute)
+    }
+
     headGroup.position.set(0, 0.27, 0.46)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 12, 10), skinMat)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 14, 12), skinMat)
     head.castShadow = true
     headGroup.add(head)
     addCuteEyes(headGroup, 0.08, 0.04, 0.135, 0.025)
@@ -532,14 +619,144 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       limbs.push(finPivot)
       bodyGroup.add(finPivot)
     }
+  } else if (biomeId === 'sakura') {
+    // Adorable Sakura Baby Fawn (벚꽃 아기 꽃사슴 하나) with spotted coat, velvet antlers & blossom crown!
+    const coat = new THREE.MeshStandardMaterial({ color: '#d89562', roughness: 0.82 })
+    const cream = new THREE.MeshStandardMaterial({ color: '#fbf2e3', roughness: 0.86 })
+    const pink = new THREE.MeshStandardMaterial({ color: '#ffadc9', roughness: 0.65 })
+    const antlerMat = new THREE.MeshStandardMaterial({ color: '#8f6545', roughness: 0.84 })
+    const hoofMat = new THREE.MeshStandardMaterial({ color: '#3b2b22', roughness: 0.72 })
+
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.48, 8, 12), coat)
+    body.rotation.x = Math.PI / 2
+    body.position.set(0, 0.52, 0)
+    body.castShadow = true
+
+    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), cream)
+    belly.scale.set(0.92, 0.76, 1.38)
+    belly.position.set(0, 0.46, 0.04)
+
+    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.34, 10), coat)
+    neck.position.set(0, 0.72, 0.24)
+    neck.rotation.x = 0.26
+    neck.castShadow = true
+
+    // Signature cream dappled fawn spots along back
+    const spotCoords: Array<[number, number, number]> = [
+      [-0.12, 0.68, 0.08],
+      [0.13, 0.69, 0.02],
+      [-0.14, 0.67, -0.1],
+      [0.11, 0.68, -0.16],
+      [0.0, 0.72, -0.06],
+      [-0.06, 0.7, -0.22],
+    ]
+    for (const [sx, sy, sz] of spotCoords) {
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), cream)
+      spot.scale.set(1, 0.45, 1.15)
+      spot.position.set(sx, sy, sz)
+      bodyGroup.add(spot)
+    }
+    bodyGroup.add(body, belly, neck)
+
+    headGroup.position.set(0, 0.9, 0.32)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 14, 12), coat)
+    head.castShadow = true
+    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.098, 10, 8), cream)
+    muzzle.scale.set(0.92, 0.75, 1.35)
+    muzzle.position.set(0, -0.04, 0.16)
+    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 8, 6), hoofMat)
+    nose.position.set(0, -0.02, 0.275)
+
+    // Graceful oval deer ears with blush-pink interiors + tiny velvet antlers
+    for (const sx of [-1, 1]) {
+      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), coat)
+      ear.scale.set(0.55, 1.45, 0.45)
+      ear.position.set(sx * 0.18, 0.14, -0.02)
+      ear.rotation.z = sx * -0.58
+      const earIn = new THREE.Mesh(new THREE.SphereGeometry(0.052, 8, 6), pink)
+      earIn.scale.set(0.45, 1.25, 0.3)
+      earIn.position.set(sx * 0.18, 0.14, 0.015)
+      earIn.rotation.z = sx * -0.58
+
+      const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.022, 0.18, 6), antlerMat)
+      antler.position.set(sx * 0.075, 0.22, 0.01)
+      antler.rotation.z = sx * -0.22
+      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.09, 6), antlerMat)
+      branch.position.set(sx * 0.115, 0.25, 0.02)
+      branch.rotation.z = sx * -0.78
+      headGroup.add(ear, earIn, antler, branch)
+    }
+
+    // Blooming 5-petal sakura flower tucked right on her forehead!
+    const blossomGroup = new THREE.Group()
+    blossomGroup.position.set(0.07, 0.165, 0.085)
+    blossomGroup.rotation.set(0.35, 0.2, -0.2)
+    for (let p = 0; p < 5; p++) {
+      const a = (p / 5) * Math.PI * 2
+      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 6), pink)
+      pet.scale.set(1, 0.45, 1.25)
+      pet.position.set(Math.cos(a) * 0.034, 0, Math.sin(a) * 0.034)
+      blossomGroup.add(pet)
+    }
+    const center = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 8, 6),
+      new THREE.MeshBasicMaterial({ color: '#ffe58a' })
+    )
+    blossomGroup.add(center)
+
+    headGroup.add(head, muzzle, nose, blossomGroup)
+    addCuteEyes(headGroup, 0.085, 0.025, 0.155, 0.026)
+    bodyGroup.add(headGroup)
+
+    // Fluffy white fawn tail
+    const tail = new THREE.Group()
+    tail.position.set(0, 0.56, -0.34)
+    const tMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 8), cream)
+    tMesh.scale.set(0.85, 1.25, 0.85)
+    tMesh.position.set(0, 0.05, -0.05)
+    tail.add(tMesh)
+    tailGroup = tail
+    bodyGroup.add(tail)
+
+    // Slender fawn legs with polished hooves
+    for (const [lx, lz] of [
+      [-0.11, 0.2],
+      [0.11, 0.2],
+      [-0.11, -0.2],
+      [0.11, -0.2],
+    ]) {
+      const legPivot = new THREE.Group()
+      legPivot.position.set(lx, 0.42, lz)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.03, 0.36, 8), coat)
+      leg.position.y = -0.18
+      leg.castShadow = true
+      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.07, 8), hoofMat)
+      hoof.position.y = -0.38
+      legPivot.add(leg, hoof)
+      limbs.push(legPivot)
+      bodyGroup.add(legPivot)
+    }
   } else if (biomeId === 'cloud-sea') {
-    // Fluffy Cloud Sheep (뭉게)
+    // Fluffy Cloud Sheep (뭉게) WITH ARTICULATED LUMINOUS 3D ANGEL WINGS & GOLDEN HALO!!
     isHopper = true
-    baseBodyY = 0.14
-    const wool = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 })
-    const face = new THREE.MeshStandardMaterial({ color: '#f5e1d2', roughness: 0.8 })
-    const horn = new THREE.MeshStandardMaterial({ color: '#f2c86b', roughness: 0.45 })
+    baseBodyY = 0.18
+    const wool = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 })
+    const face = new THREE.MeshStandardMaterial({ color: '#f6e2d3', roughness: 0.78 })
+    const horn = new THREE.MeshStandardMaterial({ color: '#f2c86b', roughness: 0.38, metalness: 0.25 })
     const hoof = new THREE.MeshStandardMaterial({ color: '#7a6c64', roughness: 0.85 })
+    const wingFeatherMat = new THREE.MeshStandardMaterial({
+      color: '#fffef8',
+      emissive: '#fff1c9',
+      emissiveIntensity: 0.42,
+      roughness: 0.42,
+    })
+    const haloMat = new THREE.MeshStandardMaterial({
+      color: '#ffe585',
+      emissive: '#ffd24c',
+      emissiveIntensity: 1.65,
+      roughness: 0.18,
+      metalness: 0.72,
+    })
 
     for (const [x, y, z, r] of [
       [0, 0.5, 0, 0.35],
@@ -548,25 +765,81 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       [0, 0.58, -0.23, 0.26],
       [0, 0.63, 0.12, 0.25],
     ]) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), wool)
+      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), wool)
       p.position.set(x, y, z)
       p.castShadow = true
       bodyGroup.add(p)
     }
 
+    // Cute sky-blue ribbon collar + golden neck bell
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.18, 0.025, 6, 16),
+      new THREE.MeshStandardMaterial({ color: '#8ad4ff', roughness: 0.6 })
+    )
+    collar.rotation.x = Math.PI / 2 + 0.25
+    collar.position.set(0, 0.5, 0.26)
+    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.045, 10, 8), horn)
+    bell.position.set(0, 0.42, 0.38)
+    bodyGroup.add(collar, bell)
+
+    // ARTICULATED FEATHERED 3D ANGEL WINGS (5 sculpted layered plumes per wing!)
+    const buildAngelWing = (side: number) => {
+      const pivot = new THREE.Group()
+      pivot.position.set(side * 0.26, 0.64, -0.02)
+
+      // Upper arch shoulder pad
+      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), wingFeatherMat)
+      shoulder.scale.set(1.2, 0.65, 0.8)
+      shoulder.position.set(side * 0.08, 0.04, 0)
+      pivot.add(shoulder)
+
+      // 5 tiered swept angel wing feathers fanning gracefully outward and slightly back
+      const featherSpecs = [
+        { len: 0.52, w: 0.088, x: 0.34, y: 0.19, z: -0.08, rz: 0.36, ry: -0.24 },
+        { len: 0.47, w: 0.082, x: 0.32, y: 0.1, z: -0.11, rz: 0.14, ry: -0.28 },
+        { len: 0.4, w: 0.076, x: 0.28, y: 0.01, z: -0.14, rz: -0.08, ry: -0.32 },
+        { len: 0.32, w: 0.07, x: 0.22, y: -0.07, z: -0.15, rz: -0.3, ry: -0.34 },
+        { len: 0.24, w: 0.062, x: 0.15, y: -0.12, z: -0.14, rz: -0.5, ry: -0.32 },
+      ]
+      for (const f of featherSpecs) {
+        const plume = new THREE.Mesh(new THREE.CapsuleGeometry(f.w * 0.52, f.len, 6, 10), wingFeatherMat)
+        plume.scale.set(1.0, 1.0, 0.32)
+        plume.position.set(side * f.x, f.y, f.z)
+        plume.rotation.z = side * (Math.PI / 2 - f.rz)
+        plume.rotation.y = side * f.ry
+        plume.castShadow = true
+        pivot.add(plume)
+      }
+      return pivot
+    }
+
+    const wingL = buildAngelWing(-1)
+    const wingR = buildAngelWing(1)
+    wings = [wingL, wingR]
+    bodyGroup.add(wingL, wingR)
+
     headGroup.position.set(0, 0.58, 0.36)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), face)
-    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 6), horn)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), face)
+    const woolBang = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), wool)
+    woolBang.position.set(0, 0.16, 0.06)
+    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 8), horn)
     hL.position.set(-0.11, 0.2, -0.01)
     hL.rotation.z = 0.32
-    const hR = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 6), horn)
+    const hR = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 8), horn)
     hR.position.set(0.11, 0.2, -0.01)
     hR.rotation.z = -0.32
-    headGroup.add(head, hL, hR)
+
+    // Radiant Floating Golden Angel Halo above Mungge's head!
+    const angelHalo = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.02, 8, 24), haloMat)
+    angelHalo.rotation.x = Math.PI / 2
+    angelHalo.position.set(0, 0.36, -0.01)
+    halo = angelHalo
+
+    headGroup.add(head, woolBang, hL, hR, angelHalo)
     addCuteEyes(headGroup, 0.085, 0.03, 0.17, 0.026)
     bodyGroup.add(headGroup)
 
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), wool)
+    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), wool)
     fluffyTail.position.set(0, 0.48, -0.44)
     tailGroup = fluffyTail
     bodyGroup.add(fluffyTail)
@@ -579,39 +852,48 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     ]) {
       const legPivot = new THREE.Group()
       legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 6), hoof)
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 8), hoof)
       leg.position.y = -0.12
       legPivot.add(leg)
       limbs.push(legPivot)
       bodyGroup.add(legPivot)
     }
   } else if (biomeId === 'antarctica') {
-    // Curious Baby Emperor Penguin (포포)
-    const dark = new THREE.MeshStandardMaterial({ color: '#273547', roughness: 0.78 })
-    const white = new THREE.MeshStandardMaterial({ color: '#f8fcff', roughness: 0.8 })
-    const beak = new THREE.MeshStandardMaterial({ color: '#f59c42', roughness: 0.58 })
+    // Curious Baby Emperor Penguin (포포) with golden ear patches & cozy knit scarf tail
+    const dark = new THREE.MeshStandardMaterial({ color: '#273547', roughness: 0.76 })
+    const white = new THREE.MeshStandardMaterial({ color: '#f8fcff', roughness: 0.78 })
+    const goldPatch = new THREE.MeshStandardMaterial({ color: '#f6c85e', roughness: 0.65 })
+    const beak = new THREE.MeshStandardMaterial({ color: '#f59c42', roughness: 0.56 })
     const scarf = new THREE.MeshStandardMaterial({ color: '#e0584a', roughness: 0.82 })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.4, 8, 12), dark)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.4, 10, 14), dark)
     body.position.y = 0.44
     body.castShadow = true
-    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.32, 8, 10), white)
+    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.32, 10, 12), white)
     belly.position.set(0, 0.43, 0.12)
-    const cozyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.19, 0.052, 6, 14), scarf)
+    const cozyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.052, 8, 16), scarf)
     cozyScarf.rotation.x = Math.PI / 2
     cozyScarf.position.y = 0.62
-    bodyGroup.add(body, belly, cozyScarf)
+    const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.032), scarf)
+    scarfTail.position.set(0.13, 0.5, 0.18)
+    scarfTail.rotation.z = -0.2
+    bodyGroup.add(body, belly, cozyScarf, scarfTail)
 
     headGroup.position.set(0, 0.76, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), dark)
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 7), beak)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 14, 12), dark)
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 8), beak)
     nose.rotation.x = Math.PI / 2
     nose.position.set(0, -0.02, 0.24)
+    for (const sx of [-1, 1]) {
+      const earPatch = new THREE.Mesh(new THREE.SphereGeometry(0.058, 8, 6), goldPatch)
+      earPatch.scale.set(0.55, 1.1, 0.9)
+      earPatch.position.set(sx * 0.175, -0.02, 0.05)
+      headGroup.add(earPatch)
+    }
     headGroup.add(head, nose)
     addCuteEyes(headGroup, 0.085, 0.04, 0.175, 0.025)
     bodyGroup.add(headGroup)
 
-    // Wings + webbed feet
     for (const side of [-1, 1]) {
       const wingPivot = new THREE.Group()
       wingPivot.position.set(side * 0.24, 0.54, 0)
@@ -630,12 +912,17 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       bodyGroup.add(footPivot)
     }
   } else {
-    // Adorable Astronaut Moon Rabbit (달토끼 루나)
+    // Adorable Astronaut Moon Rabbit (달토끼 루나) with golden chest star emblem & glossy visor
     isHopper = true
     baseBodyY = 0.1
-    const fur = new THREE.MeshStandardMaterial({ color: '#f9fbff', roughness: 0.76 })
+    const fur = new THREE.MeshStandardMaterial({ color: '#f9fbff', roughness: 0.74 })
     const pinkEar = new THREE.MeshStandardMaterial({ color: '#f5b5c5', roughness: 0.78 })
-    const suit = new THREE.MeshStandardMaterial({ color: '#42608a', roughness: 0.6 })
+    const suit = new THREE.MeshStandardMaterial({ color: '#42608a', roughness: 0.52, metalness: 0.18 })
+    const starBadgeMat = new THREE.MeshStandardMaterial({
+      color: '#ffe585',
+      emissive: '#ffd24c',
+      emissiveIntensity: 1.2,
+    })
     const collar = new THREE.MeshStandardMaterial({
       color: '#5ce8e0',
       emissive: '#3cd6ce',
@@ -645,27 +932,29 @@ function buildVisitorRig(biomeId: string): AnimalRig {
       color: '#bfe8ff',
       transparent: true,
       opacity: 0.26,
-      roughness: 0.08,
-      metalness: 0.22,
+      roughness: 0.06,
+      metalness: 0.32,
     })
 
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 6, 10), suit)
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 8, 12), suit)
     body.position.y = 0.44
     body.castShadow = true
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 6, 16), collar)
+    const starBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), starBadgeMat)
+    starBadge.position.set(0, 0.48, 0.21)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 8, 18), collar)
     ring.rotation.x = Math.PI / 2
     ring.position.y = 0.64
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.115, 8, 8), fur)
+    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), fur)
     fluffyTail.position.set(0, 0.36, -0.24)
     tailGroup = fluffyTail
-    bodyGroup.add(body, ring, fluffyTail)
+    bodyGroup.add(body, starBadge, ring, fluffyTail)
 
     headGroup.position.set(0, 0.84, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 12, 10), fur)
-    const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 4, 8), fur)
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12), fur)
+    const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 6, 8), fur)
     earL.position.set(-0.085, 0.3, 0)
     earL.rotation.z = 0.16
-    const earR = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 4, 8), fur)
+    const earR = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 6, 8), fur)
     earR.position.set(0.085, 0.3, 0)
     earR.rotation.z = -0.16
     const innerL = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 4, 6), pinkEar)
@@ -674,7 +963,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     const innerR = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 4, 6), pinkEar)
     innerR.position.set(0.085, 0.3, 0.032)
     innerR.rotation.z = -0.16
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.32, 16, 12), glass)
+    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.32, 18, 14), glass)
     helmet.position.set(0, 0.1, 0)
     headGroup.add(head, earL, earR, innerL, innerR, helmet)
     addCuteEyes(headGroup, 0.075, 0.02, 0.165, 0.024)
@@ -709,7 +998,7 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     new THREE.MeshBasicMaterial({ color: '#ffe699', transparent: true, opacity: 0.82 })
   )
   marker.name = 'visitor_marker'
-  marker.position.y = 1.48
+  marker.position.y = 1.56
   root.add(marker)
 
   root.traverse((obj) => {
@@ -721,6 +1010,8 @@ function buildVisitorRig(biomeId: string): AnimalRig {
     bodyGroup,
     headGroup,
     tailGroup,
+    wings,
+    halo,
     limbs,
     marker,
     isHopper,
@@ -752,6 +1043,17 @@ function buildSnackMesh(snackId: SnackId): THREE.Group {
     const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.05, 5), accMat)
     leaf.position.y = 0.15
     g.add(leaf)
+  } else if (snackId === 'sakura_wagashi') {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2
+      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 6), mainMat)
+      pet.scale.set(1, 0.65, 1)
+      pet.position.set(Math.cos(a) * 0.06, 0.08, Math.sin(a) * 0.06)
+      g.add(pet)
+    }
+    const center = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), accMat)
+    center.position.y = 0.11
+    g.add(center)
   } else if (snackId === 'fish_treat') {
     const fishBody = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), mainMat)
     fishBody.scale.set(0.65, 0.72, 1.65)
@@ -1317,8 +1619,26 @@ export class BiomeVisitorSystem {
       this.rig.tailGroup.rotation.y = Math.sin(elapsed * wagSpeed) * wagAmp
     }
 
+    // Graceful articulated 3D Angel Wing flapping & floating golden Halo (Cloud Sheep Mungge!)
+    if (this.rig.wings) {
+      const [wingL, wingR] = this.rig.wings
+      const excited =
+        this.aiState === 'celebrating' || this.aiState === 'petted' || this.aiState === 'chasing_food'
+      const flapFreq = excited ? 11.5 : this.currentSpeed > 0.1 ? 5.6 : 3.2
+      const flapAmp = excited ? 0.44 : this.currentSpeed > 0.1 ? 0.28 : 0.16
+      const flap = Math.sin(elapsed * flapFreq) * flapAmp + 0.14
+      wingL.rotation.z = -flap
+      wingR.rotation.z = flap
+      wingL.rotation.y = Math.cos(elapsed * flapFreq) * 0.12 + 0.12
+      wingR.rotation.y = -Math.cos(elapsed * flapFreq) * 0.12 - 0.12
+    }
+    if (this.rig.halo) {
+      this.rig.halo.position.y = 0.36 + Math.sin(elapsed * 2.8) * 0.032
+      this.rig.halo.rotation.z = Math.sin(elapsed * 1.4) * 0.08
+    }
+
     // Subtle floating marker above animal
-    this.rig.marker.position.y = 1.48 + hopY * 0.5 + Math.sin(elapsed * 3.1) * 0.08
+    this.rig.marker.position.y = 1.56 + hopY * 0.5 + Math.sin(elapsed * 3.1) * 0.08
     this.rig.marker.rotation.y = elapsed * 1.6
   }
 

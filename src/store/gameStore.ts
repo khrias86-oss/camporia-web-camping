@@ -106,6 +106,52 @@ export interface ToastNotice {
   message: string
 }
 
+export type WorldRewardId =
+  | 'firefly_jar'
+  | 'clover_vase'
+  | 'creek_cairn'
+  | 'beach_kite'
+  | 'bottle_lamp'
+  | 'shell_chime'
+  | 'sakura_tea'
+  | 'cloud_mobile'
+  | 'aurora_prism'
+  | 'moon_telescope'
+  | 'rain_chime'
+  | 'ice_lantern'
+  | 'mist_bell'
+
+export type SnowmanStyle = 'classic' | 'star_hat' | 'lantern'
+
+export type WorldGameMode =
+  | null
+  | 'fireflies'
+  | 'clover'
+  | 'pebble'
+  | 'kite'
+  | 'fishing'
+  | 'sakura_petals'
+  | 'cloud_chime'
+  | 'aurora'
+  | 'meteors'
+  | 'rain_chime'
+  | 'snowman'
+  | 'mist_bell'
+
+export interface ScenarioChoice {
+  id: string
+  label: string
+  desc: string
+}
+
+export interface ActiveScenario {
+  id: string
+  title: string
+  emoji: string
+  prompt: string
+  choices: ScenarioChoice[]
+}
+
 export interface CozyMomentSpec {
   id: string
   emoji: string
@@ -120,7 +166,9 @@ export const COZY_MOMENTS_CATALOG: CozyMomentSpec[] = [
   { id: 'animal_friend', emoji: '🐾', title: '자연의 첫 친구', desc: '캠핑장 동물 친구에게 간식을 나눠주고 교감했습니다' },
   { id: 'snowman_night', emoji: '⛄', title: '함박눈과 3D 눈사람', desc: '눈 오는 캠핑장에 귀여운 눈사람을 완성했습니다' },
   { id: 'star_weaver', emoji: '⭐', title: '밤하늘 별자리 여행', desc: '첫 별자리를 밤하늘에 연결했습니다' },
+  { id: 'sakura_bloom', emoji: '🌸', title: '벚꽃 달빛 아래서', desc: '벚꽃 달빛 언덕에 도착해 흩날리는 꽃잎을 감상했습니다' },
   { id: 'moon_earth', emoji: '🌕', title: '달에서 바라본 지구', desc: '달 고요의 바다 캠프에 도착했습니다' },
+  { id: 'world_souvenir', emoji: '🏺', title: '캠핑장의 추억 오브제', desc: '3D 월드 미니게임으로 첫 인터랙티브 기념품을 세웠습니다' },
 ]
 
 interface PersistedData {
@@ -133,6 +181,9 @@ interface PersistedData {
   animalBonds: Record<string, number>
   animalGiftsClaimed: string[]
   cozyMoments: string[]
+  worldRewards: Record<string, WorldRewardId[]>
+  cairnTiers: number
+  snowmanStyle: SnowmanStyle
 }
 
 const STORAGE_KEY = 'camporia_save_v2'
@@ -209,10 +260,20 @@ export interface GameState {
   coffeeReady: boolean
   garlandMusicMode: GarlandMusicMode
 
-  // Constellations, Biome Mini-Games & Cozy Moments
+  // Constellations, In-World 3D Mini-Games, Souvenirs & Scenarios
   discoveredConstellations: string[]
   biomeBestScores: Record<string, number>
   cozyMoments: string[]
+  worldRewards: Record<string, WorldRewardId[]>
+  cairnTiers: number
+  snowmanStep: number
+  snowmanStyle: SnowmanStyle
+  activeWorldGame: WorldGameMode
+  worldGameScore: number
+  kiteHoldActive: boolean
+  kiteAltitude: number
+  fishingPhase: 'idle' | 'casting' | 'bite'
+  activeScenario: ActiveScenario | null
   auroraBoost: number
   wearingRaincoat: boolean
   snowmanBuilt: boolean
@@ -276,6 +337,17 @@ export interface GameState {
   discoverConstellation: (id: string, title: string) => void
   recordBiomeScore: (biomeId: string, score: number) => void
   unlockCozyMoment: (momentId: string) => void
+  unlockWorldReward: (biomeId: string, rewardId: WorldRewardId, toastMsg?: string) => boolean
+  removeWorldReward: (biomeId: string, rewardId: WorldRewardId) => void
+  incrementCairnTier: () => number
+  setSnowmanStep: (step: number) => void
+  setSnowmanStyle: (style: SnowmanStyle) => void
+  setActiveWorldGame: (mode: WorldGameMode) => void
+  setWorldGameScore: (score: number) => void
+  setKiteHoldActive: (hold: boolean) => void
+  setKiteAltitude: (alt: number) => void
+  setFishingPhase: (phase: 'idle' | 'casting' | 'bite') => void
+  setActiveScenario: (scenario: ActiveScenario | null) => void
   setAuroraBoost: (boost: number) => void
   toggleRaincoat: (force?: boolean) => void
   setSnowmanBuilt: (built: boolean) => void
@@ -322,6 +394,9 @@ function persistSnapshot(state: GameState): void {
     animalBonds: state.animalBonds,
     animalGiftsClaimed: state.animalGiftsClaimed,
     cozyMoments: state.cozyMoments,
+    worldRewards: state.worldRewards,
+    cairnTiers: state.cairnTiers,
+    snowmanStyle: state.snowmanStyle,
   })
 }
 
@@ -357,6 +432,16 @@ export const useGameStore = create<GameState>((set, get) => ({
   discoveredConstellations: initialPersisted.discoveredConstellations ?? [],
   biomeBestScores: initialPersisted.biomeBestScores ?? {},
   cozyMoments: initialPersisted.cozyMoments ?? [],
+  worldRewards: initialPersisted.worldRewards ?? {},
+  cairnTiers: initialPersisted.cairnTiers ?? 2,
+  snowmanStep: 0,
+  snowmanStyle: initialPersisted.snowmanStyle ?? 'classic',
+  activeWorldGame: null,
+  worldGameScore: 0,
+  kiteHoldActive: false,
+  kiteAltitude: 35,
+  fishingPhase: 'idle',
+  activeScenario: null,
   auroraBoost: 0,
   wearingRaincoat: false,
   snowmanBuilt: false,
@@ -397,6 +482,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     })
     if (targetBiome === 'space') {
       get().unlockCozyMoment('moon_earth')
+    } else if (targetBiome === 'sakura') {
+      get().unlockCozyMoment('sakura_bloom')
     }
   },
 
@@ -405,6 +492,11 @@ export const useGameStore = create<GameState>((set, get) => ({
       biomeId,
       selectedGearToPlace: null,
       activeActivity: null,
+      activeWorldGame: null,
+      worldGameScore: 0,
+      activeScenario: null,
+      kiteHoldActive: false,
+      fishingPhase: 'idle',
       fireFocusMode: false,
       animalFocusMode: false,
       seatedChairId: null,
@@ -413,6 +505,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       nearbyInteraction: null,
       nearbyAnimal: null,
       snowmanBuilt: false,
+      snowmanStep: 0,
       auroraBoost: 0,
       animalBehavior: 'patrol',
       animalStatusLabel: '캠핑장 산책 중',
@@ -422,6 +515,8 @@ export const useGameStore = create<GameState>((set, get) => ({
     })
     if (biomeId === 'space') {
       get().unlockCozyMoment('moon_earth')
+    } else if (biomeId === 'sakura') {
+      get().unlockCozyMoment('sakura_bloom')
     }
   },
 
@@ -767,6 +862,72 @@ export const useGameStore = create<GameState>((set, get) => ({
     })
   },
 
+  unlockWorldReward: (biomeId, rewardId, toastMsg) => {
+    const existing = get().worldRewards[biomeId] ?? []
+    const isNew = !existing.includes(rewardId)
+    if (isNew) {
+      set((s) => {
+        const nextList = [...(s.worldRewards[biomeId] ?? []), rewardId]
+        const nextRewards = { ...s.worldRewards, [biomeId]: nextList }
+        persistSnapshot({ ...s, worldRewards: nextRewards })
+        return { worldRewards: nextRewards }
+      })
+      get().unlockCozyMoment('world_souvenir')
+    }
+    if (toastMsg) {
+      get().showToast(toastMsg)
+    }
+    return isNew
+  },
+
+  removeWorldReward: (biomeId, rewardId) => {
+    set((s) => {
+      const prevList = s.worldRewards[biomeId] ?? []
+      const nextList = prevList.filter((r) => r !== rewardId)
+      const nextRewards = { ...s.worldRewards, [biomeId]: nextList }
+      persistSnapshot({ ...s, worldRewards: nextRewards })
+      return { worldRewards: nextRewards }
+    })
+  },
+
+  incrementCairnTier: () => {
+    const nextTier = Math.min(6, Math.max(1, get().cairnTiers + 1))
+    set((s) => {
+      persistSnapshot({ ...s, cairnTiers: nextTier })
+      return { cairnTiers: nextTier }
+    })
+    return nextTier
+  },
+
+  setSnowmanStep: (snowmanStep) => {
+    const clamped = Math.max(0, Math.min(4, snowmanStep))
+    set({ snowmanStep: clamped, snowmanBuilt: clamped >= 4 })
+    if (clamped >= 4) {
+      get().unlockCozyMoment('snowman_night')
+    }
+  },
+
+  setSnowmanStyle: (snowmanStyle) => {
+    set((s) => {
+      persistSnapshot({ ...s, snowmanStyle })
+      return { snowmanStyle }
+    })
+  },
+
+  setActiveWorldGame: (activeWorldGame) =>
+    set({
+      activeWorldGame,
+      worldGameScore: 0,
+      kiteHoldActive: false,
+      fishingPhase: 'idle',
+    }),
+
+  setWorldGameScore: (worldGameScore) => set({ worldGameScore }),
+  setKiteHoldActive: (kiteHoldActive) => set({ kiteHoldActive }),
+  setKiteAltitude: (kiteAltitude) => set({ kiteAltitude: Math.max(8, Math.min(100, kiteAltitude)) }),
+  setFishingPhase: (fishingPhase) => set({ fishingPhase }),
+  setActiveScenario: (activeScenario) => set({ activeScenario }),
+
   setAuroraBoost: (auroraBoost) => set({ auroraBoost: Math.max(0, Math.min(1, auroraBoost)) }),
 
   toggleRaincoat: (force) => {
@@ -780,7 +941,10 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   setSnowmanBuilt: (snowmanBuilt) => {
-    set({ snowmanBuilt })
+    set((s) => ({
+      snowmanBuilt,
+      snowmanStep: snowmanBuilt ? 4 : Math.min(s.snowmanStep, 3),
+    }))
     if (snowmanBuilt) {
       get().showToast('⛄ 캠핑장에 귀여운 3D 눈사람이 완성되었습니다!')
       get().unlockCozyMoment('snowman_night')
@@ -826,6 +990,9 @@ export const useGameStore = create<GameState>((set, get) => ({
       fireFocusMode:
         activeActivity === 'fire_gaze' || activeActivity === 'marshmallow' ? s.fireFocusMode : false,
       animalFocusMode: activeActivity === 'visitor' ? s.animalFocusMode : false,
+      activeWorldGame: activeActivity === 'biome_game' ? s.activeWorldGame : null,
+      kiteHoldActive: activeActivity === 'biome_game' ? s.kiteHoldActive : false,
+      fishingPhase: activeActivity === 'biome_game' ? s.fishingPhase : 'idle',
     })),
   setMarshmallowRoast: (marshmallowRoast) => set({ marshmallowRoast }),
   setCoffeeBrewProgress: (coffeeBrewProgress) => set({ coffeeBrewProgress }),
@@ -908,6 +1075,16 @@ export const useGameStore = create<GameState>((set, get) => ({
       discoveredConstellations: [],
       biomeBestScores: {},
       cozyMoments: [],
+      worldRewards: {},
+      cairnTiers: 2,
+      snowmanStep: 0,
+      snowmanStyle: 'classic',
+      activeWorldGame: null,
+      worldGameScore: 0,
+      kiteHoldActive: false,
+      kiteAltitude: 35,
+      fishingPhase: 'idle',
+      activeScenario: null,
       animalBonds: {},
       animalGiftsClaimed: [],
       snowmanBuilt: false,

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { getProceduralTextures } from '../assets/TextureFactory'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -220,8 +221,61 @@ export const cloudSeaBiome: BiomePlugin = {
     rainbowGroup.rotation.y = 0.22
     group.add(rainbowGroup)
 
-    // 4. Floating sky motes (gentle golden sparkles rising in low gravity)
-    const moteCount = 90
+    // 3b. Floating miniature satellite cloud islets with glowing pastel crystal lanterns!
+    const textures = getProceduralTextures()
+    const islets: Array<{ g: THREE.Group; baseY: number; phase: number }> = []
+    const isletDefs = [
+      { x: -16.5, y: 2.2, z: -12.5, col: '#ffbfd8' },
+      { x: 17.5, y: 3.1, z: -10.5, col: '#b6e6ff' },
+      { x: 13.0, y: 1.6, z: 14.5, col: '#ffe8a8' },
+    ]
+    const brassMat = new THREE.MeshStandardMaterial({ color: '#f2d079', metalness: 0.82, roughness: 0.25 })
+    for (let i = 0; i < isletDefs.length; i++) {
+      const d = isletDefs[i]
+      const ig = new THREE.Group()
+      ig.position.set(d.x, d.y, d.z)
+      for (const [cx, cy, cz, r] of [
+        [0, 0, 0, 1.8],
+        [-1.3, -0.2, 0.4, 1.2],
+        [1.25, -0.15, -0.35, 1.3],
+      ]) {
+        const puff = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), puffMat)
+        puff.scale.set(1.2, 0.55, 1.1)
+        puff.position.set(cx, cy, cz)
+        ig.add(puff)
+      }
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.2, 8), brassMat)
+      post.position.y = 1.6
+      const crystal = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.32, 0),
+        new THREE.MeshStandardMaterial({
+          color: d.col,
+          emissive: d.col,
+          emissiveIntensity: 1.2,
+          roughness: 0.15,
+        })
+      )
+      crystal.position.y = 2.95
+      ig.add(post, crystal)
+      group.add(ig)
+      islets.push({ g: ig, baseY: d.y, phase: i * 1.8 })
+    }
+
+    // 3c. Delicate Celestial Golden Arch framing the cloud horizon
+    const archGroup = new THREE.Group()
+    archGroup.position.set(0, 0, -11.8)
+    const arch = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.09, 8, 28, Math.PI), brassMat)
+    arch.position.y = 0.2
+    const starOrn = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      new THREE.MeshStandardMaterial({ color: '#fff2b0', emissive: '#ffdf78', emissiveIntensity: 1.4 })
+    )
+    starOrn.position.y = 3.18
+    archGroup.add(arch, starOrn)
+    group.add(archGroup)
+
+    // 4. Floating soft-glow sky motes (gentle golden sparkles rising in low gravity)
+    const moteCount = 96
     const motePos = new Float32Array(moteCount * 3)
     for (let i = 0; i < moteCount; i++) {
       const a = rand() * Math.PI * 2
@@ -234,9 +288,11 @@ export const cloudSeaBiome: BiomePlugin = {
     moteGeo.setAttribute('position', new THREE.BufferAttribute(motePos, 3))
     const moteMat = new THREE.PointsMaterial({
       color: '#fff1bd',
-      size: 0.22,
+      map: textures.softGlowMap,
+      size: 0.34,
       transparent: true,
-      opacity: 0.72,
+      opacity: 0.78,
+      alphaTest: 0.02,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     })
@@ -245,8 +301,14 @@ export const cloudSeaBiome: BiomePlugin = {
 
     return {
       update(dt: number, elapsed: number, env: EnvironmentContext) {
-        // Gentle sea-of-clouds drift
+        // Gentle sea-of-clouds drift & floating lantern islets bobbing
         puffs.rotation.y = elapsed * 0.008
+        for (const is of islets) {
+          is.g.position.y = is.baseY + Math.sin(elapsed * 0.9 + is.phase) * 0.45
+          is.g.children[is.g.children.length - 1].rotation.y = elapsed * 1.1
+        }
+        starOrn.rotation.y = elapsed * 0.85
+
         const rainbowAlpha = THREE.MathUtils.clamp((1 - env.nightFactor) * 0.28, 0.03, 0.28)
         rainbowMats.forEach((m) => {
           m.opacity = rainbowAlpha

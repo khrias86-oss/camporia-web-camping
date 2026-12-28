@@ -17,17 +17,21 @@ import {
 } from '../store/gameStore'
 import { josa } from '../utils/korean'
 
-describe('BiomeRegistry extensibility & 5 playable biomes (including Moon/Space)', () => {
-  it('provides Mountain, Beach, Cloud Sea, Antarctica, and Space biomes', () => {
+import { WORLD_REWARD_META } from '../engine/WorldMiniGameSystem'
+import { useGameStore } from '../store/gameStore'
+
+describe('BiomeRegistry extensibility & 6 playable biomes (including Sakura Hill & Moon)', () => {
+  it('provides Mountain, Beach, Sakura Hill, Cloud Sea, Antarctica, and Space biomes', () => {
     const ids = BiomeRegistry.listAll().map((b) => b.id)
     expect(ids).toContain('mountain')
     expect(ids).toContain('beach')
+    expect(ids).toContain('sakura')
     expect(ids).toContain('cloud-sea')
     expect(ids).toContain('antarctica')
     expect(ids).toContain('space')
   })
 
-  it('provides a dedicated animal companion with valid snacks, favorite treat, and keepsake for every playable biome', () => {
+  it('provides a dedicated animal companion (including Sakura Fawn & Angel-Winged Cloud Sheep) for every playable biome', () => {
     for (const biome of BiomeRegistry.listAll()) {
       const profile = VISITOR_BY_BIOME[biome.id]
       expect(profile).toBeDefined()
@@ -37,9 +41,11 @@ describe('BiomeRegistry extensibility & 5 playable biomes (including Moon/Space)
       expect(SNACK_CATALOG[profile.favoriteSnack]).toBeDefined()
       expect(profile.keepsake.name.length).toBeGreaterThan(2)
     }
+    expect(VISITOR_BY_BIOME.sakura.name).toBe('하나')
+    expect(VISITOR_BY_BIOME['cloud-sea'].species).toContain('천사 날개')
   })
 
-  it('validates that all biome animal patrol waypoints stay strictly inside safe walkable terrain', () => {
+  it('validates that all 6 biome animal patrol waypoints stay strictly inside safe walkable terrain', () => {
     for (const biome of BiomeRegistry.listAll()) {
       const path = BIOME_PATROL_PATHS[biome.id]
       expect(path).toBeDefined()
@@ -51,14 +57,32 @@ describe('BiomeRegistry extensibility & 5 playable biomes (including Moon/Space)
     }
   })
 
+  it('tracks persistent 3D world souvenirs, cairn stacking, snowman styles & active scenarios cleanly in gameStore', () => {
+    const s = useGameStore.getState()
+    expect(Object.keys(WORLD_REWARD_META).length).toBeGreaterThanOrEqual(13)
+    const added = s.unlockWorldReward('sakura', 'sakura_tea')
+    expect(added).toBe(true)
+    expect(useGameStore.getState().worldRewards.sakura).toContain('sakura_tea')
+    expect(s.unlockWorldReward('sakura', 'sakura_tea')).toBe(false)
+
+    const tier = s.incrementCairnTier()
+    expect(tier).toBeGreaterThanOrEqual(3)
+    s.setSnowmanStyle('lantern')
+    expect(useGameStore.getState().snowmanStyle).toBe('lantern')
+    s.setActiveWorldGame('fireflies')
+    expect(useGameStore.getState().activeWorldGame).toBe('fireflies')
+    s.setActiveActivity(null)
+    expect(useGameStore.getState().activeWorldGame).toBeNull()
+  })
+
   it('allows dynamically registering a new fantasy biome without modifying engine code', () => {
     const customBiome: BiomePlugin = {
-      id: 'test-sakura-moon',
-      name: '벚꽃 달빛 언덕',
-      subtitle: 'Sakura Moon Hill',
+      id: 'test-crystal-cavern',
+      name: '수정 호수 동굴',
+      subtitle: 'Crystal Cavern',
       category: 'fantasy',
       status: 'playable',
-      accentColor: '#f0a6ca',
+      accentColor: '#7ce8ff',
       badgeLabel: '테스트 · 확장',
       description: '플러그인 확장 테스트용 바이옴',
       getTerrainHeight: () => 0,
@@ -74,8 +98,8 @@ describe('BiomeRegistry extensibility & 5 playable biomes (including Moon/Space)
     }
 
     BiomeRegistry.register(customBiome)
-    expect(BiomeRegistry.has('test-sakura-moon')).toBe(true)
-    expect(BiomeRegistry.get('test-sakura-moon').name).toBe('벚꽃 달빛 언덕')
+    expect(BiomeRegistry.has('test-crystal-cavern')).toBe(true)
+    expect(BiomeRegistry.get('test-crystal-cavern').name).toBe('수정 호수 동굴')
   })
 })
 

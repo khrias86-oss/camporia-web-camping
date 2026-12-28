@@ -111,7 +111,8 @@ export class PlayerController {
     getTerrainHeight: (x: number, z: number) => number,
     canWalkAt: (x: number, z: number) => boolean,
     wearingRaincoat = false,
-    isSpaceBiome = false
+    isSpaceBiome = false,
+    nightFactor = 0
   ): void {
     this.avatar.setVisible(!hideAvatar)
 
@@ -128,7 +129,7 @@ export class PlayerController {
       this.headingYaw = seatTransform.rotY
       this.avatar.root.position.copy(this.position)
       this.avatar.root.rotation.y = this.headingYaw
-      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome)
+      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome, nightFactor)
       return
     }
 
@@ -155,8 +156,23 @@ export class PlayerController {
 
       worldDirX = forwardX * nz + leftX * nx
       worldDirZ = forwardZ * nz + leftZ * nx
-      const sprinting = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
-      speed = sprinting ? TUNING.player.sprintSpeed : TUNING.player.walkSpeed
+      const kbSprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+      const stickMag = Math.hypot(this.virtualMoveX, this.virtualMoveZ)
+      if (kbSprint) {
+        speed = TUNING.player.sprintSpeed
+      } else if (stickMag > 0.05 && !this.hasManualKeyInput()) {
+        // Analog thumbstick: smooth slow stroll -> brisk walk -> auto-jog sprint on outer ring!
+        speed =
+          stickMag > 0.85
+            ? THREE.MathUtils.lerp(
+                TUNING.player.walkSpeed,
+                TUNING.player.sprintSpeed,
+                Math.min(1, (stickMag - 0.85) / 0.35)
+              )
+            : THREE.MathUtils.lerp(TUNING.player.walkSpeed * 0.42, TUNING.player.walkSpeed, stickMag / 0.85)
+      } else {
+        speed = TUNING.player.walkSpeed
+      }
       moving = true
     } else if (this.walkTarget) {
       const dx = this.walkTarget.x - this.position.x
@@ -214,7 +230,8 @@ export class PlayerController {
       false,
       holdingMarshmallow,
       wearingRaincoat,
-      isSpaceBiome
+      isSpaceBiome,
+      nightFactor
     )
   }
 

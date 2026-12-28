@@ -13,15 +13,14 @@ import {
   type PhotoFilter,
   type PlacedGearItem,
 } from '../store/gameStore'
-import { createCampSnowman } from './assets/AvatarFactory'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
-import { disposeObjectTree } from './biomes/paletteHelper'
 import type { BiomePlugin, BiomeRuntimeHandle } from './biomes/types'
 import { BiomeVisitorSystem, SNACK_CATALOG, type SnackId } from './BiomeVisitorSystem'
 import { CameraRig } from './CameraRig'
 import { PlayerController } from './PlayerController'
 import { UnpackSystem } from './UnpackSystem'
+import { WorldMiniGameSystem, type WorldMiniGameCallbacks } from './WorldMiniGameSystem'
 import { josa } from '../utils/korean'
 
 export class CampEngine {
@@ -35,14 +34,15 @@ export class CampEngine {
   private readonly player: PlayerController
   private readonly unpack: UnpackSystem
   private readonly visitor: BiomeVisitorSystem
+  private readonly worldGames: WorldMiniGameSystem
   public readonly audio: SoundscapeEngine
 
   private activeBiome: BiomePlugin
   private activeBiomeHandle: BiomeRuntimeHandle | null = null
   private activeBiomeId = ''
-  private campSnowman: THREE.Group | null = null
   private stepTimer = 0
   private usePostProcessing = true
+  private envRT: THREE.WebGLRenderTarget | null = null
 
   private rafId = 0
   private lastTime = performance.now()
@@ -51,13 +51,19 @@ export class CampEngine {
   private fpsAccum = 0
   private isDisposed = false
 
-  private isPointerDown = false
+  private cameraPointerId: number | null = null
   private pointerMoved = false
+  private pointerDownX = 0
+  private pointerDownY = 0
+  private pointerDownTime = 0
+  private activePointerType = 'mouse'
   private lastPointerX = 0
   private lastPointerY = 0
+  private longPressTimer: number | null = null
+  private longPressTriggered = false
   private readonly activeTouches = new Map<number, { x: number; y: number }>()
   private lastPinchDist = 0
-  private readonly pointerNdc = new THREE.Vector2(0, 0)
+  private readonly pointerNdc = new THREE.Vector2(0, -0.15)
 
   private unsubStore: (() => void) | null = null
 
@@ -72,12 +78,13 @@ export class CampEngine {
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
-    this.renderer.toneMappingExposure = 1.04
+    this.renderer.toneMappingExposure = 1.05
     this.renderer.outputColorSpace = THREE.SRGBColorSpace
     this.renderer.setSize(container.clientWidth, container.clientHeight)
     this.container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
+    this.buildSkyIBL()
     this.cameraRig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight))
     // Add camera to scene so 1st-person handheld viewmodel props render cleanly
     this.scene.add(this.cameraRig.camera)
@@ -87,9 +94,9 @@ export class CampEngine {
     const renderPass = new RenderPass(this.scene, this.cameraRig.camera)
     this.bloomPass = new UnrealBloomPass(
       new THREE.Vector2(container.clientWidth, Math.max(1, container.clientHeight)),
-      0.32, // subtle cozy glow strength
-      0.52, // warm radius
-      0.86  // high threshold so only flames, embers, lanterns, stars, aurora, earth rim glow
+      0.34, // subtle cozy glow strength
+      0.54, // warm radius
+      0.85  // high threshold so only flames, embers, lanterns, stars, aurora, earth rim glow
     )
     const outputPass = new OutputPass()
     this.composer.addPass(renderPass)
@@ -100,6 +107,7 @@ export class CampEngine {
     this.player = new PlayerController(this.scene)
     this.unpack = new UnpackSystem(this.scene)
     this.visitor = new BiomeVisitorSystem(this.scene)
+    this.worldGames = new WorldMiniGameSystem(this.scene)
     this.audio = new SoundscapeEngine()
 
     const initialState = useGameStore.getState()
@@ -119,6 +127,10 @@ export class CampEngine {
         const items = state.biomeGearMap[state.biomeId] ?? []
         this.unpack.syncFromStore(items)
       }
+      if (state.selectedGearToPlace && state.selectedGearToPlace !== prev.selectedGearToPlace) {
+        // Immediately center 3D placement preview right in front of the player (huge win for mobile!)
+        this.pointerNdc.set(0, -0.18)
+      }
       if (state.animalFocusMode && !prev.animalFocusMode) {
         // Swing smoothly to an adorable front-3/4 portrait angle facing the animal!
         const frontYaw = this.visitor.getFacingYaw() + Math.PI - 0.35
@@ -131,6 +143,48 @@ export class CampEngine {
 
     this.lastTime = performance.now()
     this.loop(this.lastTime)
+  }
+
+  /**
+   * Builds a lightweight procedural outdoor Sky/Sun/Ground equirectangular IBL map via PMREMGenerator.
+   * Gives brass lanterns, steel kettles, glass helmets, ceramic mugs, ice, and crystals genuine reflections!
+   */
+  private buildSkyIBL(): void {
+    const canvas = document.createElement('canvas')
+    canvas.width = 256
+    canvas.height = 128
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+
+    const grad = ctx.createLinearGradient(0, 0, 0, 128)
+    grad.addColorStop(0.0, '#4f82bd') // cool zenith sky
+    grad.addColorStop(0.42, '#c8dff0') // soft daytime sky
+    grad.addColorStop(0.52, '#ffdbb0') // warm horizon bounce
+    grad.addColorStop(0.62, '#6c7c58') // forest ground bounce
+    grad.addColorStop(1.0, '#2a332b') // shadow ground
+    ctx.fillStyle = grad
+    ctx.fillRect(0, 0, 256, 128)
+
+    // Warm sun specular hot-spot for crisp highlights on glass & metal
+    const sunGrad = ctx.createRadialGradient(186, 40, 2, 186, 40, 26)
+    sunGrad.addColorStop(0, 'rgba(255, 252, 238, 1)')
+    sunGrad.addColorStop(0.35, 'rgba(255, 224, 170, 0.65)')
+    sunGrad.addColorStop(1, 'rgba(255, 224, 170, 0)')
+    ctx.fillStyle = sunGrad
+    ctx.fillRect(150, 10, 72, 60)
+
+    const equirect = new THREE.CanvasTexture(canvas)
+    equirect.mapping = THREE.EquirectangularReflectionMapping
+    equirect.colorSpace = THREE.SRGBColorSpace
+    equirect.needsUpdate = true
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer)
+    pmrem.compileEquirectangularShader()
+    this.envRT = pmrem.fromEquirectangular(equirect)
+    this.scene.environment = this.envRT.texture
+    this.scene.environmentIntensity = 0.52
+    equirect.dispose()
+    pmrem.dispose()
   }
 
   private applyQuality(quality: keyof typeof TUNING.graphics): void {
@@ -149,11 +203,6 @@ export class CampEngine {
       this.activeBiomeHandle.dispose()
       this.activeBiomeHandle = null
     }
-    if (this.campSnowman) {
-      this.scene.remove(this.campSnowman)
-      disposeObjectTree(this.campSnowman)
-      this.campSnowman = null
-    }
 
     this.activeBiome = BiomeRegistry.get(biomeId)
     this.activeBiomeId = this.activeBiome.id
@@ -162,11 +211,206 @@ export class CampEngine {
     const spawn = this.activeBiome.getSpawnConfig()
     this.player.setSpawn(spawn.playerStart, spawn.lookAt)
     this.cameraRig.resetOrientation(spawn.playerStart, spawn.lookAt)
-    this.visitor.loadForBiome(this.activeBiome.id, (x, z) => this.activeBiome.getTerrainHeight(x, z))
+    const heightFn = (x: number, z: number) => this.activeBiome.getTerrainHeight(x, z)
+    this.visitor.loadForBiome(this.activeBiome.id, heightFn)
+    this.worldGames.loadForBiome(this.activeBiome.id, heightFn)
 
     const store = useGameStore.getState()
     const existingItems = store.biomeGearMap[this.activeBiome.id] ?? []
     this.unpack.syncFromStore(existingItems)
+    this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
+    this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+  }
+
+  private getWorldGameCallbacks(): WorldMiniGameCallbacks {
+    const store = useGameStore.getState()
+    return {
+      onPlayNote: (freq, gain = 0.7) => {
+        this.audio.unlock()
+        this.audio.playNote(freq, gain)
+      },
+      onToast: (msg) => store.showToast(msg),
+      onScoreChange: (score) => store.setWorldGameScore(score),
+      onRecordBest: (key, score) => store.recordBiomeScore(key, score),
+      onUnlockReward: (rewardId, toastMsg) => store.unlockWorldReward(this.activeBiome.id, rewardId, toastMsg),
+      onTriggerScenario: (scenario) => store.setActiveScenario(scenario),
+      onBoostAurora: (delta) => store.setAuroraBoost(Math.min(1, useGameStore.getState().auroraBoost + delta)),
+      onKiteAltitude: (alt) => {
+        if (Math.abs(useGameStore.getState().kiteAltitude - alt) >= 2) {
+          store.setKiteAltitude(alt)
+        }
+      },
+      onFishingPhase: (phase) => store.setFishingPhase(phase),
+      onIncrementCairn: () => store.incrementCairnTier(),
+      onAddJournal: (note) =>
+        store.addJournalEntry({
+          biomeId: this.activeBiome.id,
+          biomeName: this.activeBiome.name,
+          hour: store.hour,
+          weather: store.weather,
+          note,
+        }),
+      onSnowmanStepChange: (step) => store.setSnowmanStep(step),
+    }
+  }
+
+  public triggerWorldGameAction(
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    value = 0.85
+  ): void {
+    const cb = this.getWorldGameCallbacks()
+    const store = useGameStore.getState()
+    this.audio.unlock()
+    if (action === 'pebble') this.worldGames.launchPebbleSkip(value, cb)
+    else if (action === 'cast') this.worldGames.castFishingLine(cb)
+    else if (action === 'reel') this.worldGames.reelFishingLine(cb)
+    else if (action === 'aurora') this.worldGames.pulseAuroraCrystal(value, cb)
+    else if (action === 'snowman') this.worldGames.advanceSnowmanBuild(store.snowmanStep, cb)
+    else if (action === 'note') this.worldGames.ringNoteTarget(value, cb)
+  }
+
+  public chooseScenarioOption(choiceId: string): void {
+    const store = useGameStore.getState()
+    const cb = this.getWorldGameCallbacks()
+    this.audio.unlock()
+    store.setActiveScenario(null)
+
+    const grantBond = (pts: number, msg: string) => {
+      const profile = this.visitor.getProfile()
+      this.visitor.triggerHappyJump()
+      this.visitor.spawnEmoteBurst('💛', 5)
+      this.audio.playAnimalVoice(this.activeBiome.id, 'happy')
+      const res = store.addAnimalBond(this.activeBiome.id, pts)
+      if (res.nextLevel > res.prevLevel) {
+        this.audio.playBondLevelUp()
+        store.showToast(
+          `${profile.emoji} ${josa(profile.name, '과', '와')} 친밀도 Lv.${res.nextLevel} [${getAnimalBondTitle(res.nextLevel)}] 달성!`
+        )
+      } else {
+        store.showToast(msg)
+      }
+    }
+
+    switch (choiceId) {
+      case 'firefly_release':
+        this.worldGames.triggerFireflyReleaseBurst()
+        this.audio.playBondLevelUp()
+        grantBond(15, '✨ 숲속 하늘로 반딧불이 은하수가 피어올라 토리가 펄쩍 뛰며 기뻐합니다!')
+        break
+      case 'firefly_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'firefly_jar')
+        cb.onAddJournal('✨ 맑은 숲밤, 유리병에 담은 반딧불이 무드등이 캠핑장을 은은하게 밝혔다.')
+        break
+      case 'clover_crown':
+        store.unlockWorldReward(this.activeBiome.id, 'clover_vase')
+        grantBond(18, '🍀 토리에게 네잎클로버 화관을 씌워주었어요! 행복한 숲의 하루입니다')
+        break
+      case 'clover_vase_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'clover_vase')
+        cb.onAddJournal('🍀 숲속에서 찾아낸 행운의 네잎클로버를 캠핑장 화병에 정성스레 꽂아두었다.')
+        break
+      case 'cairn_peace':
+        this.audio.playZenBell()
+        cb.onAddJournal(`🪨 계곡가에 ${store.cairnTiers}층 소원 돌탑을 쌓고 평온한 쉼을 기원했다.`)
+        break
+      case 'cairn_fox':
+        grantBond(14, '🪨 계곡 돌탑 옆에서 토리와 나란히 소원을 나누었습니다!')
+        break
+      case 'kite_anchor_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'beach_kite')
+        cb.onAddJournal('🪁 바닷바람을 타고 높이 날아오른 연을 모래사장에 묶어두어 언제든 바라볼 수 있게 했다.')
+        break
+      case 'kite_coco_greet':
+        store.unlockWorldReward(this.activeBiome.id, 'beach_kite')
+        grantBond(16, '🐢 코코가 하늘 위 연을 바라보며 천천히 고개를 끄덕여 인사합니다!')
+        break
+      case 'fish_bottle_lamp':
+        store.unlockWorldReward(this.activeBiome.id, 'bottle_lamp', '🍾 모래사장에 따뜻한 [3D 유리병 편지 무드등]이 밝혀졌습니다!')
+        cb.onAddJournal('🍾 바다에서 건져 올린 유리병 편지에 따뜻한 답장을 적어 캠핑 무드등으로 간직했다.')
+        break
+      case 'fish_shell_chime':
+        store.unlockWorldReward(this.activeBiome.id, 'shell_chime', '🐚 해변 캠프에 영롱한 [3D 진주 소라 풍경]이 걸렸습니다!')
+        this.audio.playNote(783.99)
+        break
+      case 'fish_release_coco':
+        store.unlockWorldReward(this.activeBiome.id, 'bottle_lamp')
+        grantBond(18, '🐢 황금 도미를 바다로 돌려보내자 코코가 무척 기뻐하며 유리병 등불을 선물해 주었어요!')
+        break
+      case 'sakura_tea_party':
+        store.unlockWorldReward(this.activeBiome.id, 'sakura_tea')
+        cb.onAddJournal('🍵 벚꽃 달빛 언덕에서 흩날리는 꽃잎을 바라보며 따뜻한 벚꽃차를 즐겼다.')
+        break
+      case 'sakura_hana_crown':
+        store.unlockWorldReward(this.activeBiome.id, 'sakura_tea')
+        grantBond(18, '🦌 아기 꽃사슴 하나가 벚꽃 화관을 쓰고 기쁘게 깡총 뛰어올랐습니다!')
+        break
+      case 'sakura_petal_wave':
+        store.unlockWorldReward(this.activeBiome.id, 'sakura_tea')
+        this.worldGames.triggerSakuraPetalWave()
+        this.audio.playBondLevelUp()
+        store.showToast('🌸 분홍빛 벚꽃 바람이 언덕 전체로 아름답게 흩날립니다!')
+        break
+      case 'cloud_mobile_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'cloud_mobile')
+        cb.onAddJournal('🔔 구름 위에서 연주한 크리스탈 선율이 천공 모빌에 담겨 바람마다 울린다.')
+        break
+      case 'cloud_angel_sing':
+        store.unlockWorldReward(this.activeBiome.id, 'cloud_mobile')
+        grantBond(16, '🐑 천사 날개 구름양 뭉게가 날개를 퍼덕이며 하늘 화음을 함께 부릅니다!')
+        break
+      case 'aurora_prism_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'aurora_prism')
+        cb.onAddJournal('💎 남극의 오로라 빛을 머금은 빙정 프리즘을 설원 캠프에 세웠다.')
+        break
+      case 'aurora_pingu_dance':
+        store.unlockWorldReward(this.activeBiome.id, 'aurora_prism')
+        grantBond(16, '🐧 황제펭귄 핑구가 찬란한 오로라 아래서 뒤뚱뒤뚱 춤을 춥니다!')
+        break
+      case 'moon_beacon':
+        store.unlockWorldReward(this.activeBiome.id, 'moon_telescope')
+        this.worldGames.triggerEarthSignalBeam()
+        this.audio.playBondLevelUp()
+        store.showToast('🌍 달에서 푸른 지구를 향해 에메랄드 빛줄기 신호를 보냈습니다!')
+        break
+      case 'moon_luna_mochi':
+        store.unlockWorldReward(this.activeBiome.id, 'moon_telescope')
+        grantBond(18, '🐇 달토끼 루나가 저중력 점프로 별빛 절구 떡을 나눠주며 기뻐합니다!')
+        break
+      case 'moon_telescope_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'moon_telescope')
+        cb.onAddJournal('🔭 달의 고요의 바다에 망원경을 세우고 푸른 지구의 은은한 구름을 오래 바라보았다.')
+        break
+      case 'snow_classic':
+        store.setSnowmanStyle('classic')
+        this.audio.playNote(659.25)
+        store.showToast('🧣 눈사람에게 빨간 니트 목도리와 클래식 실크햇을 씌워주었습니다!')
+        break
+      case 'snow_star_hat':
+        store.setSnowmanStyle('star_hat')
+        this.audio.playBondLevelUp()
+        store.showToast('⭐ 눈사람에게 반짝이는 밤하늘 별빛 마법 모자를 씌워주었습니다!')
+        break
+      case 'snow_lantern':
+        store.setSnowmanStyle('lantern')
+        this.audio.playBondLevelUp()
+        store.showToast('🏮 눈사람 손에 따뜻한 3D 황동 캠핑 랜턴이 환하게 켜졌습니다!')
+        break
+      default:
+        break
+    }
+  }
+
+  public packGearByType(itemId: GearId): void {
+    const store = useGameStore.getState()
+    const items = store.biomeGearMap[this.activeBiome.id] ?? []
+    const found =
+      itemId === 'tent' && store.restingTentId
+        ? items.find((g) => g.instanceId === store.restingTentId)
+        : items.find((g) => g.itemId === itemId)
+    if (!found) return
+    store.setActiveActivity(null)
+    store.setFireFocusMode(false)
+    this.removeGearById(found.instanceId)
   }
 
   public celebrateVisitor(): void {
@@ -379,6 +623,46 @@ export class CampEngine {
     store.requestPhotoCapture(false)
   }
 
+  /** Confirms placement of the currently previewed 3D gear (used by desktop click & mobile 2-step Confirm button) */
+  public confirmSelectedGearPlacement(): boolean {
+    const store = useGameStore.getState()
+    if (!store.selectedGearToPlace) return false
+    if (this.unpack.ghostValid) {
+      const gearId = store.selectedGearToPlace
+      let rotY = store.placementRotation
+      if (gearId === 'chair') {
+        const firePos = this.unpack.getFirstFirepitPosition()
+        if (firePos && firePos.distanceTo(this.unpack.ghostPos) < 6.5) {
+          rotY = Math.atan2(firePos.x - this.unpack.ghostPos.x, firePos.z - this.unpack.ghostPos.z)
+        }
+      }
+      store.addPlacedGear({
+        instanceId: `g_${gearId}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+        itemId: gearId,
+        x: this.unpack.ghostPos.x,
+        y: this.unpack.ghostPos.y,
+        z: this.unpack.ghostPos.z,
+        rotY,
+        lit: true,
+        placedAt: Date.now(),
+      })
+      this.audio.unlock()
+      this.audio.playUnpackPop()
+      store.showToast(`${josa(GEAR_BY_ID[gearId].name, '을', '를')} 펼쳤습니다`)
+      return true
+    } else if (this.unpack.ghostReason) {
+      store.showToast(this.unpack.ghostReason)
+    }
+    return false
+  }
+
+  private clearLongPress(): void {
+    if (this.longPressTimer !== null) {
+      window.clearTimeout(this.longPressTimer)
+      this.longPressTimer = null
+    }
+  }
+
   private readonly onResize = (): void => {
     if (this.isDisposed) return
     const w = this.container.clientWidth
@@ -401,8 +685,10 @@ export class CampEngine {
       if (this.audio.unlock()) store.setAudioUnlocked(true)
     }
 
+    this.cameraRig.stopMomentum()
     this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.activeTouches.size === 2) {
+      this.clearLongPress()
       const pts = Array.from(this.activeTouches.values())
       this.lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
       this.pointerMoved = true
@@ -411,45 +697,97 @@ export class CampEngine {
 
     if (e.button === 2) return
 
-    this.isPointerDown = true
+    // Track ONLY this canvas pointerId so left-thumb VirtualJoystick never collides with right-thumb camera drag!
+    this.cameraPointerId = e.pointerId
+    this.activePointerType = e.pointerType
     this.pointerMoved = false
+    this.longPressTriggered = false
+    this.pointerDownX = e.clientX
+    this.pointerDownY = e.clientY
+    this.pointerDownTime = performance.now()
     this.lastPointerX = e.clientX
     this.lastPointerY = e.clientY
     this.updatePointerNdc(e)
+
+    // On touch screens, 550ms hold on any placed 3D camping gear packs that single gear back into the bag
+    this.clearLongPress()
+    if (e.pointerType === 'touch' && !store.selectedGearToPlace && store.cameraMode !== 'photo') {
+      const tapNdc = this.pointerNdc.clone()
+      this.longPressTimer = window.setTimeout(() => {
+        this.longPressTimer = null
+        if (this.cameraPointerId !== e.pointerId || this.pointerMoved) return
+        const picked = this.unpack.pickGearAt(tapNdc, this.cameraRig.camera, true)
+        if (picked) {
+          this.longPressTriggered = true
+          if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+            navigator.vibrate(24)
+          }
+          this.removeGearById(picked.instanceId)
+        }
+      }, 550)
+    }
   }
 
   private readonly onPointerMove = (e: PointerEvent): void => {
-    this.updatePointerNdc(e)
-    const store = useGameStore.getState()
-
+    // Ignore non-canvas pointers (e.g. left-thumb VirtualJoystick!) completely during multi-touch
     if (this.activeTouches.has(e.pointerId)) {
       this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY })
       if (this.activeTouches.size === 2) {
         const pts = Array.from(this.activeTouches.values())
         const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
         if (this.lastPinchDist > 0) {
-          this.cameraRig.applyZoom((this.lastPinchDist - dist) * 4.5)
+          this.cameraRig.applyZoom((this.lastPinchDist - dist) * 5.2)
         }
         this.lastPinchDist = dist
         this.pointerMoved = true
+        this.clearLongPress()
         return
       }
     }
 
-    if (this.isPointerDown) {
+    if (this.cameraPointerId !== null) {
+      if (e.pointerId !== this.cameraPointerId) return
       const dx = e.clientX - this.lastPointerX
       const dy = e.clientY - this.lastPointerY
-      if (Math.hypot(dx, dy) > 4) {
+      const totalDrift = Math.hypot(e.clientX - this.pointerDownX, e.clientY - this.pointerDownY)
+      const dragThreshold = e.pointerType === 'touch' ? 12 : 5
+      if (totalDrift > dragThreshold) {
         this.pointerMoved = true
+        this.clearLongPress()
       }
       this.lastPointerX = e.clientX
       this.lastPointerY = e.clientY
-      this.cameraRig.applyDrag(dx, dy)
+
+      const store = useGameStore.getState()
+      // On touch gear placement, dragging gently repositions the 3D ghost ring OR orbits camera smoothly
+      if (this.pointerMoved) {
+        this.cameraRig.applyDrag(dx, dy, e.pointerType === 'touch')
+      }
+      if (store.selectedGearToPlace && e.pointerType !== 'touch') {
+        this.updatePointerNdc(e)
+      }
       return
     }
 
-    // Hover picking for 3D animal visitor & placed camping gears
+    // Desktop mouse hover picking (skip for touch pointers)
+    if (e.pointerType === 'touch') return
+    this.updatePointerNdc(e)
+    const store = useGameStore.getState()
     if (store.hasEnteredWorld && !store.activeModal && !store.selectedGearToPlace && store.cameraMode !== 'photo') {
+      const hoveredWorldObj = this.worldGames.pickInteractiveAt(this.pointerNdc, this.cameraRig.camera)
+      if (hoveredWorldObj) {
+        this.unpack.setHoveredInstance(null)
+        if (store.hoveredGear?.instanceId !== hoveredWorldObj.id) {
+          store.setHoveredGear({
+            instanceId: hoveredWorldObj.id,
+            itemId: 'chair',
+            label: hoveredWorldObj.label,
+            isVisitor: true,
+          })
+        }
+        return
+      }
+
       const hoveredVisitor = this.visitor.pickVisitorAt(this.pointerNdc, this.cameraRig.camera)
       if (hoveredVisitor) {
         this.unpack.setHoveredInstance(null)
@@ -511,64 +849,81 @@ export class CampEngine {
     if (this.activeTouches.size < 2) {
       this.lastPinchDist = 0
     }
-    if (!this.isPointerDown) return
-    this.isPointerDown = false
+    if (this.cameraPointerId !== e.pointerId) return
+    this.cameraPointerId = null
+    this.clearLongPress()
 
-    if (e.button === 2 || this.pointerMoved) return
+    if (e.button === 2 || this.pointerMoved || this.longPressTriggered) return
 
     const store = useGameStore.getState()
     if (!store.hasEnteredWorld || store.activeModal || store.cameraMode === 'photo') return
 
-    // 1. Placing selected camping gear
+    this.updatePointerNdc(e)
+
+    // 1. Placing selected camping gear (Desktop: 1-click place; Mobile Touch: tap moves preview ghost, tap near ghost or [여기 펼치기] places!)
     if (store.selectedGearToPlace) {
-      if (this.unpack.ghostValid) {
-        const gearId = store.selectedGearToPlace
-        let rotY = store.placementRotation
-        if (gearId === 'chair') {
-          const firePos = this.unpack.getFirstFirepitPosition()
-          if (firePos && firePos.distanceTo(this.unpack.ghostPos) < 6.5) {
-            rotY = Math.atan2(firePos.x - this.unpack.ghostPos.x, firePos.z - this.unpack.ghostPos.z)
-          }
+      if (this.activePointerType === 'touch') {
+        const prevGhost = this.unpack.ghostPos.clone()
+        const items = store.biomeGearMap[this.activeBiome.id] ?? []
+        this.unpack.updateGhost(
+          store.selectedGearToPlace,
+          this.pointerNdc,
+          this.cameraRig.camera,
+          store.placementRotation,
+          items,
+          this.activeBiome
+        )
+        // If user tapped right on their valid preview ring again, confirm immediately; otherwise let them preview/rotate!
+        if (this.unpack.ghostValid && prevGhost.distanceTo(this.unpack.ghostPos) < 1.35) {
+          this.confirmSelectedGearPlacement()
+        } else {
+          this.audio.playNote(587.33, 0.25)
         }
-        store.addPlacedGear({
-          instanceId: `g_${gearId}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
-          itemId: gearId,
-          x: this.unpack.ghostPos.x,
-          y: this.unpack.ghostPos.y,
-          z: this.unpack.ghostPos.z,
-          rotY,
-          lit: true,
-          placedAt: Date.now(),
-        })
-        this.audio.playUnpackPop()
-        store.showToast(`${GEAR_BY_ID[gearId].name}을(를) 펼쳤습니다`)
-      } else if (this.unpack.ghostReason) {
-        store.showToast(this.unpack.ghostReason)
+        return
       }
+      this.confirmSelectedGearPlacement()
       return
     }
 
-    // 2. Direct 3D click on biome's roaming animal companion!
+    // 2. Direct 3D tap/click on live 3D mini-game targets (fireflies, petals, clovers, chimes, meteors) or persistent 3D camp souvenirs!
+    const pickedWorldObj = this.worldGames.pickInteractiveAt(this.pointerNdc, this.cameraRig.camera)
+    if (pickedWorldObj) {
+      this.audio.unlock()
+      this.worldGames.handle3DClick(pickedWorldObj, this.getWorldGameCallbacks())
+      return
+    }
+
+    // 3. Direct 3D tap/click on biome's roaming animal companion!
     const pickedVisitor = this.visitor.pickVisitorAt(this.pointerNdc, this.cameraRig.camera)
     if (pickedVisitor) {
       this.openVisitorInteraction()
       return
     }
 
-    // 3. Direct 3D click on any placed camping gear (Chair, Tent, Firepit, Table, Lantern, Garland)
+    // 4. Direct 3D tap/click on any placed camping gear (Chair, Tent, Firepit, Table, Lantern, Garland)
     const pickedGear = this.unpack.pickGearAt(this.pointerNdc, this.cameraRig.camera)
     if (pickedGear) {
       this.interactWithGear(pickedGear.instanceId, pickedGear.itemId)
       return
     }
 
-    // 4. Click-to-Move on open terrain
+    // 5. Tap/Click-to-Move on open terrain (on touch, only trigger on crisp quick tap < 260ms so slow look pauses don't walk accidentally)
+    const tapDuration = performance.now() - this.pointerDownTime
+    if (this.activePointerType === 'touch' && tapDuration > 260) return
     const groundPt = this.unpack.pickGroundPoint(this.pointerNdc, this.cameraRig.camera, this.activeBiome)
     if (groundPt) {
       if (store.cameraMode === 'seated' || store.cameraMode === 'tent_rest') {
         store.standUp()
       }
       this.player.setWalkTarget(groundPt)
+    }
+  }
+
+  private readonly onPointerCancel = (e: PointerEvent): void => {
+    this.activeTouches.delete(e.pointerId)
+    if (this.cameraPointerId === e.pointerId) {
+      this.cameraPointerId = null
+      this.clearLongPress()
     }
   }
 
@@ -645,7 +1000,9 @@ export class CampEngine {
 
   private readonly onBlur = (): void => {
     this.player.clearKeys()
-    this.isPointerDown = false
+    this.cameraPointerId = null
+    this.activeTouches.clear()
+    this.clearLongPress()
   }
 
   private updatePointerNdc(e: PointerEvent): void {
@@ -664,6 +1021,7 @@ export class CampEngine {
     el.addEventListener('contextmenu', this.onContextMenu)
     window.addEventListener('pointermove', this.onPointerMove)
     window.addEventListener('pointerup', this.onPointerUp)
+    window.addEventListener('pointercancel', this.onPointerCancel)
     el.addEventListener('wheel', this.onWheel, { passive: false })
   }
 
@@ -697,7 +1055,7 @@ export class CampEngine {
 
     if (!store.hasEnteredWorld) {
       this.cameraRig.yaw += dt * 0.08
-    } else if (store.zenAutoOrbit && !this.isPointerDown) {
+    } else if (store.zenAutoOrbit && this.cameraPointerId === null) {
       this.cameraRig.yaw += dt * 0.095
     }
 
@@ -726,7 +1084,8 @@ export class CampEngine {
       (x, z) => this.activeBiome.getTerrainHeight(x, z),
       (x, z) => this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16,
       store.wearingRaincoat,
-      this.activeBiome.id === 'space'
+      this.activeBiome.id === 'space',
+      this.atmosphere.nightFactor
     )
 
     // Weather- and biome-aware procedural footsteps synced to walk stride
@@ -740,19 +1099,11 @@ export class CampEngine {
       this.stepTimer = 0.65
     }
 
-    // Spawn or remove 3D Snowman when built during snowy weather
-    if (store.snowmanBuilt && !this.campSnowman) {
-      this.campSnowman = createCampSnowman()
-      const sx = -2.2
-      const sz = 3.6
-      this.campSnowman.position.set(sx, this.activeBiome.getTerrainHeight(sx, sz), sz)
-      this.campSnowman.rotation.y = 0.6
-      this.scene.add(this.campSnowman)
-    } else if (!store.snowmanBuilt && this.campSnowman) {
-      this.scene.remove(this.campSnowman)
-      disposeObjectTree(this.campSnowman)
-      this.campSnowman = null
-    }
+    // Sync & animate 3D In-World Mini-Games, Progressive 3D Snowman & Persistent Interactive 3D Souvenirs
+    this.worldGames.syncActiveMode(store.activeWorldGame)
+    this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
+    this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+    this.worldGames.update(dt, this.elapsed, store.kiteHoldActive, this.getWorldGameCallbacks())
 
     const firePos = this.unpack.getFirstFirepitPosition()
 
@@ -903,6 +1254,9 @@ export class CampEngine {
       garlandMusicMode: store.garlandMusicMode,
     })
 
+    // Modulate Sky IBL reflection intensity naturally between daylight and starlit night
+    this.scene.environmentIntensity = 0.54 - this.atmosphere.nightFactor * 0.28
+
     if (this.usePostProcessing) {
       this.composer.render()
     } else {
@@ -912,6 +1266,7 @@ export class CampEngine {
 
   public dispose(): void {
     this.isDisposed = true
+    this.clearLongPress()
     window.cancelAnimationFrame(this.rafId)
     this.unsubStore?.()
 
@@ -924,14 +1279,13 @@ export class CampEngine {
     el.removeEventListener('contextmenu', this.onContextMenu)
     window.removeEventListener('pointermove', this.onPointerMove)
     window.removeEventListener('pointerup', this.onPointerUp)
+    window.removeEventListener('pointercancel', this.onPointerCancel)
     el.removeEventListener('wheel', this.onWheel)
 
-    if (this.campSnowman) {
-      this.scene.remove(this.campSnowman)
-      disposeObjectTree(this.campSnowman)
-      this.campSnowman = null
-    }
+    this.envRT?.dispose()
+    this.envRT = null
     this.activeBiomeHandle?.dispose()
+    this.worldGames.dispose()
     this.visitor.dispose()
     this.unpack.dispose()
     this.player.dispose(this.scene)

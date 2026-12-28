@@ -4,12 +4,14 @@ import { CONSTELLATIONS } from '../config/constellations'
 import type { GraphicsQuality } from '../config/tuning'
 import { BiomeRegistry, UPCOMING_BIOME_SLOTS } from '../engine/biomes/BiomeRegistry'
 import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
+import { WORLD_REWARD_META } from '../engine/WorldMiniGameSystem'
 import {
   COZY_MOMENTS_CATALOG,
   getAnimalBondLevel,
   getAnimalBondTitle,
   useGameStore,
   type AudioVolumes,
+  type WorldRewardId,
 } from '../store/gameStore'
 
 const AUDIO_LABELS: Array<{ key: keyof AudioVolumes; label: string }> = [
@@ -32,6 +34,7 @@ export function Modals() {
   const animalGiftsClaimed = useGameStore((s) => s.animalGiftsClaimed)
   const discoveredConstellations = useGameStore((s) => s.discoveredConstellations)
   const cozyMoments = useGameStore((s) => s.cozyMoments)
+  const worldRewards = useGameStore((s) => s.worldRewards)
   const hour = useGameStore((s) => s.hour)
   const weather = useGameStore((s) => s.weather)
   const quality = useGameStore((s) => s.quality)
@@ -59,6 +62,9 @@ export function Modals() {
   const allBiomes = BiomeRegistry.listAll()
   const realBiomes = allBiomes.filter((b) => b.category === 'real')
   const fantasyBiomes = allBiomes.filter((b) => b.category === 'fantasy')
+  const unlockedSouvenirs = Array.from(
+    new Set(Object.values(worldRewards).flat())
+  ) as WorldRewardId[]
 
   return (
     <div
@@ -211,7 +217,7 @@ export function Modals() {
               className={`mini-tab ${journalTab === 'animals' ? 'active' : ''}`}
               onClick={() => setJournalTab('animals')}
             >
-              🐾 동물 친구 & 선물 ({animalGiftsClaimed.length}/5)
+              🐾 동물 친구 & 선물 ({animalGiftsClaimed.length}/{allBiomes.length})
             </button>
             <button
               id="tab-journal-moments"
@@ -219,7 +225,7 @@ export function Modals() {
               className={`mini-tab ${journalTab === 'moments' ? 'active' : ''}`}
               onClick={() => setJournalTab('moments')}
             >
-              ✨ 모멘트 & 별자리 ({cozyMoments.length}/{COZY_MOMENTS_CATALOG.length})
+              ✨ 모멘트 · 오브제 ({unlockedSouvenirs.length})
             </button>
           </div>
 
@@ -334,6 +340,27 @@ export function Modals() {
 
           {journalTab === 'moments' && (
             <>
+              <div className="modal-section-label">
+                3D 인터랙티브 캠핑 추억 오브제 ({unlockedSouvenirs.length}/{Object.keys(WORLD_REWARD_META).length})
+              </div>
+              <div className="collection-grid" style={{ marginBottom: 14 }}>
+                {(Object.keys(WORLD_REWARD_META) as WorldRewardId[]).map((rid) => {
+                  const meta = WORLD_REWARD_META[rid]
+                  const unlocked = unlockedSouvenirs.includes(rid)
+                  return (
+                    <div key={rid} className={`moment-badge ${unlocked ? 'unlocked' : ''}`}>
+                      <span style={{ fontSize: 20 }}>{unlocked ? meta.emoji : '🔒'}</span>
+                      <div>
+                        <div style={{ fontSize: 12.5, fontWeight: 700 }}>{meta.name}</div>
+                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                          {unlocked ? meta.hint : '3D 월드 놀이 완성 시 캠핑장에 배치'}
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+
               <div className="modal-section-label">
                 감성 모멘트 스탬프 ({cozyMoments.length}/{COZY_MOMENTS_CATALOG.length})
               </div>

@@ -393,22 +393,53 @@ export const mountainBiome: BiomePlugin = {
     })
     group.add(trunkInst, fol1Inst, fol2Inst)
 
-    // 5. Stepping stones & cozy wooden bridge across the creek
+    // 5. Cozy arched wooden bridge with post & rope handrails across the creek
     const bridgeGroup = new THREE.Group()
-    const woodMat = new THREE.MeshStandardMaterial({ color: '#8a6240', roughness: 0.9 })
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: textures.woodMap,
+      bumpMap: textures.woodBump,
+      bumpScale: 0.02,
+      color: '#8a6240',
+      roughness: 0.88,
+    })
+    const ropeMat = new THREE.LineBasicMaterial({ color: '#d9c6a3' })
     const bx = streamCenterX(-1.5)
+    const railPtsFront: THREE.Vector3[] = []
+    const railPtsBack: THREE.Vector3[] = []
     for (let i = -3; i <= 3; i++) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.14, 2.2), woodMat)
-      plank.position.set(bx + i * 0.72, 0.25 + (1 - Math.abs(i) / 4) * 0.35, -1.5)
+      const py = 0.25 + (1 - Math.abs(i) / 4) * 0.35
+      const px = bx + i * 0.72
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.14, 2.25), woodMat)
+      plank.position.set(px, py, -1.5)
       plank.castShadow = true
       plank.receiveShadow = true
       bridgeGroup.add(plank)
+      if (i === -3 || i === 0 || i === 3) {
+        for (const sz of [-1.02, 1.02]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.062, 0.92, 8), woodMat)
+          post.position.set(px, py + 0.46, -1.5 + sz)
+          post.castShadow = true
+          bridgeGroup.add(post)
+        }
+      }
+      railPtsFront.push(new THREE.Vector3(px, py + 0.82, -1.5 + 1.02))
+      railPtsBack.push(new THREE.Vector3(px, py + 0.82, -1.5 - 1.02))
     }
+    bridgeGroup.add(
+      new THREE.Line(new THREE.BufferGeometry().setFromPoints(railPtsFront), ropeMat),
+      new THREE.Line(new THREE.BufferGeometry().setFromPoints(railPtsBack), ropeMat)
+    )
     group.add(bridgeGroup)
 
-    // 6. Mossy boulders & wildflowers around clearing
-    const boulderGeo = new THREE.DodecahedronGeometry(0.75, 0)
-    const boulderMat = new THREE.MeshStandardMaterial({ color: '#78807c', roughness: 0.92, flatShading: true })
+    // 6. Mossy boulders, fallen mossy log & chopping stump with embedded camp hatchet
+    const boulderGeo = new THREE.DodecahedronGeometry(0.75, 1)
+    const boulderMat = new THREE.MeshStandardMaterial({
+      color: '#78807c',
+      bumpMap: textures.stoneBump,
+      bumpScale: 0.04,
+      roughness: 0.92,
+      flatShading: true,
+    })
     const boulders = new THREE.InstancedMesh(boulderGeo, boulderMat, 26)
     boulders.castShadow = true
     boulders.receiveShadow = true
@@ -426,23 +457,114 @@ export const mountainBiome: BiomePlugin = {
     }
     group.add(boulders)
 
-    // Wildflower dots
-    const flowerCount = 65
-    const flowerGeo = new THREE.SphereGeometry(0.11, 5, 5)
-    const flowerMat = new THREE.MeshStandardMaterial({ color: '#f7dfa4', roughness: 0.6 })
-    const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount)
-    for (let i = 0; i < flowerCount; i++) {
+    // Fallen mossy log + firewood chopping stump with camp hatchet near clearing edge
+    const barkMat = new THREE.MeshStandardMaterial({ map: textures.barkMap, roughness: 0.92 })
+    const mossMat = new THREE.MeshStandardMaterial({ color: '#4d7c42', roughness: 0.9 })
+    const fallenLog = new THREE.Group()
+    const logX = 7.4
+    const logZ = 4.5
+    fallenLog.position.set(logX, getMountainHeight(logX, logZ), logZ)
+    fallenLog.rotation.y = -0.45
+    const logCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.3, 2.9, 10), barkMat)
+    logCyl.rotation.z = Math.PI / 2
+    logCyl.position.y = 0.24
+    logCyl.castShadow = true
+    const mossCap = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 1.3, 4, 8), mossMat)
+    mossCap.rotation.z = Math.PI / 2
+    mossCap.scale.set(1, 0.45, 0.8)
+    mossCap.position.set(-0.2, 0.44, 0)
+    const stump = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 0.52, 12), [
+      barkMat,
+      woodMat,
+      woodMat,
+    ])
+    stump.position.set(1.65, 0.26, 0.55)
+    stump.castShadow = true
+    // Embedded camp hatchet in the stump!
+    const axeHandle = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.46, 6), woodMat)
+    axeHandle.position.set(1.78, 0.68, 0.55)
+    axeHandle.rotation.z = -0.42
+    const axeHead = new THREE.Mesh(
+      new THREE.BoxGeometry(0.16, 0.12, 0.04),
+      new THREE.MeshStandardMaterial({ color: '#4a545e', metalness: 0.78, roughness: 0.32 })
+    )
+    axeHead.position.set(1.68, 0.55, 0.55)
+    axeHead.rotation.z = -0.3
+    fallenLog.add(logCyl, mossCap, stump, axeHandle, axeHead)
+    group.add(fallenLog)
+
+    // 6b. 260 lush swaying instanced meadow grass tufts around the forest clearing!
+    const grassCount = 260
+    const grassGeo = new THREE.ConeGeometry(0.08, 0.42, 4)
+    grassGeo.translate(0, 0.21, 0)
+    const grassMat = new THREE.MeshStandardMaterial({ color: '#4b7d45', roughness: 0.86 })
+    const grassInst = new THREE.InstancedMesh(grassGeo, grassMat, grassCount)
+    grassInst.receiveShadow = true
+    for (let i = 0; i < grassCount; i++) {
       const a = rand() * Math.PI * 2
-      const r = 4.5 + rand() * 12
+      const r = 3.2 + rand() * 17.5
       const x = Math.cos(a) * r
       const z = Math.sin(a) * r
-      if (Math.abs(x - streamCenterX(z)) < 3.2) continue
-      dummy.position.set(x, getMountainHeight(x, z) + 0.12, z)
-      dummy.scale.setScalar(0.7 + rand() * 0.7)
+      if (Math.abs(x - streamCenterX(z)) < 3.0) {
+        dummy.scale.setScalar(0.001)
+      } else {
+        dummy.position.set(x, getMountainHeight(x, z), z)
+        dummy.rotation.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22)
+        const s = 0.65 + rand() * 0.95
+        dummy.scale.set(s, s * (0.85 + rand() * 0.55), s)
+      }
+      dummy.updateMatrix()
+      grassInst.setMatrixAt(i, dummy.matrix)
+    }
+    group.add(grassInst)
+
+    // Multi-color wildflowers (buttercups, daisies & lavender) + cute red-capped spotted mushrooms
+    const flowerColors = ['#fae298', '#fff8eb', '#d4b8ff', '#ffbed0']
+    const flowerCount = 92
+    const flowerGeo = new THREE.SphereGeometry(0.105, 6, 5)
+    const flowerMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.6 })
+    const flowers = new THREE.InstancedMesh(flowerGeo, flowerMat, flowerCount)
+    const fCol = new THREE.Color()
+    for (let i = 0; i < flowerCount; i++) {
+      const a = rand() * Math.PI * 2
+      const r = 4.2 + rand() * 14
+      const x = Math.cos(a) * r
+      const z = Math.sin(a) * r
+      if (Math.abs(x - streamCenterX(z)) < 3.2) {
+        dummy.scale.setScalar(0.001)
+      } else {
+        dummy.position.set(x, getMountainHeight(x, z) + 0.14, z)
+        dummy.scale.setScalar(0.68 + rand() * 0.65)
+      }
       dummy.updateMatrix()
       flowers.setMatrixAt(i, dummy.matrix)
+      flowers.setColorAt(i, fCol.set(flowerColors[i % flowerColors.length]))
     }
+    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true
     group.add(flowers)
+
+    const capMat = new THREE.MeshStandardMaterial({ color: '#d4483b', roughness: 0.55 })
+    const stemMat = new THREE.MeshStandardMaterial({ color: '#f5ebd8', roughness: 0.8 })
+    for (let m = 0; m < 12; m++) {
+      const a = m * 0.55 + 0.3
+      const r = 7.2 + (m % 3) * 2.4
+      const mx = Math.cos(a) * r
+      const mz = Math.sin(a) * r
+      if (Math.abs(mx - streamCenterX(mz)) < 3.4) continue
+      const my = getMountainHeight(mx, mz)
+      const mush = new THREE.Group()
+      mush.position.set(mx, my, mz)
+      const sc = 0.7 + (m % 3) * 0.28
+      mush.scale.setScalar(sc)
+      const st = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.055, 0.16, 7), stemMat)
+      st.position.y = 0.08
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), capMat)
+      cap.position.y = 0.15
+      const dot = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), stemMat)
+      dot.position.set(0.04, 0.23, 0.05)
+      mush.add(st, cap, dot)
+      group.add(mush)
+    }
 
     // 7. Night Fireflies (magical cozy warmth at dusk/night)
     const fireflyCount = 48
@@ -477,6 +599,7 @@ export const mountainBiome: BiomePlugin = {
       update(_dt: number, elapsed: number, env: EnvironmentContext) {
         creekMat.uniforms.uTime.value = elapsed
         creekMat.uniforms.uNightFactor.value = env.nightFactor
+        grassInst.rotation.z = Math.sin(elapsed * 1.45) * 0.012
 
         // Gentle firefly dance only on clear or misty dusk/night (fireflies hide during rain/snow!)
         const allowFireflies = env.weather === 'clear' || env.weather === 'mist'

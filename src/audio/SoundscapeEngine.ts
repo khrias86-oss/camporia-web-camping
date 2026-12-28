@@ -713,6 +713,22 @@ export class SoundscapeEngine {
         osc.start(t)
         osc.stop(t + 0.12)
       })
+    } else if (biomeId === 'sakura') {
+      // Baby Sakura Fawn Hana: sweet bell-like soft deer chirp
+      ;[0, 0.13].forEach((offset, idx) => {
+        const t = now + offset
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime((740 + idx * 180) * boost, t)
+        osc.frequency.exponentialRampToValueAtTime((1080 + idx * 140) * boost, t + 0.1)
+        g.gain.setValueAtTime(0.001, t)
+        g.gain.linearRampToValueAtTime(0.1, t + 0.02)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16)
+        osc.connect(g).connect(out)
+        osc.start(t)
+        osc.stop(t + 0.18)
+      })
     } else if (biomeId === 'cloud-sea') {
       // Cloud Sheep Mungge: warm gentle bleat-hum
       const osc = ctx.createOscillator()

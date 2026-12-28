@@ -1,696 +1,456 @@
-import { CloudFog, CloudRain, Snowflake, Sun, Waves, Wind, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { Sparkles, X } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
-import { useGameStore } from '../store/gameStore'
+import { WORLD_REWARD_META } from '../engine/WorldMiniGameSystem'
+import { useGameStore, type WorldGameMode } from '../store/gameStore'
 
 interface BiomeMiniGamesProps {
+  onTriggerAction: (
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note',
+    value?: number
+  ) => void
+  onChooseScenario: (choiceId: string) => void
   onPlayNote: (freq: number) => void
 }
 
-const BEACH_CATCHES = [
-  { name: '황금빛 노을 도미', emoji: '🐟', note: '반짝이는 비늘을 감상하고 바다로 다시 보내주었습니다.' },
-  { name: '은빛 파도 정어리', emoji: '🐠', note: '작고 귀여운 물고기가 꼬리를 흔들며 헤엄쳐 갔어요.' },
-  { name: '진주 품은 소라', emoji: '🐚', note: '귀에 대면 먼 바다의 노을 파도 소리가 들립니다.' },
-  {
-    name: '유리병 속 따뜻한 편지',
-    emoji: '🍾',
-    note: '“오늘 하루도 충분히 잘 버텨냈어. 잠시 숨 고르고 가도 괜찮아.”',
-  },
-  {
-    name: '유리병 속 별빛 메모',
-    emoji: '💌',
-    note: '“파도는 늘 돌아오듯, 좋은 날도 반드시 다시 밀려온대.”',
-  },
+interface ModeTab {
+  mode: NonNullable<WorldGameMode>
+  label: string
+  hint: string
+}
+
+const SNOWMAN_STEP_LABELS = [
+  '1/4 · 큰 바닥 눈덩이 굴리기',
+  '2/4 · 몸통과 나뭇가지 팔 올리기',
+  '3/4 · 얼굴과 당근 코 꽂기',
+  '4/4 · 스타일 완성하기!',
 ]
 
-const COSMIC_FORTUNES = [
-  '오늘 밤 당신의 고민은 달의 중력처럼 1/6로 가벼워집니다.',
-  '푸른 지구 너머에서 예상치 못한 반가운 소식이 날아오고 있어요.',
-  '잠시 멈춰 하늘을 바라본 이 순간이 내일의 가장 큰 힘이 됩니다.',
-  '달토끼가 찧어준 행운이 오늘 하루를 포근하게 감쌀 거예요.',
-]
+const CHIME_KEYS = ['도', '레', '미', '솔', '라']
+const RAIN_KEYS = ['톡', '똑', '타닥', '후두둑']
 
-const CHIME_NOTES = [
-  { label: '도', freq: 523.25 },
-  { label: '레', freq: 587.33 },
-  { label: '미', freq: 659.25 },
-  { label: '솔', freq: 783.99 },
-  { label: '라', freq: 880.0 },
-]
-
-const RAIN_DRUM_NOTES = [
-  { label: '톡', freq: 392.0 },
-  { label: '똑', freq: 440.0 },
-  { label: '타닥', freq: 523.25 },
-  { label: '후두둑', freq: 659.25 },
-]
-
-const SNOWMAN_STEPS = [
-  '커다란 아래 눈덩이 굴리기',
-  '동그란 몸통 눈덩이 올리기',
-  '귀여운 얼굴과 당근 코 꽂기',
-  '빨간 목도리와 모자 씌워 완성!',
-]
-
-export function BiomeMiniGames({ onPlayNote }: BiomeMiniGamesProps) {
+export function BiomeMiniGames({
+  onTriggerAction,
+  onChooseScenario,
+  onPlayNote,
+}: BiomeMiniGamesProps) {
   const biomeId = useGameStore((s) => s.biomeId)
   const hour = useGameStore((s) => s.hour)
   const weather = useGameStore((s) => s.weather)
-  const bestScores = useGameStore((s) => s.biomeBestScores)
-  const auroraBoost = useGameStore((s) => s.auroraBoost)
+  const activeWorldGame = useGameStore((s) => s.activeWorldGame)
+  const worldGameScore = useGameStore((s) => s.worldGameScore)
+  const worldRewards = useGameStore((s) => s.worldRewards)
+  const kiteHoldActive = useGameStore((s) => s.kiteHoldActive)
+  const kiteAltitude = useGameStore((s) => s.kiteAltitude)
+  const fishingPhase = useGameStore((s) => s.fishingPhase)
+  const snowmanStep = useGameStore((s) => s.snowmanStep)
   const wearingRaincoat = useGameStore((s) => s.wearingRaincoat)
-  const snowmanBuilt = useGameStore((s) => s.snowmanBuilt)
+  const auroraBoost = useGameStore((s) => s.auroraBoost)
+  const activeScenario = useGameStore((s) => s.activeScenario)
 
   const setActiveActivity = useGameStore((s) => s.setActiveActivity)
-  const recordBiomeScore = useGameStore((s) => s.recordBiomeScore)
-  const setAuroraBoost = useGameStore((s) => s.setAuroraBoost)
+  const setActiveWorldGame = useGameStore((s) => s.setActiveWorldGame)
+  const setKiteHoldActive = useGameStore((s) => s.setKiteHoldActive)
   const toggleRaincoat = useGameStore((s) => s.toggleRaincoat)
-  const setSnowmanBuilt = useGameStore((s) => s.setSnowmanBuilt)
-  const addJournalEntry = useGameStore((s) => s.addJournalEntry)
-  const showToast = useGameStore((s) => s.showToast)
 
   const isNight = hour >= 19.5 || hour < 5.8
+  const [timingNeedle, setTimingNeedle] = useState(50)
 
-  // Weather-specific states
-  const [rainTab, setRainTab] = useState<'raincoat' | 'drum'>('raincoat')
-  const [rainBeats, setRainBeats] = useState(0)
-  const [snowTab, setSnowTab] = useState<'snowman' | 'flakes'>('snowman')
-  const [snowmanStep, setSnowmanStep] = useState(snowmanBuilt ? 4 : 0)
-  const [flakesCaught, setFlakesCaught] = useState(0)
-  const [mistEchoes, setMistEchoes] = useState(0)
+  const availableTabs = useMemo<ModeTab[]>(() => {
+    if (weather === 'rain') {
+      return [
+        {
+          mode: 'rain_chime',
+          label: '🎋 3D 대나무 빗소리',
+          hint: '캠핑장에 세워진 3D 대나무를 직접 클릭하거나 아래 음을 눌러 합주하세요',
+        },
+      ]
+    }
+    if (weather === 'snow') {
+      return [
+        {
+          mode: 'snowman',
+          label: '⛄ 3D 눈사람 만들기',
+          hint: '단계를 누를 때마다 캠핑장 왼쪽에 실제 3D 눈사람이 실시간으로 완성됩니다',
+        },
+      ]
+    }
+    if (weather === 'mist') {
+      return [
+        {
+          mode: 'mist_bell',
+          label: '🎐 3D 안개 풍경',
+          hint: '안개 속 3D 청동 풍경을 클릭해 고요한 산울림을 울려보세요',
+        },
+      ]
+    }
 
-  // Mountain clear states (day: pebble skip + clover; night: firefly jar + pebble skip)
-  const [forestTab, setForestTab] = useState<'primary' | 'secondary'>('primary')
-  const [skipGauge, setSkipGauge] = useState(50)
-  const [lastSkips, setLastSkips] = useState<number | null>(null)
-  const [jarCount, setJarCount] = useState(0)
-  const [cloversFound, setCloversFound] = useState(0)
-  const [cloverPos, setCloverPos] = useState({ x: 54, y: 46 })
-  const [fireflies, setFireflies] = useState<Array<{ id: number; x: number; y: number }>>(() =>
-    Array.from({ length: 6 }, (_, i) => ({
-      id: i + 1,
-      x: 15 + ((i * 19) % 70),
-      y: 18 + ((i * 29) % 62),
-    }))
-  )
-
-  // Beach states (day: fishing + kite; night: moonlit fishing)
-  const [beachTab, setBeachTab] = useState<'fishing' | 'kite'>('fishing')
-  const [fishPhase, setFishPhase] = useState<'idle' | 'waiting' | 'bite'>('idle')
-  const [lastCatch, setLastCatch] = useState<(typeof BEACH_CATCHES)[number] | null>(null)
-  const [kiteHeight, setKiteHeight] = useState(48)
-  const [kiteHold, setKiteHold] = useState(false)
-  const [kiteSeconds, setKiteSeconds] = useState(0)
-
-  // Cloud / Antarctica / Space states
-  const [chimeCount, setChimeCount] = useState(0)
-  const [auroraPulse, setAuroraPulse] = useState(50)
-  const [meteors, setMeteors] = useState<Array<{ id: number; x: number; y: number }>>([
-    { id: 1, x: 18, y: 24 },
-    { id: 2, x: 64, y: 52 },
-  ])
-  const [caughtStars, setCaughtStars] = useState(0)
-  const [lastFortune, setLastFortune] = useState<string | null>(null)
-
-  useEffect(() => {
-    if (weather !== 'clear' || (biomeId !== 'mountain' && biomeId !== 'antarctica')) return
-    let t = 0
-    const id = window.setInterval(() => {
-      t += 0.08
-      const val = Math.round(50 + Math.sin(t) * 44)
-      if (biomeId === 'mountain') setSkipGauge(val)
-      if (biomeId === 'antarctica') setAuroraPulse(val)
-    }, 45)
-    return () => window.clearInterval(id)
-  }, [biomeId, weather])
-
-  useEffect(() => {
-    if (weather !== 'clear' || !isNight || biomeId !== 'mountain') return
-    const id = window.setInterval(() => {
-      setFireflies((prev) =>
-        prev.map((f) => ({
-          ...f,
-          x: Math.max(10, Math.min(88, f.x + (Math.random() - 0.5) * 14)),
-          y: Math.max(14, Math.min(84, f.y + (Math.random() - 0.5) * 14)),
-        }))
-      )
-    }, 950)
-    return () => window.clearInterval(id)
+    if (biomeId === 'mountain') {
+      return isNight
+        ? [
+            {
+              mode: 'fireflies',
+              label: '✨ 3D 반딧불이 잡기',
+              hint: '캠핑장 주변을 날아다니는 빛나는 3D 반딧불이를 직접 클릭해 5마리 모아보세요!',
+            },
+            {
+              mode: 'pebble',
+              label: '💧 계곡 물수제비',
+              hint: '황금 구간에 맞춰 던지면 실제 3D 돌멩이가 계곡 위로 퐁당퐁당 튕깁니다',
+            },
+          ]
+        : [
+            {
+              mode: 'pebble',
+              label: '💧 3D 계곡 물수제비',
+              hint: '타이밍에 맞춰 던지면 3D 돌멩이가 계곡 위로 튕기며 소원 돌탑이 쌓입니다',
+            },
+            {
+              mode: 'clover',
+              label: '🍀 3D 네잎클로버',
+              hint: '풀밭을 걸어 다니며 연둣빛으로 빛나는 3D 네잎클로버 3개를 찾아 클릭하세요!',
+            },
+          ]
+    }
+    if (biomeId === 'beach') {
+      return isNight
+        ? [
+            {
+              mode: 'fishing',
+              label: '🎣 3D 달빛 파도 낚시',
+              hint: '해변 3D 낚싯대를 던져 파도 위 찌가 출렁일 때 낚아채 보세요!',
+            },
+          ]
+        : [
+            {
+              mode: 'fishing',
+              label: '🎣 3D 파도 낚시',
+              hint: '바다 위로 3D 찌를 던져 유리병 편지와 진주 소라를 건져 올려보세요',
+            },
+            {
+              mode: 'kite',
+              label: '🪁 3D 바닷바람 연날리기',
+              hint: '연줄을 당겨 해변 하늘에 뜬 실제 3D 연을 황금 바람 구간에 5초간 띄워보세요!',
+            },
+          ]
+    }
+    if (biomeId === 'sakura') {
+      return [
+        {
+          mode: 'sakura_petals',
+          label: '🌸 3D 벚꽃잎 담기',
+          hint: '언덕 위를 춤추듯 떠다니는 빛나는 3D 벚꽃잎 5송이를 직접 클릭해 담아보세요!',
+        },
+      ]
+    }
+    if (biomeId === 'cloud-sea') {
+      return [
+        {
+          mode: 'cloud_chime',
+          label: '🔔 3D 크리스탈 풍경',
+          hint: '하늘에 떠 있는 5개의 3D 크리스탈을 직접 클릭하거나 아래 건반으로 6음 연주하세요',
+        },
+      ]
+    }
+    if (biomeId === 'antarctica') {
+      return [
+        {
+          mode: 'aurora',
+          label: '✨ 3D 오로라 공명',
+          hint: '설원 위 3D 오로라 빙정을 클릭하거나 박자에 맞춰 눌러 하늘의 오로라를 깨우세요!',
+        },
+      ]
+    }
+    return [
+      {
+        mode: 'meteors',
+        label: '🌠 3D 달빛 유성우',
+        hint: '달 캠핑장 하늘을 스치는 빛나는 3D 별똥별 4개를 직접 클릭해 모아보세요!',
+      },
+    ]
   }, [biomeId, weather, isNight])
 
+  // Auto-activate the appropriate 3D in-world mini-game whenever weather, biome, or day/night changes
   useEffect(() => {
-    if (weather !== 'clear' || isNight || biomeId !== 'beach' || beachTab !== 'kite') return
-    const id = window.setInterval(() => {
-      setKiteHeight((h) => {
-        const breeze = Math.sin(Date.now() * 0.0022) * 1.1
-        const next = Math.max(12, Math.min(92, h + (kiteHold ? 3.2 : -1.8) + breeze))
-        if (next >= 46 && next <= 82) {
-          setKiteSeconds((s) => {
-            const ns = s + 0.06
-            recordBiomeScore('beach-kite', Math.floor(ns))
-            return ns
-          })
-        }
-        return next
-      })
-    }, 60)
-    return () => window.clearInterval(id)
-  }, [biomeId, weather, isNight, beachTab, kiteHold, recordBiomeScore])
-
-  useEffect(() => {
-    if (weather !== 'clear' || biomeId !== 'space') return
-    const id = window.setInterval(() => {
-      setMeteors((prev) =>
-        prev.map((m) => {
-          const nx = m.x + 5.5
-          const ny = m.y + 2.4
-          if (nx > 92 || ny > 86) {
-            return { id: m.id + 10, x: 8 + Math.random() * 25, y: 12 + Math.random() * 40 }
-          }
-          return { ...m, x: nx, y: ny }
-        })
-      )
-    }, 260)
-    return () => window.clearInterval(id)
-  }, [biomeId, weather])
-
-  const throwPebble = () => {
-    const accuracy = 1 - Math.abs(skipGauge - 50) / 50
-    const skips = Math.max(1, Math.min(9, Math.round(1 + accuracy * 7.6)))
-    setLastSkips(skips)
-    recordBiomeScore('mountain', skips)
-    onPlayNote(330 + skips * 55)
-    showToast(`💧 계곡 위로 돌멩이가 ${skips}번 퐁당퐁당 튕겼습니다!`)
-  }
-
-  const catchFirefly = (id: number) => {
-    const next = jarCount + 1
-    setJarCount(next)
-    recordBiomeScore('mountain-firefly', next)
-    onPlayNote(660 + (next % 5) * 90)
-    setFireflies((prev) =>
-      prev.map((f) =>
-        f.id === id ? { id: Date.now() + Math.random(), x: 14 + Math.random() * 72, y: 16 + Math.random() * 68 } : f
-      )
-    )
-  }
-
-  const pickClover = () => {
-    const next = cloversFound + 1
-    setCloversFound(next)
-    onPlayNote(587.33 + (next % 4) * 80)
-    setCloverPos({ x: 16 + Math.random() * 68, y: 20 + Math.random() * 62 })
-    showToast(`🍀 행운의 네잎클로버를 발견했습니다! (${next}개)`)
-  }
-
-  const castFishingLine = () => {
-    setLastCatch(null)
-    setFishPhase('waiting')
-    onPlayNote(392)
-    window.setTimeout(() => {
-      setFishPhase('bite')
-      onPlayNote(659.25)
-    }, 1700 + Math.random() * 1400)
-  }
-
-  const reelFishingLine = () => {
-    const pick = BEACH_CATCHES[Math.floor(Math.random() * BEACH_CATCHES.length)]
-    setLastCatch(pick)
-    setFishPhase('idle')
-    recordBiomeScore('beach', (bestScores.beach ?? 0) + 1)
-    onPlayNote(523.25)
-    window.setTimeout(() => onPlayNote(783.99), 120)
-    showToast(`${pick.emoji} ${pick.name}을(를) 건져 올렸습니다!`)
-  }
-
-  const pulseAurora = () => {
-    const accuracy = 1 - Math.abs(auroraPulse - 50) / 50
-    const nextBoost = Math.min(1, auroraBoost + 0.14 + accuracy * 0.22)
-    setAuroraBoost(nextBoost)
-    recordBiomeScore('antarctica', Math.round(nextBoost * 100))
-    onPlayNote(440 + nextBoost * 340)
-  }
-
-  const catchMeteor = (id: number) => {
-    const next = caughtStars + 1
-    setCaughtStars(next)
-    recordBiomeScore('space', next)
-    setLastFortune(COSMIC_FORTUNES[next % COSMIC_FORTUNES.length])
-    onPlayNote(880 + (next % 4) * 110)
-    setMeteors((prev) =>
-      prev.map((m) => (m.id === id ? { id: Date.now() + Math.random(), x: 10 + Math.random() * 25, y: 15 + Math.random() * 35 } : m))
-    )
-  }
-
-  const advanceSnowman = () => {
-    const next = Math.min(4, snowmanStep + 1)
-    setSnowmanStep(next)
-    onPlayNote(440 + next * 95)
-    if (next === 4) {
-      setSnowmanBuilt(true)
-      addJournalEntry({
-        biomeId,
-        biomeName: BiomeRegistry.get(biomeId).name,
-        hour,
-        weather,
-        note: '⛄ 함박눈이 내리는 캠핑장에 당근 코와 빨간 목도리를 두른 눈사람을 완성했다!',
-      })
+    const valid = availableTabs.some((t) => t.mode === activeWorldGame)
+    if (!valid && availableTabs.length > 0) {
+      setActiveWorldGame(availableTabs[0].mode)
     }
-  }
+  }, [availableTabs, activeWorldGame, setActiveWorldGame])
 
-  const conditionBadge =
-    weather === 'rain'
-      ? '☔ 비 오는 날 · 반딧불이 숨음 · 우중 특별 놀이 활성화'
-      : weather === 'snow'
-        ? '❄️ 눈 오는 날 · 설경 눈사람 & 눈송이 놀이 활성화'
-        : weather === 'mist'
-          ? '🌫️ 물안개 낀 날 · 안개 메아리 풍경 활성화'
-          : isNight
-            ? '🌙 맑은 별밤 · 야간 감성 놀이 활성화'
-            : '☀️ 맑은 낮/노을 · 주간 자연 놀이 활성화'
+  // Smooth timing bar for Pebble Skip & Aurora Resonance
+  useEffect(() => {
+    if (activeWorldGame !== 'pebble' && activeWorldGame !== 'aurora') return
+    let phase = 0
+    const id = window.setInterval(() => {
+      phase += 0.09
+      setTimingNeedle(Math.round(50 + Math.sin(phase) * 44))
+    }, 40)
+    return () => window.clearInterval(id)
+  }, [activeWorldGame])
+
+  const currentTab = availableTabs.find((t) => t.mode === activeWorldGame) ?? availableTabs[0]
+  const biomeRewards = worldRewards[biomeId] ?? []
+  const accuracy01 = 1 - Math.abs(timingNeedle - 50) / 50
 
   return (
-    <aside className="activity-card glass-strong" id="activity-biome-game" aria-label="기상·시간 연동 힐링 놀이">
-      <div className="activity-header">
-        <div className="activity-title">
-          {weather === 'rain' ? (
-            <CloudRain size={17} color="#7dc8f5" />
-          ) : weather === 'snow' ? (
-            <Snowflake size={17} color="#d4f1ff" />
-          ) : weather === 'mist' ? (
-            <CloudFog size={17} color="#c5d6e0" />
-          ) : biomeId === 'beach' ? (
-            <Waves size={17} color="#74d4e0" />
-          ) : biomeId === 'cloud-sea' ? (
-            <Wind size={17} color="#a8d1ff" />
-          ) : (
-            <Sun size={17} color="#f5cf7a" />
-          )}
-          <span>{BiomeRegistry.get(biomeId).name} · 힐링 놀이</span>
-        </div>
-        <button type="button" className="close-btn" onClick={() => setActiveActivity(null)} aria-label="닫기">
-          <X size={15} />
-        </button>
-      </div>
-
-      <div className="sub-label" style={{ marginBottom: 10 }}>
-        {conditionBadge}
-      </div>
-
-      {/* ================== WEATHER OVERRIDE 1: RAIN ================== */}
-      {weather === 'rain' && (
-        <>
-          <div className="mini-tab-row">
-            <button
-              id="btn-rain-stroll"
-              type="button"
-              className={`mini-tab ${rainTab === 'raincoat' ? 'active' : ''}`}
-              onClick={() => setRainTab('raincoat')}
-            >
-              💛 노란 우비 산책
-            </button>
-            <button
-              type="button"
-              className={`mini-tab ${rainTab === 'drum' ? 'active' : ''}`}
-              onClick={() => setRainTab('drum')}
-            >
-              🥁 타프 빗방울 리듬
-            </button>
+    <>
+      {/* Sleek Non-Blocking Floating In-World 3D Mini-Game HUD */}
+      <aside className="world-game-hud glass-strong" id="activity-biome-game" aria-label="3D 월드 힐링 놀이">
+        <div className="world-hud-top">
+          <div className="world-hud-title">
+            <Sparkles size={15} color="#f5cf7a" />
+            <span>{BiomeRegistry.get(biomeId).name} · 3D 월드 놀이</span>
           </div>
 
-          {rainTab === 'raincoat' ? (
-            <>
-              <p className="activity-desc">
-                비 오는 날엔 반딧불이가 나뭇잎 아래 숨고, 대신 <strong>노란 우비</strong>를 입고 첨벙첨벙 물웅덩이 발소리를 들으며 빗속 산책을 즐길 수 있어요!
-              </p>
+          <div className="world-hud-tabs">
+            {availableTabs.map((tab) => (
+              <button
+                key={tab.mode}
+                id={`btn-worldgame-${tab.mode}`}
+                type="button"
+                className={`world-tab-chip ${activeWorldGame === tab.mode ? 'active' : ''}`}
+                onClick={() => setActiveWorldGame(tab.mode)}
+              >
+                {tab.label}
+              </button>
+            ))}
+            {weather === 'rain' && (
               <button
                 id="btn-toggle-raincoat"
                 type="button"
-                className="act-btn primary"
+                className={`world-tab-chip ${wearingRaincoat ? 'active' : ''}`}
                 onClick={() => {
                   toggleRaincoat()
                   onPlayNote(523.25)
                 }}
               >
-                <span>{wearingRaincoat ? '💛 노란 우비 착용 중 (벗기)' : '💛 노란 우비 입고 빗속 걷기'}</span>
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="activity-desc">
-                타프 위로 떨어지는 빗방울 소리에 맞춰 가볍게 리듬을 두드려 보세요. ({rainBeats}방울 합주)
-              </p>
-              <div className="chime-row" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
-                {RAIN_DRUM_NOTES.map((r) => (
-                  <button
-                    key={r.label}
-                    type="button"
-                    className="chime-bar"
-                    onClick={() => {
-                      onPlayNote(r.freq)
-                      setRainBeats((n) => n + 1)
-                    }}
-                  >
-                    <span>💧</span>
-                    <small>{r.label}</small>
-                  </button>
-                ))}
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {/* ================== WEATHER OVERRIDE 2: SNOW ================== */}
-      {weather === 'snow' && (
-        <>
-          <div className="mini-tab-row">
-            <button
-              id="btn-snow-snowman"
-              type="button"
-              className={`mini-tab ${snowTab === 'snowman' ? 'active' : ''}`}
-              onClick={() => setSnowTab('snowman')}
-            >
-              ⛄ 눈사람 만들기
-            </button>
-            <button
-              type="button"
-              className={`mini-tab ${snowTab === 'flakes' ? 'active' : ''}`}
-              onClick={() => setSnowTab('flakes')}
-            >
-              ❄️ 눈송이 받기
-            </button>
-          </div>
-
-          {snowTab === 'snowman' ? (
-            <>
-              <p className="activity-desc">
-                눈 오는 날에만 만들 수 있어요! 4단계를 완성하면 <strong>캠핑장에 실제 3D 눈사람</strong>이 세워집니다.
-              </p>
-              <div className="meter-track">
-                <div className="meter-fill" style={{ width: `${(snowmanStep / 4) * 100}%`, background: '#9ee0ff' }} />
-              </div>
-              {snowmanStep < 4 ? (
-                <button id="btn-build-snowman" type="button" className="act-btn primary" onClick={advanceSnowman}>
-                  <span>
-                    ⛄ {snowmanStep + 1}/4 · {SNOWMAN_STEPS[snowmanStep]}
-                  </span>
-                </button>
-              ) : (
-                <div className="visitor-reply-box" style={{ textAlign: 'center' }}>
-                  ⛄ 완성! 캠핑장 왼쪽에 당근 코 눈사람이 환하게 웃고 있어요!
-                </div>
-              )}
-            </>
-          ) : (
-            <>
-              <p className="activity-desc">
-                하늘에서 춤추듯 내려오는 눈결정을 손바닥에 모아보세요. 모은 눈송이: <strong>{flakesCaught}개</strong>
-              </p>
-              <button
-                type="button"
-                className="act-btn primary"
-                onClick={() => {
-                  const n = flakesCaught + 1
-                  setFlakesCaught(n)
-                  onPlayNote(780 + (n % 5) * 95)
-                  showToast(`❄️ 반짝이는 육각 눈결정을 손바닥에 받았습니다 (${n}개)`)
-                }}
-              >
-                <span>❄️ 손바닥 펼쳐 눈송이 받기</span>
-              </button>
-            </>
-          )}
-        </>
-      )}
-
-      {/* ================== WEATHER OVERRIDE 3: MIST ================== */}
-      {weather === 'mist' && (
-        <>
-          <p className="activity-desc">
-            물안개가 자욱한 시간엔 안개 너머 울려오는 풍경 소리에 화답을 보내며 고요한 명상을 즐겨보세요. (화답 {mistEchoes}회)
-          </p>
-          <div className="chime-row">
-            {CHIME_NOTES.map((c) => (
-              <button
-                key={c.label}
-                type="button"
-                className="chime-bar"
-                onClick={() => {
-                  onPlayNote(c.freq)
-                  window.setTimeout(() => onPlayNote(c.freq * 1.5), 340)
-                  setMistEchoes((n) => n + 1)
-                }}
-              >
-                <span>🌫️</span>
-                <small>{c.label}</small>
-              </button>
-            ))}
-          </div>
-        </>
-      )}
-
-      {/* ================== CLEAR WEATHER: BIOME × DAY/NIGHT ================== */}
-      {weather === 'clear' && biomeId === 'mountain' && (
-        <>
-          <div className="mini-tab-row">
-            <button
-              type="button"
-              className={`mini-tab ${forestTab === 'primary' ? 'active' : ''}`}
-              onClick={() => setForestTab('primary')}
-            >
-              {isNight ? '✨ 밤숲 반딧불이 병' : '💧 계곡 물수제비'}
-            </button>
-            <button
-              type="button"
-              className={`mini-tab ${forestTab === 'secondary' ? 'active' : ''}`}
-              onClick={() => setForestTab('secondary')}
-            >
-              {isNight ? '💧 달빛 물수제비' : '🍀 네잎클로버 찾기'}
-            </button>
-          </div>
-
-          {isNight && forestTab === 'primary' ? (
-            <>
-              <p className="activity-desc">
-                맑은 숲속 밤에만 반딧불이가 나타납니다! 가볍게 터치해 유리병에 모아보세요. (<strong>{jarCount}마리</strong>)
-              </p>
-              <div className="mini-playfield forest-night">
-                {fireflies.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    className="firefly-dot"
-                    style={{ left: `${f.x}%`, top: `${f.y}%` }}
-                    onClick={() => catchFirefly(f.id)}
-                    aria-label="반딧불이 모으기"
-                  />
-                ))}
-              </div>
-            </>
-          ) : !isNight && forestTab === 'secondary' ? (
-            <>
-              <p className="activity-desc">
-                햇살 좋은 숲속 풀밭에서 행운의 네잎클로버를 찾아보세요! 발견: <strong>{cloversFound}개</strong>
-              </p>
-              <div className="mini-playfield forest-night" style={{ background: 'linear-gradient(180deg,#3d6e4a,#294d34)' }}>
-                <button
-                  type="button"
-                  className="meteor-btn"
-                  style={{ left: `${cloverPos.x}%`, top: `${cloverPos.y}%` }}
-                  onClick={pickClover}
-                  aria-label="네잎클로버 채집"
-                >
-                  🍀
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <p className="activity-desc">
-                황금 물결에 맞출수록 돌멩이가 멀리 튕깁니다. 최고 기록: <strong>{bestScores.mountain ?? 0}회</strong>
-              </p>
-              <div className="meter-track">
-                <div className="meter-sweet-zone" style={{ left: '38%', width: '24%' }} />
-                <div className="gauge-needle" style={{ left: `${skipGauge}%` }} />
-              </div>
-              {lastSkips !== null && (
-                <div className="visitor-reply-box" style={{ textAlign: 'center' }}>
-                  방금 기록: <strong>{lastSkips}번</strong> 퐁당퐁당!
-                </div>
-              )}
-              <button type="button" className="act-btn primary" onClick={throwPebble}>
-                <span>물수제비 던지기</span>
-              </button>
-            </>
-          )}
-        </>
-      )}
-
-      {weather === 'clear' && biomeId === 'beach' && (
-        <>
-          <div className="mini-tab-row">
-            <button
-              id="btn-beach-fishing"
-              type="button"
-              className={`mini-tab ${beachTab === 'fishing' || isNight ? 'active' : ''}`}
-              onClick={() => setBeachTab('fishing')}
-            >
-              {isNight ? '🎣 달빛 유리병 낚시' : '🎣 노을 파도 낚시'}
-            </button>
-            {!isNight && (
-              <button
-                id="btn-beach-kite"
-                type="button"
-                className={`mini-tab ${beachTab === 'kite' ? 'active' : ''}`}
-                onClick={() => setBeachTab('kite')}
-              >
-                🪁 바닷바람 연날리기
+                {wearingRaincoat ? '💛 우비 벗기' : '💛 노란 우비 입기'}
               </button>
             )}
           </div>
 
-          {beachTab === 'kite' && !isNight ? (
-            <>
-              <p className="activity-desc">
-                낮·노을 바닷바람을 타고 연을 띄워보세요! 안정 비행: <strong>{Math.floor(kiteSeconds)}초</strong>
-              </p>
-              <div className="mini-playfield beach-sky">
-                <div className="kite-wind-zone" />
-                <div className="kite-sprite" style={{ bottom: `${kiteHeight}%` }}>
-                  🪁
-                </div>
+          <button
+            type="button"
+            className="close-btn"
+            style={{ width: 26, height: 26 }}
+            onClick={() => setActiveActivity(null)}
+            aria-label="3D 놀이 닫기"
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        <p className="world-hud-hint">{currentTab?.hint}</p>
+
+        {/* Contextual Compact Action Controls (leaves 3D campsite completely open for walking & clicking!) */}
+        <div className="world-hud-controls">
+          {(activeWorldGame === 'fireflies' ||
+            activeWorldGame === 'clover' ||
+            activeWorldGame === 'sakura_petals' ||
+            activeWorldGame === 'meteors') && (
+            <div className="world-progress-pill">
+              <span>
+                {activeWorldGame === 'fireflies'
+                  ? `✨ 잡은 3D 반딧불이: ${worldGameScore}/5 (월드에서 직접 클릭!)`
+                  : activeWorldGame === 'clover'
+                    ? `🍀 찾은 3D 네잎클로버: ${worldGameScore}/3 (빛나는 풀 클릭!)`
+                    : activeWorldGame === 'sakura_petals'
+                      ? `🌸 담은 3D 벚꽃잎: ${worldGameScore}/5 (날아다니는 꽃잎 클릭!)`
+                      : `🌠 모은 3D 별똥별: ${worldGameScore}/4 (하늘 유성 클릭!)`}
+              </span>
+            </div>
+          )}
+
+          {activeWorldGame === 'pebble' && (
+            <div className="world-action-row">
+              <div className="meter-track" style={{ flex: 1, margin: 0 }}>
+                <div className="meter-sweet-zone" style={{ left: '38%', width: '24%' }} />
+                <div className="gauge-needle" style={{ left: `${timingNeedle}%` }} />
               </div>
               <button
+                id="btn-throw-pebble"
                 type="button"
-                className="act-btn primary"
+                className="world-act-btn primary"
+                onClick={() => onTriggerAction('pebble', accuracy01)}
+              >
+                💧 3D 돌멩이 던지기
+              </button>
+            </div>
+          )}
+
+          {activeWorldGame === 'kite' && (
+            <div className="world-action-row">
+              <div className="meter-track" style={{ flex: 1, margin: 0 }}>
+                <div className="meter-sweet-zone" style={{ left: '48%', width: '36%' }} />
+                <div className="gauge-needle" style={{ left: `${kiteAltitude}%` }} />
+              </div>
+              <button
+                id="btn-pull-kite"
+                type="button"
+                className="world-act-btn primary"
                 onPointerDown={() => {
-                  setKiteHold(true)
+                  setKiteHoldActive(true)
                   onPlayNote(523.25)
                 }}
-                onPointerUp={() => setKiteHold(false)}
-                onPointerLeave={() => setKiteHold(false)}
+                onPointerUp={() => setKiteHoldActive(false)}
+                onPointerLeave={() => setKiteHoldActive(false)}
+                onPointerCancel={() => setKiteHoldActive(false)}
               >
-                <span>{kiteHold ? '바닷바람을 타고 상승 중… 🪁' : '꾹 눌러서 연줄 당기기'}</span>
+                {kiteHoldActive ? `🪁 상승 중 (${worldGameScore}/5초)` : `🪁 꾹 눌러 연줄 당기기 (${worldGameScore}/5초)`}
               </button>
-            </>
-          ) : (
-            <>
-              <p className="activity-desc">
-                {isNight
-                  ? '달빛이 비치는 밤바다로 낚싯줄을 던져 유리병 편지를 건져보세요.'
-                  : '잔잔한 노을 바다에 찌를 던져 물고기나 따뜻한 유리병 편지를 만나보세요.'}
-              </p>
-              {lastCatch && (
-                <div className="visitor-reply-box">
-                  <strong>
-                    {lastCatch.emoji} {lastCatch.name}
-                  </strong>
-                  <div style={{ marginTop: 4 }}>{lastCatch.note}</div>
+            </div>
+          )}
+
+          {activeWorldGame === 'fishing' && (
+            <div className="world-action-row">
+              {fishingPhase === 'idle' && (
+                <button
+                  id="btn-cast-line"
+                  type="button"
+                  className="world-act-btn primary"
+                  onClick={() => onTriggerAction('cast')}
+                >
+                  🎣 바다로 3D 낚싯줄 던지기
+                </button>
+              )}
+              {fishingPhase === 'casting' && (
+                <div className="world-progress-pill">🌊 해변 3D 파도 위 찌를 지켜보는 중…</div>
+              )}
+              {fishingPhase === 'bite' && (
+                <button
+                  id="btn-reel-line"
+                  type="button"
+                  className="world-act-btn primary"
+                  onClick={() => onTriggerAction('reel')}
+                >
+                  ✨ 찌가 출렁! 지금 당기기!
+                </button>
+              )}
+            </div>
+          )}
+
+          {activeWorldGame === 'cloud_chime' && (
+            <div className="world-action-row" style={{ gap: 6 }}>
+              {CHIME_KEYS.map((k, idx) => (
+                <button
+                  key={k}
+                  type="button"
+                  className="world-note-btn"
+                  onClick={() => onTriggerAction('note', idx)}
+                >
+                  🔔 {k}
+                </button>
+              ))}
+              <span className="world-mini-count">{worldGameScore}/6</span>
+            </div>
+          )}
+
+          {activeWorldGame === 'aurora' && (
+            <div className="world-action-row">
+              <div className="meter-track" style={{ flex: 1, margin: 0 }}>
+                <div className="meter-sweet-zone" style={{ left: '36%', width: '28%' }} />
+                <div className="gauge-needle" style={{ left: `${timingNeedle}%` }} />
+              </div>
+              <button
+                id="btn-pulse-aurora"
+                type="button"
+                className="world-act-btn primary"
+                onClick={() => onTriggerAction('aurora', accuracy01)}
+              >
+                ✨ 오로라 파동 ({Math.round(auroraBoost * 100)}%)
+              </button>
+            </div>
+          )}
+
+          {activeWorldGame === 'rain_chime' && (
+            <div className="world-action-row" style={{ gap: 6 }}>
+              {RAIN_KEYS.map((k, idx) => (
+                <button
+                  key={k}
+                  type="button"
+                  className="world-note-btn"
+                  onClick={() => onTriggerAction('note', idx)}
+                >
+                  💧 {k}
+                </button>
+              ))}
+              <span className="world-mini-count">{worldGameScore}/5</span>
+            </div>
+          )}
+
+          {activeWorldGame === 'snowman' && (
+            <div className="world-action-row">
+              {snowmanStep < 4 ? (
+                <button
+                  id="btn-build-snowman"
+                  type="button"
+                  className="world-act-btn primary"
+                  onClick={() => onTriggerAction('snowman')}
+                >
+                  ⛄ {SNOWMAN_STEP_LABELS[snowmanStep]}
+                </button>
+              ) : (
+                <div className="world-progress-pill">
+                  ⛄ 캠핑장에 3D 눈사람과 얼음 등불이 완성되었어요! 직접 클릭해 보세요
                 </div>
               )}
-              <div className="activity-actions">
-                {fishPhase === 'idle' && (
-                  <button type="button" className="act-btn primary" onClick={castFishingLine}>
-                    <span>바다로 낚싯줄 던지기</span>
-                  </button>
-                )}
-                {fishPhase === 'waiting' && (
-                  <button type="button" className="act-btn" disabled>
-                    <span>🌊 파도 위 찌를 바라보는 중…</span>
-                  </button>
-                )}
-                {fishPhase === 'bite' && (
-                  <button type="button" className="act-btn primary" onClick={reelFishingLine}>
-                    <span>✨ 찌가 까딱! 부드럽게 당기기</span>
-                  </button>
-                )}
-                {lastCatch && (
-                  <button
-                    type="button"
-                    className="act-btn"
-                    onClick={() =>
-                      addJournalEntry({
-                        biomeId,
-                        biomeName: BiomeRegistry.get(biomeId).name,
-                        hour,
-                        weather,
-                        note: `${lastCatch.emoji} 해변 낚시에서 ${lastCatch.name}을(를) 만났다. ${lastCatch.note}`,
-                      })
-                    }
-                  >
-                    <span>캠핑 일지에 기록하기</span>
-                  </button>
-                )}
-              </div>
-            </>
+            </div>
           )}
-        </>
-      )}
 
-      {weather === 'clear' && biomeId === 'cloud-sea' && (
-        <>
-          <p className="activity-desc">
-            구름 바람에 흔들리는 크리스탈 풍경을 자유롭게 울려 하늘 멜로디를 연주해 보세요. ({chimeCount}음 연주)
-          </p>
-          <div className="chime-row">
-            {CHIME_NOTES.map((c) => (
+          {activeWorldGame === 'mist_bell' && (
+            <div className="world-action-row">
               <button
-                key={c.label}
                 type="button"
-                className="chime-bar"
-                onClick={() => {
-                  onPlayNote(c.freq)
-                  setChimeCount((n) => n + 1)
-                }}
+                className="world-act-btn primary"
+                onClick={() => onTriggerAction('note', 0)}
               >
-                <span>🔔</span>
-                <small>{c.label}</small>
+                🎐 3D 청동 풍경 울리기 ({worldGameScore}/3)
               </button>
-            ))}
-          </div>
-        </>
-      )}
+            </div>
+          )}
+        </div>
 
-      {weather === 'clear' && biomeId === 'antarctica' && (
-        <>
-          <p className="activity-desc">
-            {isNight
-              ? `밤하늘 파동에 맞춰 터치하면 실제 3D 오로라 커튼이 더욱 찬란하게 춤춥니다! (활력 ${Math.round(auroraBoost * 100)}%)`
-              : '남극의 밤(별밤)으로 시간을 맞추면 3D 오로라가 훨씬 찬란해집니다! 지금도 파동을 불어넣어 보세요.'}
-          </p>
-          <div className="meter-track">
-            <div className="meter-sweet-zone" style={{ left: '36%', width: '28%' }} />
-            <div className="gauge-needle" style={{ left: `${auroraPulse}%` }} />
+        {/* Unlocked Persistent 3D Souvenirs in This Biome */}
+        {biomeRewards.length > 0 && (
+          <div className="world-souvenir-strip">
+            <span className="world-souvenir-label">배치된 3D 추억 오브제:</span>
+            {biomeRewards.map((rid) => {
+              const meta = WORLD_REWARD_META[rid]
+              return (
+                <span key={rid} className="world-souvenir-chip" title={meta.hint}>
+                  {meta.emoji} {meta.name}
+                </span>
+              )
+            })}
           </div>
-          <button type="button" className="act-btn primary" onClick={pulseAurora}>
-            <span>✨ 오로라 물결 불어넣기</span>
-          </button>
-        </>
-      )}
+        )}
+      </aside>
 
-      {weather === 'clear' && biomeId === 'space' && (
-        <>
-          <p className="activity-desc">
-            푸른 지구가 떠 있는 달 하늘을 스치는 별똥별을 터치해 행운 메시지를 모아보세요. (모은 별: <strong>{caughtStars}</strong>)
-          </p>
-          <div className="mini-playfield space-sky">
-            {meteors.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className="meteor-btn"
-                style={{ left: `${m.x}%`, top: `${m.y}%` }}
-                onClick={() => catchMeteor(m.id)}
-                aria-label="별똥별 잡기"
-              >
-                🌠
-              </button>
-            ))}
+      {/* Multi-Branch Interactive Narrative Scenario Card */}
+      {activeScenario && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" style={{ zIndex: 45 }}>
+          <div className="scenario-card glass-strong" id={`scenario-${activeScenario.id}`}>
+            <div className="scenario-emoji">{activeScenario.emoji}</div>
+            <h3 className="scenario-title">{activeScenario.title}</h3>
+            <p className="scenario-prompt">{activeScenario.prompt}</p>
+            <div className="scenario-choices">
+              {activeScenario.choices.map((ch) => (
+                <button
+                  key={ch.id}
+                  id={`btn-choice-${ch.id}`}
+                  type="button"
+                  className="scenario-choice-btn"
+                  onClick={() => onChooseScenario(ch.id)}
+                >
+                  <span className="scenario-choice-label">{ch.label}</span>
+                  <span className="scenario-choice-desc">{ch.desc}</span>
+                </button>
+              ))}
+            </div>
           </div>
-          {lastFortune && <div className="visitor-reply-box">“{lastFortune}”</div>}
-        </>
+        </div>
       )}
-    </aside>
+    </>
   )
 }

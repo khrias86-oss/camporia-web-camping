@@ -1,5 +1,6 @@
 import {
   Armchair,
+  Check,
   ChevronDown,
   ChevronUp,
   Coffee,
@@ -18,6 +19,7 @@ import { useGameStore } from '../store/gameStore'
 
 interface GearDockProps {
   onQuickSetup: () => void
+  onConfirmPlacement: () => void
 }
 
 function GearIcon({ id }: { id: GearId }) {
@@ -39,11 +41,12 @@ function GearIcon({ id }: { id: GearId }) {
   }
 }
 
-export function GearDock({ onQuickSetup }: GearDockProps) {
+export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
   const biomeId = useGameStore((s) => s.biomeId)
   const biomeGearMap = useGameStore((s) => s.biomeGearMap)
   const selectedGearToPlace = useGameStore((s) => s.selectedGearToPlace)
   const dockCollapsed = useGameStore((s) => s.dockCollapsed)
+  const activeActivity = useGameStore((s) => s.activeActivity)
 
   const selectGearToPlace = useGameStore((s) => s.selectGearToPlace)
   const rotatePlacement = useGameStore((s) => s.rotatePlacement)
@@ -53,36 +56,54 @@ export function GearDock({ onQuickSetup }: GearDockProps) {
   const placed = biomeGearMap[biomeId] ?? []
 
   return (
-    <div className="gear-dock-wrap" aria-label="캠핑 장비 언패킹 독">
+    <div
+      className={`gear-dock-wrap ${activeActivity ? 'hide-mobile-when-active' : ''}`}
+      aria-label="캠핑 장비 언패킹 독"
+    >
       {!selectedGearToPlace && !dockCollapsed && placed.length === 0 && (
         <div className="arrival-hint-pill glass-panel">
-          ⛺ 아래에서 장비를 골라 지면을 클릭하거나 <strong>추천 세팅</strong>으로 1초 만에 캠프를 펼쳐보세요
+          ⛺ 아래 장비를 골라 터치하거나 <strong>추천 세팅</strong>으로 1초 만에 캠프를 펼쳐보세요
         </div>
       )}
 
       {selectedGearToPlace && (
-        <div className="placement-banner glass-strong">
-          <span>
-            <strong>{GEAR_BY_ID[selectedGearToPlace].name}</strong> 설치 중 · 지면 클릭으로 펼치기 (우클릭 취소)
+        <div className="placement-banner glass-strong" id="placement-banner">
+          <span className="placement-banner-text">
+            <strong className="hide-xs">{GEAR_BY_ID[selectedGearToPlace].name}</strong>
+            <strong className="show-xs">{GEAR_BY_ID[selectedGearToPlace].shortName}</strong>
+            <span className="hide-xs"> 위치 지정</span>
           </span>
           <button
+            id="btn-confirm-place"
+            type="button"
+            className="dock-action-btn confirm"
+            style={{ height: 34, padding: '0 12px' }}
+            onClick={onConfirmPlacement}
+            title="선택한 위치에 펼치기"
+          >
+            <Check size={15} />
+            <span>여기 펼치기</span>
+          </button>
+          <button
+            id="btn-rotate-place"
             type="button"
             className="dock-action-btn"
-            style={{ height: 30, padding: '0 10px' }}
+            style={{ height: 34, padding: '0 10px' }}
             onClick={() => rotatePlacement()}
             title="회전 (R 또는 휠)"
           >
-            <RotateCw size={13} />
-            <span>회전 (R)</span>
+            <RotateCw size={14} />
+            <span>회전</span>
           </button>
           <button
+            id="btn-cancel-place"
             type="button"
             className="close-btn"
-            style={{ width: 28, height: 28 }}
+            style={{ width: 32, height: 32, flexShrink: 0 }}
             onClick={() => selectGearToPlace(null)}
             aria-label="설치 취소"
           >
-            <X size={14} />
+            <X size={15} />
           </button>
         </div>
       )}

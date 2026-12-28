@@ -215,35 +215,81 @@ export const antarcticaBiome: BiomePlugin = {
       group.add(spire)
     }
 
-    // 4. Adorable Emperor Penguins near the ice pond
-    const penguinDark = new THREE.MeshStandardMaterial({ color: '#1f2833', roughness: 0.8 })
-    const penguinWhite = new THREE.MeshStandardMaterial({ color: '#f7fafc', roughness: 0.8 })
-    const penguinBeak = new THREE.MeshStandardMaterial({ color: '#f09438', roughness: 0.6 })
+    // 3b. Translucent Crystal Glacier Arch framing the snowy clearing!
+    const crystalArchMat = new THREE.MeshStandardMaterial({
+      color: '#aeeeff',
+      emissive: '#38a8cc',
+      emissiveIntensity: 0.35,
+      roughness: 0.14,
+      metalness: 0.18,
+      transparent: true,
+      opacity: 0.82,
+    })
+    const archGroup = new THREE.Group()
+    archGroup.position.set(-8.5, 0, -14.5)
+    archGroup.rotation.y = 0.35
+    const archTorus = new THREE.Mesh(new THREE.TorusGeometry(4.4, 0.82, 8, 20, Math.PI), crystalArchMat)
+    archTorus.scale.set(1.15, 1.35, 0.82)
+    archGroup.add(archTorus)
+    group.add(archGroup)
+
+    // 4. Detailed Emperor Penguin Colony (with eyes, golden ear patches, flippers & cute baby chick!)
+    const penguinDark = new THREE.MeshStandardMaterial({ color: '#1f2833', roughness: 0.76 })
+    const penguinWhite = new THREE.MeshStandardMaterial({ color: '#f7fafc', roughness: 0.78 })
+    const penguinBeak = new THREE.MeshStandardMaterial({ color: '#f09438', roughness: 0.56 })
+    const penguinGold = new THREE.MeshStandardMaterial({ color: '#f6c85e', roughness: 0.6 })
+    const chickGray = new THREE.MeshStandardMaterial({ color: '#a8b8c8', roughness: 0.9 })
+    const eyeBlack = new THREE.MeshBasicMaterial({ color: '#12151a' })
     const penguins: Array<{ root: THREE.Group; phase: number }> = []
     const pSpots = [
-      { x: 6.4, z: -4.2, rot: -0.6 },
-      { x: 7.7, z: -3.1, rot: -1.1 },
-      { x: 5.5, z: -6.4, rot: 0.4 },
+      { x: 6.4, z: -4.2, rot: -0.6, isChick: false },
+      { x: 7.7, z: -3.1, rot: -1.1, isChick: false },
+      { x: 6.9, z: -3.6, rot: -0.85, isChick: true },
+      { x: 5.5, z: -6.4, rot: 0.4, isChick: false },
     ]
     for (let i = 0; i < pSpots.length; i++) {
       const p = pSpots[i]
       const pg = new THREE.Group()
-      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.24, 0.45, 5, 8), penguinDark)
+      const s = p.isChick ? 0.56 : 1.0
+      const body = new THREE.Mesh(
+        new THREE.CapsuleGeometry(0.24, 0.45, 6, 10),
+        p.isChick ? chickGray : penguinDark
+      )
       body.position.y = 0.48
       body.castShadow = true
-      const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 4, 8), penguinWhite)
+      const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.18, 0.34, 6, 10), penguinWhite)
       belly.position.set(0, 0.46, 0.11)
-      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 5), penguinBeak)
+      const beak = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.16, 6), penguinBeak)
       beak.rotation.x = Math.PI / 2
       beak.position.set(0, 0.78, 0.25)
+      for (const sx of [-1, 1]) {
+        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), eyeBlack)
+        eye.position.set(sx * 0.08, 0.83, 0.18)
+        const flip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.07, 0.32, 0.12),
+          p.isChick ? chickGray : penguinDark
+        )
+        flip.position.set(sx * 0.25, 0.46, 0)
+        flip.rotation.z = sx * 0.24
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.04, 0.17), penguinBeak)
+        foot.position.set(sx * 0.1, 0.03, 0.06)
+        pg.add(eye, flip, foot)
+        if (!p.isChick) {
+          const ear = new THREE.Mesh(new THREE.SphereGeometry(0.052, 6, 6), penguinGold)
+          ear.scale.set(0.5, 1, 0.8)
+          ear.position.set(sx * 0.18, 0.76, 0.05)
+          pg.add(ear)
+        }
+      }
       pg.add(body, belly, beak)
+      pg.scale.setScalar(s)
       pg.position.set(p.x, getAntarcticaHeight(p.x, p.z), p.z)
       pg.rotation.y = p.rot
       group.add(pg)
       penguins.push({ root: pg, phase: i * 1.9 })
     }
 
-    // 5. Real-time GLSL Aurora Borealis Curtain Shader across the polar sky!
+    // 5. Dual-Layer Real-time GLSL Aurora Borealis Curtains across the polar sky!
     const auroraGeo = new THREE.PlaneGeometry(140, 34, 64, 16)
     const auroraMat = new THREE.ShaderMaterial({
       transparent: true,
@@ -286,9 +332,12 @@ export const antarcticaBiome: BiomePlugin = {
     })
     const aurora = new THREE.Mesh(auroraGeo, auroraMat)
     aurora.position.set(0, 23, -56)
-    group.add(aurora)
+    const auroraBack = new THREE.Mesh(auroraGeo, auroraMat)
+    auroraBack.position.set(14, 30, -76)
+    auroraBack.rotation.y = 0.22
+    group.add(aurora, auroraBack)
 
-    // 6. Gentle drifting snow crystals
+    // 6. Soft-glow drifting snow crystals
     const snowCount = 340
     const snowPos = new Float32Array(snowCount * 3)
     for (let i = 0; i < snowCount; i++) {
@@ -300,9 +349,11 @@ export const antarcticaBiome: BiomePlugin = {
     snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3))
     const snowMat = new THREE.PointsMaterial({
       color: '#ffffff',
-      size: 0.18,
+      map: textures.softGlowMap,
+      size: 0.28,
       transparent: true,
-      opacity: 0.75,
+      opacity: 0.8,
+      alphaTest: 0.02,
       depthWrite: false,
     })
     const snowPoints = new THREE.Points(snowGeo, snowMat)
@@ -312,9 +363,9 @@ export const antarcticaBiome: BiomePlugin = {
       update(dt: number, elapsed: number, env: EnvironmentContext) {
         const boost = env.auroraBoost ?? 0
         auroraMat.uniforms.uTime.value = elapsed * (1 + boost * 0.45)
-        // Aurora glows vividly at dusk/night and swells dramatically during Aurora rhythm play
         auroraMat.uniforms.uIntensity.value = Math.min(1.45, 0.28 + env.nightFactor * 0.78 + boost * 0.65)
         aurora.scale.set(1 + boost * 0.14, 1 + boost * 0.22, 1)
+        auroraBack.scale.set(1.12 + boost * 0.12, 1 + boost * 0.18, 1)
 
         // Gentle penguin waddle
         for (const p of penguins) {

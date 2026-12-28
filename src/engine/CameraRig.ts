@@ -172,6 +172,8 @@ export class CameraRig {
 
   private readonly currentPos = new THREE.Vector3(0, 3, 10)
   private readonly currentLookAt = new THREE.Vector3(0, 1, 0)
+  private yawVelocity = 0
+  private pitchVelocity = 0
   private initialized = false
 
   // First-person handheld viewmodel props (marshmallow skewer + steaming ceramic mug)
@@ -238,6 +240,13 @@ export class CameraRig {
   public setYawPitch(yaw: number, pitch: number): void {
     this.yaw = yaw
     this.pitch = THREE.MathUtils.clamp(pitch, TUNING.camera.minPitch, 1.42)
+    this.yawVelocity = 0
+    this.pitchVelocity = 0
+  }
+
+  public stopMomentum(): void {
+    this.yawVelocity = 0
+    this.pitchVelocity = 0
   }
 
   public resetOrientation(from: [number, number, number], lookAt: [number, number, number]): void {
@@ -246,16 +255,25 @@ export class CameraRig {
     this.yaw = Math.atan2(dx, dz)
     this.pitch = -0.14
     this.distance = TUNING.camera.defaultDistance
+    this.yawVelocity = 0
+    this.pitchVelocity = 0
     this.initialized = false
   }
 
-  public applyDrag(deltaX: number, deltaY: number): void {
-    this.yaw -= deltaX * TUNING.camera.dragSensitivity
-    this.pitch = THREE.MathUtils.clamp(
-      this.pitch - deltaY * TUNING.camera.dragSensitivity,
-      TUNING.camera.minPitch,
-      1.42
-    )
+  public applyDrag(deltaX: number, deltaY: number, isTouch = false): void {
+    const sens = isTouch ? TUNING.camera.dragSensitivity * 1.55 : TUNING.camera.dragSensitivity
+    const dYaw = -deltaX * sens
+    const dPitch = -deltaY * sens
+    this.yaw += dYaw
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, TUNING.camera.minPitch, 1.42)
+    if (isTouch) {
+      // Smooth exponential moving average of touch flick impulse for silky inertia glide
+      this.yawVelocity = THREE.MathUtils.lerp(this.yawVelocity, dYaw * 18, 0.45)
+      this.pitchVelocity = THREE.MathUtils.lerp(this.pitchVelocity, dPitch * 14, 0.45)
+    } else {
+      this.yawVelocity = 0
+      this.pitchVelocity = 0
+    }
   }
 
   public applyZoom(deltaY: number): void {
@@ -299,6 +317,19 @@ export class CameraRig {
   }
 
   public update(dt: number, input: Omit<CameraTargetInput, 'yaw' | 'pitch' | 'distance'>): void {
+    // Apply smooth touch flick momentum when finger lifts
+    if (Math.abs(this.yawVelocity) > 0.001 || Math.abs(this.pitchVelocity) > 0.001) {
+      this.yaw += this.yawVelocity * dt
+      this.pitch = THREE.MathUtils.clamp(
+        this.pitch + this.pitchVelocity * dt,
+        TUNING.camera.minPitch,
+        1.42
+      )
+      const decay = Math.exp(-8.5 * dt)
+      this.yawVelocity *= decay
+      this.pitchVelocity *= decay
+    }
+
     const target = computeCameraTarget({
       ...input,
       yaw: this.yaw,
