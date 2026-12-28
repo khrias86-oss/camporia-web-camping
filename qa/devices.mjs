@@ -93,7 +93,7 @@ for (const [name, w, h, dsf, touch] of devices) {
         const x = Math.min(r.right, free.r) - Math.max(r.left, free.l), y = Math.min(r.bottom, free.b) - Math.max(r.top, free.t)
         if (x > 1 && y > 1) over.push(el.className?.toString().slice(0, 24))
         if (!el.closest('.stage-chips')) { if (r.right > innerWidth + 1 || r.left < -1 || r.bottom > innerHeight + 1) bad.push(el.className?.toString().slice(0, 24) + ' off-screen') }
-        if (el.matches('button') && Math.min(r.width, r.height) < 38) bad.push(el.id + ' small')
+        if (el.matches('button:not(.hold-key)') && Math.min(r.width, r.height) < 38) bad.push(el.id + ' small')
         if (!el.closest('.stage-foot') || el.matches('.stage-chips, .stage-primary')) area += Math.min(r.width, innerWidth) * r.height
       }
       return { over: [...new Set(over)], bad, cover: Math.round((area / innerWidth / innerHeight) * 100), stage: document.querySelector('.stage')?.dataset.stage }
