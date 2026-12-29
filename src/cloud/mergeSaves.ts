@@ -85,6 +85,7 @@ export function mergeSaves(a: CloudSave, b: CloudSave): CloudSave {
       fishLog: best(op.fishLog, np.fishLog),
       brewStars: best(op.brewStars, np.brewStars),
       booksRead: union(op.booksRead, np.booksRead),
+      guide: best(op.guide, np.guide),
     },
   }
 }

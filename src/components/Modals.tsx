@@ -324,7 +324,7 @@ export function Modals() {
                         <button
                           type="button"
                           className="dock-action-btn"
-                          style={{ height: 28, padding: '0 10px', fontSize: 11.5 }}
+                          style={{ height: 28, padding: '0 10px', fontSize: 12 }}
                           onClick={() => setBiome(b.id)}
                         >
                           만나러 가기
@@ -359,7 +359,7 @@ export function Modals() {
                       <span style={{ fontSize: 20 }}>{unlocked ? meta.emoji : '🔒'}</span>
                       <div>
                         <div style={{ fontSize: 12.5, fontWeight: 700 }}>{meta.name}</div>
-                        <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                           {unlocked ? meta.hint : '월드 놀이 완성 시 캠핑장에 배치'}
                         </div>
                       </div>
@@ -379,7 +379,7 @@ export function Modals() {
                       <span style={{ fontSize: 20 }}>{unlocked ? m.emoji : '❔'}</span>
                       <div>
                         <div style={{ fontSize: 13, fontWeight: 700 }}>{m.title}</div>
-                        <div style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>{m.desc}</div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.desc}</div>
                       </div>
                     </div>
                   )
@@ -470,7 +470,7 @@ export function Modals() {
           <div className="act-btn" style={{ cursor: 'default', marginBottom: 14 }}>
             <span>
               {faults === 0 ? '기록된 오류가 없어요' : `이 기기에 오류 ${faults}건이 기록돼 있어요`}
-              <small style={{ display: 'block', opacity: 0.7 }}>기록은 이 기기에만 남고, 복사해야만 밖으로 나가요</small>
+              <small style={{ display: 'block', opacity: 0.8, fontSize: 12 }}>기록은 이 기기에만 남고, 복사해야만 밖으로 나가요</small>
             </span>
             <CopyReportButton className="dock-action-btn" />
           </div>

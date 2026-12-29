@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 
-const SUITES = { 'two-devices': [5199, { VITE_CAMP_API: 'http://127.0.0.1:8787/api/camp' }], regressions: [5174, {}], devices: [5174, {}] }
+const SUITES = { 'two-devices': [5199, { VITE_CAMP_API: 'http://127.0.0.1:8787/api/camp' }], regressions: [5174, {}], 'first-visit': [5174, {}], screens: [5174, {}], devices: [5174, {}] }
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(SUITES)
 let bad = 0
 for (const name of names) {

@@ -6,6 +6,7 @@ import { computeCozyReport } from '../game/cozyScore'
 import { FISH } from '../game/fish'
 import { CAMPER_LEVELS, levelForWarmth, levelProgress } from '../game/levels'
 import { WISH_BY_ID } from '../game/wishes'
+import { FirstCampGuide } from './FirstCampGuide'
 import { useGameStore } from '../store/gameStore'
 import { useProgressStore } from '../store/progressStore'
 
@@ -38,6 +39,7 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
   const nextGear = GEAR_CATALOG.find((g) => g.unlockLevel === level.level + 1)
   const done = wishes.filter((w) => w.got >= (WISH_BY_ID.get(w.id)?.goal ?? 1)).length
   const allDone = done === wishes.length
+  const nextWish = wishes.map((w) => ({ w, spec: WISH_BY_ID.get(w.id) })).find(({ w, spec }) => spec && w.got < spec.goal)?.spec
 
   if (activeActivity) return null
 
@@ -56,11 +58,16 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
         <span className="camp-progress-text">
           <strong>{level.title}</strong>
           <small>
-            {allDone ? '새 위시 도착' : `위시 ${done}/${wishes.length}`} · <Stars n={report.stars} />
+            {nextWish ? `${nextWish.emoji} ${nextWish.title}` : '📜 새 위시가 도착했어요'}
+            <em>
+              {done}/{wishes.length}
+            </em>
           </small>
         </span>
         <ChevronDown size={15} className="chev" />
       </button>
+
+      {!open && <FirstCampGuide />}
 
       {open && (
         <div className="camp-progress-card glass-strong" id="camp-progress-card">

@@ -33,9 +33,11 @@ export function App() {
   const toast = useGameStore((s) => s.toast)
   const activity = useGameStore((s) => s.activeActivity)
   const lying = useGameStore((s) => s.emote === 'lie')
+  const resting = useGameStore((s) => s.cameraMode === 'seated' || s.cameraMode === 'tent_rest')
   const walkingGame = useGameStore((s) => !!s.activeWorldGame && WALKING_GAMES.has(s.activeWorldGame))
   const blocked = useGameStore((s) => !!s.activeModal || !!s.activeScenario || !!s.selectedGearToPlace)
-  const silent = useGameStore((s) => !s.audioUnlocked && !s.audioMuted)
+  // One thing at a time at the foot of the screen: something to do nearby comes before the hint about sound
+  const silent = useGameStore((s) => !s.audioUnlocked && !s.audioMuted && !s.selectedGearToPlace && !s.nearbyInteraction && !s.nearbyAnimal)
 
   const enterWorld = useGameStore((s) => s.enterWorld)
   const setZenAutoOrbit = useGameStore((s) => s.setZenAutoOrbit)
@@ -116,7 +118,7 @@ export function App() {
                     🔈 한 번 탭하면 자연의 소리가 켜져요
                   </button>
                 )}
-                {!blocked && !lying && (!activity || (activity === 'biome_game' && walkingGame)) && <VirtualJoystick onMove={handleStick} />}
+                {!blocked && !lying && !resting && (!activity || (activity === 'biome_game' && walkingGame)) && <VirtualJoystick onMove={handleStick} />}
                 <GearDock
                   onQuickSetup={() => engineRef.current?.applyRecommendedPreset()}
                   onConfirmPlacement={() => engineRef.current?.confirmSelectedGearPlacement()}

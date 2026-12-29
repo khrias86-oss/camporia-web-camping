@@ -20,6 +20,7 @@ import {
 } from 'lucide-react'
 import { GEAR_BY_ID, GEAR_CATALOG, type GearId } from '../config/gearCatalog'
 import { levelForWarmth } from '../game/levels'
+import { guideStep } from '../game/firstCamp'
 import { useGameStore } from '../store/gameStore'
 import { useProgressStore } from '../store/progressStore'
 
@@ -66,6 +67,7 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
   const toggleDockCollapsed = useGameStore((s) => s.toggleDockCollapsed)
 
   const level = useProgressStore((s) => levelForWarmth(s.warmth).level)
+  const pitching = useProgressStore((s) => guideStep(s.guide)?.id === 'pitch')
   const showToast = useGameStore((s) => s.showToast)
 
   const placed = biomeGearMap[biomeId] ?? []
@@ -75,12 +77,6 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
       className={`gear-dock-wrap ${activeActivity ? 'hide-mobile-when-active' : ''}`}
       aria-label="캠핑 장비 언패킹 독"
     >
-      {!selectedGearToPlace && !dockCollapsed && placed.length === 0 && (
-        <div className="arrival-hint-pill glass-panel">
-          ⛺ 아래 장비를 골라 터치하거나 <strong>추천 세팅</strong>으로 1초 만에 캠프를 펼쳐보세요
-        </div>
-      )}
-
       {selectedGearToPlace && (
         <div className="placement-banner glass-strong" id="placement-banner">
           <span className="placement-banner-text">
@@ -135,6 +131,7 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
         </button>
       ) : (
         <div className="gear-dock glass-panel">
+          <div className="gear-dock-slots">
           {GEAR_CATALOG.map((gear) => {
             const count = placed.filter((p) => p.itemId === gear.id).length
             const isMaxed = count >= gear.maxCount
@@ -164,14 +161,16 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
             )
           })}
 
-          <span className="divider-v" style={{ height: 34, margin: '0 2px' }} />
+          </div>
+          <div className={`gear-dock-tools ${placed.length === 0 ? 'fresh' : ''}`}>
 
           <button
             id="btn-quick-setup"
             type="button"
-            className="dock-action-btn primary"
+            className={`dock-action-btn primary ${pitching ? 'invited' : ''}`}
             onClick={onQuickSetup}
             title="추천 감성 캠핑 세팅을 한 번에 펼칩니다"
+            aria-label="추천 세팅"
           >
             <Sparkles size={15} />
             <span>추천 세팅</span>
@@ -200,6 +199,7 @@ export function GearDock({ onQuickSetup, onConfirmPlacement }: GearDockProps) {
           >
             <ChevronDown size={15} />
           </button>
+          </div>
         </div>
       )}
     </div>

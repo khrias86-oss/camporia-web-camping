@@ -1,3 +1,4 @@
+import { advanceGuide, GUIDE_OFF, guideStep, type GuideLog } from '../game/firstCamp'
 import { describe, expect, it } from 'vitest'
 import { GEAR_CATALOG } from '../config/gearCatalog'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
@@ -109,5 +110,19 @@ describe('Levels, wishes and fish', () => {
       expect(size).toBeGreaterThanOrEqual(fish.size[0])
       expect(size).toBeLessThanOrEqual(fish.size[1])
     }
+  })
+})
+
+describe('the first camp', () => {
+  it('offers one thing at a time, counts what was done early, and stays away once dismissed', () => {
+    let log: GuideLog = {}
+    expect(guideStep(log)?.id).toBe('pitch')
+    log = advanceGuide(log, { type: 'rested' })
+    for (let i = 0; i < 4; i++) log = advanceGuide(log, { type: 'gear_placed', gear: 'chair' })
+    expect(guideStep(log)?.id).toBe('roast')
+    log = advanceGuide(advanceGuide(log, { type: 'marshmallow', perfect: false }), { type: 'waved' })
+    expect(guideStep(log)).toBeNull()
+    expect(guideStep(GUIDE_OFF)).toBeNull()
+    expect(advanceGuide(GUIDE_OFF, { type: 'rested' })).toBe(GUIDE_OFF)
   })
 })

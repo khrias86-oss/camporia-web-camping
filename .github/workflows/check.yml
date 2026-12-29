@@ -27,13 +27,24 @@ jobs:
   play:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { suites: two-devices first-visit }
+          - { suites: regressions }
+          - { suites: devices }
+          - { suites: screens, screens: 'duo|fold8' }
+          - { suites: screens, screens: 'fold7|flip7|trifold' }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run qa
+      - run: npm run qa -- ${{ matrix.suites }}
+        env:
+          SCREENS: ${{ matrix.screens }}
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [code, play]

@@ -30,7 +30,7 @@ export function TitleOverlay({ onStart }: TitleOverlayProps) {
         <div className="title-eyebrow">3D COZY WEB CAMPING SANDBOX</div>
         <h1 className="title-heading">CAMPORIA</h1>
         <p className="title-subtitle">
-          복잡한 규칙 없이 캠핑장에 도착해 장비를 펼치고,
+          복잡한 규칙 없이 캠핑장에 도착해 장비를 펼치고,{' '}
           <br />
           마법 불멍·드립 커피·자유롭게 거니는 동물 친구·별빛을 1인칭과 3인칭으로 천천히 음미해 보세요.
         </p>

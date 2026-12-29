@@ -373,7 +373,7 @@ export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
             aria-label="1인칭 3인칭 시점 전환"
           >
             {isFirstPerson ? <Eye size={15} /> : <User size={15} />}
-            <span>{isFirstPerson ? '1P' : '3P'}</span>
+            <span className="m-roomy">{isFirstPerson ? '1P' : '3P'}</span>
           </button>
 
           <button
@@ -394,7 +394,7 @@ export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
           <button
             id="m-btn-game"
             type="button"
-            className={`m-pill m-pill-icon glass-panel ${activeActivity === 'biome_game' ? 'active' : ''}`}
+            className={`m-pill glass-panel ${activeActivity === 'biome_game' ? 'active' : ''}`}
             onClick={() => {
               setMobileSheet(null)
               setActiveActivity(activeActivity === 'biome_game' ? null : 'biome_game')
@@ -402,6 +402,7 @@ export function TopBar({ onToggleZenMode, onOpenVisitor }: TopBarProps) {
             aria-label="힐링 놀이"
           >
             <Gamepad2 size={17} />
+            <span>놀이</span>
           </button>
 
           <button

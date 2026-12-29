@@ -237,7 +237,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
     useGameStore.subscribe((s, p) => {
       if (watched.some((k) => s[k] !== p[k])) touched()
     })
-    const earned = ['warmth', 'wishes', 'wishSetsDone', 'bestStars', 'fishLog', 'brewStars', 'booksRead'] as const
+    const earned = ['warmth', 'wishes', 'wishSetsDone', 'bestStars', 'fishLog', 'brewStars', 'booksRead', 'guide'] as const
     useProgressStore.subscribe((s, p) => {
       if (earned.some((k) => s[k] !== p[k])) touched()
     })

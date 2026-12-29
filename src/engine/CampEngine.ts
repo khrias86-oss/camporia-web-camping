@@ -888,6 +888,23 @@ export class CampEngine {
     this.cameraRig.setYawPitch(yaw, pitch)
   }
 
+  /** The guide's shortcut: the chair nearest the fire, laying one out first if there is none. */
+  public sitByTheFire(): void {
+    const items = () => useGameStore.getState().biomeGearMap[this.activeBiome.id] ?? []
+    if (!items().some((i) => i.itemId === 'chair')) this.applyRecommendedPreset()
+    const fire = items().find((i) => i.itemId === 'firepit')
+    const from = (i: PlacedGearItem) => (fire ? Math.hypot(i.x - fire.x, i.z - fire.z) : 0)
+    const chair = items().filter((i) => i.itemId === 'chair').sort((a, b) => from(a) - from(b))[0]
+    if (chair && useGameStore.getState().cameraMode !== 'seated') this.interactWithGear(chair.instanceId, 'chair')
+  }
+
+  public roastByTheFire(): void {
+    const items = () => useGameStore.getState().biomeGearMap[this.activeBiome.id] ?? []
+    if (!items().some((i) => i.itemId === 'firepit')) this.applyRecommendedPreset()
+    this.audio.unlock()
+    useGameStore.getState().setActiveActivity('marshmallow')
+  }
+
   public openVisitorInteraction(): void {
     const store = useGameStore.getState()
     this.audio.unlock()

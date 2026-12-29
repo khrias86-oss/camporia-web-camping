@@ -2,10 +2,11 @@ import { create } from 'zustand'
 import { CONSTELLATIONS } from '../config/constellations'
 import { bridgeStoreEvents, emitCampEvent, onCampEvent, type CampContext, type CampEvent } from '../game/campEvents'
 import { computeCozyReport } from '../game/cozyScore'
+import { advanceGuide, GUIDE_OFF, guideStep, type GuideLog } from '../game/firstCamp'
 import { FISH, type FishSpec } from '../game/fish'
 import { CAMPER_LEVELS, gearUnlockedAt, levelForWarmth } from '../game/levels'
 import { drawWishes, STARTER_WISHES, WISH_BY_ID } from '../game/wishes'
-import { useGameStore } from './gameStore'
+import { CAMP_KEY, useGameStore } from './gameStore'
 import { finite, isDict, keepBackup, numberMap, parseSave, strings } from './saveGuard'
 
 export const PROGRESS_KEY = 'camporia_progress_v1'
@@ -30,6 +31,8 @@ interface Persisted {
   brewStars: Record<string, number>
   /** Ids of the little books finished so far. */
   booksRead: string[]
+  /** How far the first visit's invitations have come. */
+  guide: GuideLog
 }
 
 interface ProgressState extends Persisted {
@@ -46,6 +49,7 @@ interface ProgressState extends Persisted {
   /** @returns true the first time a book is finished */
   finishBook: (id: string) => boolean
   redrawWishes: () => void
+  dismissGuide: () => void
   reset: () => void
 }
 
@@ -57,7 +61,16 @@ const starter = (): Persisted => ({
   fishLog: {},
   brewStars: {},
   booksRead: [],
+  guide: {},
 })
+
+function hasCamp(): boolean {
+  try {
+    return Object.keys(parseSave(localStorage.getItem(CAMP_KEY))).length > 0
+  } catch {
+    return false
+  }
+}
 
 function load(): Persisted {
   const base = starter()
@@ -67,7 +80,7 @@ function load(): Persisted {
   } catch {
     return base
   }
-  if (!raw) return base
+  if (!raw) return hasCamp() ? { ...base, guide: GUIDE_OFF } : base
   const d = parseSave(raw)
   if (Object.keys(d).length === 0) keepBackup(KEY, raw)
   const wishes = (Array.isArray(d.wishes) ? d.wishes : []).filter(isDict).flatMap((w) => {
@@ -82,13 +95,15 @@ function load(): Persisted {
     fishLog: numberMap(d.fishLog, 0, 1e4),
     brewStars: numberMap(d.brewStars, 0, 3),
     booksRead: strings(d.booksRead),
+    // Anyone with progress from before the guide existed knows their way around
+    guide: isDict(d.guide) ? numberMap(d.guide, 0, 99) : GUIDE_OFF,
   }
 }
 
 function save(s: Persisted): void {
   try {
-    const { warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead } = s
-    localStorage.setItem(KEY, JSON.stringify({ warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead }))
+    const { warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead, guide } = s
+    localStorage.setItem(KEY, JSON.stringify({ warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead, guide }))
   } catch {
     // Private browsing: progress simply lasts for this visit
   }
@@ -165,6 +180,10 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
     set({ wishes: ids.map((id) => ({ id, got: 0 })) })
     save(get())
   },
+  dismissGuide: () => {
+    set({ guide: GUIDE_OFF })
+    save(get())
+  },
   reset: () => {
     set({ ...starter(), mallowStreak: 0, levelUp: null })
     save(get())
@@ -207,6 +226,12 @@ function baseWarmth(e: CampEvent): number {
 
 function handle(e: CampEvent, ctx: CampContext): void {
   const p = useProgressStore.getState()
+  const guide = advanceGuide(p.guide, e)
+  if (guide !== p.guide) {
+    useProgressStore.setState({ guide })
+    save(useProgressStore.getState())
+    if (!guideStep(guide)) toast('🏕️ 첫 캠프 완성! 이제 마음 가는 대로 쉬어 가세요')
+  }
   const gain = baseWarmth(e)
   if (gain > 0) p.addWarmth(gain)
 
