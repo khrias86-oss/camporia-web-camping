@@ -390,11 +390,12 @@ export class PostPipeline {
   }
 
   /** Builds an object's shaders ahead of time, exactly as the scene pass will need them. */
-  public compile(root: THREE.Object3D): void {
+  public compile(root: THREE.Object3D): Promise<unknown> {
     const before = this.renderer.getRenderTarget()
     this.renderer.setRenderTarget(this.opts.enabled ? this.target : null)
-    this.renderer.compileAsync(root, this.camera, this.scene).catch(() => undefined)
+    const ready = this.renderer.compileAsync(root, this.camera, this.scene).catch(() => undefined)
     this.renderer.setRenderTarget(before)
+    return ready
   }
 
   private draw(material: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null): void {

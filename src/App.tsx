@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { CampMoments, CampProgress } from './components/CampProgress'
 import { GearDock } from './components/GearDock'
 import { Modals } from './components/Modals'
@@ -18,6 +18,9 @@ import { startProgression } from './store/progressStore'
 
 /** Games where you still walk around and need the thumb stick. */
 const WALKING_GAMES = new Set(['fireflies', 'clover', 'sakura_petals', 'snowflakes', 'meteors'])
+
+const MeasureView = lazy(() => import('./components/MeasureView').then((m) => ({ default: m.MeasureView })))
+const MEASURING = typeof location !== 'undefined' && new URLSearchParams(location.search).has('measure')
 
 export function App() {
   const hostRef = useRef<HTMLDivElement | null>(null)
@@ -101,6 +104,11 @@ export function App() {
           <NoGraphics />
         ) : (
           <ErrorBoundary>
+            {MEASURING && (
+              <Suspense fallback={null}>
+                <MeasureView />
+              </Suspense>
+            )}
             {!hasEnteredWorld && <TitleOverlay onStart={handleStart} />}
 
             {hasEnteredWorld && !isPhotoMode && !zenMode && (

@@ -69,6 +69,7 @@ export class CampEngine {
   private readonly current = { depth: 0, pushX: 0, pushZ: 0 }
   private wadePhase = 0
   private wasDeep = 0
+  private trip: { until: number } | null = null
   private landReady = false
   private gearReady = false
   private souvenirs: Solid[] = []
@@ -215,7 +216,7 @@ export class CampEngine {
     this.bindEvents()
     this.unsubStore = useGameStore.subscribe((state, prev) => {
       if (state.biomeId !== prev.biomeId) {
-        this.loadBiome(state.biomeId)
+        this.travel(state.biomeId)
       }
       if (state.quality !== prev.quality) {
         this.applyQuality(state.quality)
@@ -299,6 +300,31 @@ export class CampEngine {
       const full = (mesh.userData.fullCount ??= mesh.count) as number
       mesh.count = Math.round(full * density)
     })
+  }
+
+  /** Leaves for another camp: the old view dims while the new one's shaders are readied, without holding up the page. */
+  private travel(biomeId: string): void {
+    this.loadBiome(biomeId)
+    if (!useGameStore.getState().hasEnteredWorld) return
+    const { style } = this.renderer.domElement
+    const trip = { until: performance.now() + 1500 }
+    this.trip = trip
+    style.transition = 'opacity 0.25s ease'
+    style.opacity = '0.25'
+    // Lights and fog decide which shaders are needed, so the new sky has to be in place first
+    this.simulate(0.001)
+    void this.post.compile(this.scene).then(() => {
+      if (this.trip === trip) trip.until = 0
+    })
+  }
+
+  /** @returns true while there is nothing new to show yet */
+  private travelling(): boolean {
+    if (!this.trip) return false
+    if (performance.now() < this.trip.until) return true
+    this.trip = null
+    this.renderer.domElement.style.opacity = '1'
+    return false
   }
 
   private loadBiome(biomeId: string): void {
@@ -1464,7 +1490,7 @@ export class CampEngine {
     this.simulate(dt)
     this.guard('ready', () => this.prepareGear())
     this.guard('story', () => this.offerScenario())
-    this.guard('render', () => this.draw())
+    if (!this.travelling()) this.guard('render', () => this.draw())
   }
 
   /** Frame rate from real time, not the clamped step, so a struggling device is seen for what it is. */

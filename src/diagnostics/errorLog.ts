@@ -84,7 +84,7 @@ export function setDiagnosticFact(name: string, value: string | number | boolean
 
 export function buildReport(): string {
   const lines = [
-    `CAMPORIA 진단 기록 · ${new Date().toISOString()}`,
+    `CAMPORIA ${typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : ''} 진단 기록 · ${new Date().toISOString()}`,
     `브라우저: ${navigator.userAgent}`,
     `화면: ${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}x · 터치 ${navigator.maxTouchPoints}`,
     ...Object.entries(facts).map(([k, v]) => `${k}: ${v}`),
