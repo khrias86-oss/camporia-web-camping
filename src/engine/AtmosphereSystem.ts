@@ -63,6 +63,7 @@ const SNOWFALL: ParticleLayer = {
 
 /** Owns sky, light, weather and air. Everything it learns is published through `worldUniforms`. */
 export class AtmosphereSystem {
+  private sunSide = -0.52
   public readonly sunDirection = new THREE.Vector3(0.4, 0.6, -0.5).normalize()
   public readonly sunColor = new THREE.Color('#fff2dd')
   public nightFactor = 0
@@ -140,6 +141,7 @@ export class AtmosphereSystem {
   }
 
   public loadBiome(biome: BiomePlugin, particleScale: number): void {
+    this.sunSide = biome.sunSide ?? -0.52
     this.sky.setStyle({ ...DEFAULT_SKY_STYLE, ...biome.sky })
     this.fill = biome.look?.fill ?? 0
     this.homeRainbow = biome.sky?.rainbow ?? false
@@ -189,7 +191,7 @@ export class AtmosphereSystem {
     this.lowSun = (1 - this.nightFactor) * (1 - THREE.MathUtils.smoothstep(elevation, 0.1, 0.55))
     const daylit = elevation >= -0.05
     this.sunDirection
-      .set((daylit ? azimuth : -azimuth) * 0.85, daylit ? Math.max(0.26, elevation) : Math.max(0.3, -elevation), -0.52)
+      .set((daylit ? azimuth : -azimuth) * 0.85, daylit ? Math.max(0.26, elevation) : Math.max(0.3, -elevation), this.sunSide)
       .normalize()
 
     const overcast = weather === 'rain' ? 1 : weather === 'snow' ? 0.75 : weather === 'mist' ? 0.45 : 0

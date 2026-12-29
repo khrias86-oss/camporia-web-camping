@@ -103,6 +103,10 @@ export interface BiomePlugin {
   readonly softGround?: boolean
   /** Metres to the farthest thing worth drawing. Default suits an enclosed valley. */
   readonly viewDistance?: number
+  /** How far down the camera looks on arrival. */
+  readonly arrivalPitch?: number
+  /** Which side of camp the sun passes on: -0.52 (ahead) unless given; positive is behind the camper. */
+  readonly sunSide?: number
   /** How steeply the player may look down (radians). */
   readonly minPitch?: number
   /** How readily low mist gathers here, 0..1. */

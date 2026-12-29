@@ -287,11 +287,11 @@ export class CameraRig {
     this.pitchVelocity = 0
   }
 
-  public resetOrientation(from: [number, number, number], lookAt: [number, number, number]): void {
+  public resetOrientation(from: [number, number, number], lookAt: [number, number, number], pitch = -0.14): void {
     const dx = lookAt[0] - from[0]
     const dz = lookAt[2] - from[2]
     this.yaw = Math.atan2(dx, dz)
-    this.pitch = -0.14
+    this.pitch = pitch
     this.distance = TUNING.camera.defaultDistance
     this.yawVelocity = 0
     this.pitchVelocity = 0

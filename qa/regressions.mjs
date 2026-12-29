@@ -84,9 +84,15 @@ for (const [camp, x, z, yaw] of [['sakura', -7.4, -1.5, -1.6], ['beach', 1, -9.5
   return (deepest > 0.4 && deepest < 0.95 && slowest < 2.6 && seen.length > 40) || { deepest, slowest, n: seen.length }
 })()`, camp)
 await run('nobody-steps-off-the-cliff', async () => {
-  const { canyonRimZ } = await import('/src/engine/biomes/canyon.biome.ts'); const e = window.__camp; e.cameraRig.setYawPitch(Math.PI, -0.2); window.__key('KeyW'); window.__key('ShiftLeft')
-  for (let i = 0; i < 400; i++) { window.__step(1); if (i % 40 === 0) e.cameraRig.setYawPitch(Math.PI + Math.sin(i) * 0.9, -0.2); const p = e.player.position; if (p.z < canyonRimZ(p.x) + 0.5 || p.y < -3) return { x: p.x, y: p.y, z: p.z } }
+  const { canyonEdge } = await import('/src/engine/biomes/canyonLand.ts'); const e = window.__camp; e.cameraRig.setYawPitch(Math.PI, -0.2); window.__key('KeyW'); window.__key('ShiftLeft')
+  // The camp is a summit: run at the drop on every side of it
+  for (let i = 0; i < 1200; i++) { window.__step(1); if (i % 60 === 0) e.cameraRig.setYawPitch(Math.PI + i / 170 + Math.sin(i) * 0.5, -0.2); const p = e.player.position; if (canyonEdge(p.x, p.z) < 0.5 || p.y < -5) return { x: p.x, y: p.y, z: p.z } }
   return true
+}, 'canyon')
+await run('gear-from-an-older-landscape-stands-on-the-ground', async () => {
+  const e = window.__camp, st = window.__s, g = () => st.getState(); const at = (x, z) => ({ instanceId: `old_${x}`, itemId: 'chair', x, y: 1.7, z, rotY: 0, placedAt: 1 })
+  st.setState((s) => ({ biomeGearMap: { ...s.biomeGearMap, canyon: [at(20, 4), at(-1, 21), at(2, 2)] } })); g().setBiome('mountain'); window.__step(3); g().setBiome('canyon'); window.__step(3)
+  const now = g().biomeGearMap.canyon; return now.length === 3 && now.every((i) => e.activeBiome.canWalkAt(i.x, i.z) && Math.abs(i.y - e.walkHeight(i.x, i.z)) < 0.13) && now[2].x === 2 || now
 }, 'canyon')
 for (const camp of ['mountain', 'beach', 'canyon', 'sakura', 'cloud-sea', 'antarctica', 'space']) await run(`animal-walks-around-things-${camp}`, async () => {
   const { sceneSolids, gearSolids } = await import('/src/engine/solids.ts'); const e = window.__camp, v = e.visitor; let worst = { gap: 9 }, went = 0, last = v.getPosition().clone()

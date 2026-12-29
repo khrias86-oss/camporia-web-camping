@@ -315,7 +315,7 @@ export class CampEngine {
 
     const spawn = this.activeBiome.getSpawnConfig()
     this.player.setSpawn(spawn.playerStart, spawn.lookAt)
-    this.cameraRig.resetOrientation(spawn.playerStart, spawn.lookAt)
+    this.cameraRig.resetOrientation(spawn.playerStart, spawn.lookAt, this.activeBiome.arrivalPitch)
     const heightFn = (x: number, z: number) => this.activeBiome.getTerrainHeight(x, z)
     this.atmosphere.loadBiome(this.activeBiome, TUNING.graphics[useGameStore.getState().quality].particleScale)
     this.footprints.setEnabled(this.activeBiome.softGround ?? false)
@@ -336,12 +336,31 @@ export class CampEngine {
     setDiagnosticFact('캠핑장', this.activeBiome.id)
 
     const store = useGameStore.getState()
-    const existingItems = store.biomeGearMap[this.activeBiome.id] ?? []
+    const existingItems = this.regroundGear(store.biomeGearMap[this.activeBiome.id] ?? [])
     this.syncGear(existingItems)
     this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
     this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
     detailSurfaces(this.scene)
     this.mirror.adopt(this.scene)
+  }
+
+  /** A camp saved before its landscape was reshaped: bring gear in from beyond the edge and stand it on the ground. */
+  private regroundGear(items: PlacedGearItem[]): PlacedGearItem[] {
+    let moved = false
+    const settled = items.map((item) => {
+      let { x, z } = item
+      for (let i = 0; i < 60 && this.activeBiome.canWalkAt?.(x, z) === false; i++) {
+        x *= 0.96
+        z *= 0.96
+      }
+      const y = this.walkHeight(x, z)
+      if (x === item.x && Math.abs(y - item.y) < 0.12) return item
+      moved = true
+      return { ...item, x, y, z }
+    })
+    if (!moved) return items
+    useGameStore.setState((s) => ({ biomeGearMap: { ...s.biomeGearMap, [this.activeBiome.id]: settled } }))
+    return settled
   }
 
   private syncGear(items: PlacedGearItem[]): void {

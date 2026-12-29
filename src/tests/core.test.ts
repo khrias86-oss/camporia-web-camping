@@ -1,3 +1,4 @@
+import { valleyHeight, valleyKinds } from '../engine/biomes/canyonLand'
 import * as THREE from 'three'
 import { describe, expect, it } from 'vitest'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
@@ -359,5 +360,26 @@ describe('Camper Wardrobe presets, silhouettes, custom colors & portrait camera'
     expect(mobile.lookAt.x).toBeCloseTo(playerPos.x)
     expect(mobile.lookAt.y).toBeLessThan(0.6)
     expect(mobile.position.distanceTo(mobile.lookAt)).toBeGreaterThan(3.5)
+  })
+})
+
+describe('붉은 절벽 전망대', () => {
+  it('stands above every valley, and each direction has a valley of its own that blends into the next', () => {
+    const sums: number[] = []
+    let last = valleyKinds(0, -500)
+    for (let a = 0; a <= 360; a += 2) {
+      const x = Math.sin((a * Math.PI) / 180)
+      const z = -Math.cos((a * Math.PI) / 180)
+      for (const r of [130, 300, 600, 1100, 1600]) expect(valleyHeight(x * r, z * r)).toBeLessThan(-50)
+      const k = valleyKinds(x * 500, z * 500)
+      sums.push(k.gorge + k.spires + k.green + k.desert)
+      for (const n of ['gorge', 'spires', 'green', 'desert'] as const) expect(Math.abs(k[n] - last[n])).toBeLessThan(0.16)
+      last = k
+    }
+    for (const s of sums) expect(s).toBeCloseTo(1)
+    expect(valleyKinds(0, -500).gorge).toBeGreaterThan(0.9)
+    expect(valleyKinds(500, 0).spires).toBeGreaterThan(0.9)
+    expect(valleyKinds(0, 500).green).toBeGreaterThan(0.9)
+    expect(valleyKinds(-500, 0).desert).toBeGreaterThan(0.9)
   })
 })
