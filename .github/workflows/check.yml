@@ -4,6 +4,7 @@ on:
   push:
     branches: [main, v4-visual-gameplay]
     tags: ['v*']
+    paths-ignore: ['docs/**']
   pull_request:
 concurrency:
   group: check-${{ github.ref }}
