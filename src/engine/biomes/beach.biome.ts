@@ -8,6 +8,7 @@ import { createMeadow } from '../vegetation/meadow'
 import { createSeededRandom } from '../vegetation/random'
 import { createBoulderGeometry, createRockField, type RockPlacement } from '../vegetation/rocks'
 import { createPalm } from '../vegetation/trees'
+import { WADE_LIMIT } from '../../config/tuning'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -102,6 +103,8 @@ const BEACH_KEYFRAMES: TimeKeyframe[] = [
   },
 ]
 
+const SEA_Y = 0.02
+
 export function shorelineZ(x: number): number {
   return -9.5 + Math.sin(x * 0.08) * 2.4
 }
@@ -155,8 +158,12 @@ export const beachBiome: BiomePlugin = {
   getTerrainHeight: getBeachHeight,
 
   canWalkAt(x: number, z: number): boolean {
-    // Ankle-deep wading is fine, swimming is not
-    return Math.hypot(x, z) < 27 && z > shorelineZ(x) - 0.9
+    // Waist-deep wading is fine, swimming is not
+    return Math.hypot(x, z) < 27 && SEA_Y - getBeachHeight(x, z) < WADE_LIMIT
+  },
+
+  waterLevelAt(x: number, z: number): number | null {
+    return getBeachHeight(x, z) < SEA_Y ? SEA_Y : null
   },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -228,7 +235,7 @@ export const beachBiome: BiomePlugin = {
     )
 
     // 2. Ocean: rolling swell, surf lines and a glittering sun path
-    const seaY = 0.02
+    const seaY = SEA_Y
     const oceanGeo = new THREE.PlaneGeometry(420, 226, 180, 260)
     oceanGeo.rotateX(-Math.PI / 2)
     const oPos = oceanGeo.attributes.position as THREE.BufferAttribute

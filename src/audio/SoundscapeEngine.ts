@@ -477,7 +477,7 @@ export class SoundscapeEngine {
    * - Space / Moon: resonant low-gravity dust thud
    * - Mountain: organic forest earth & leaf crunch
    */
-  public playFootstep(weather: WeatherType, biomeId: string): void {
+  public playFootstep(weather: WeatherType, biomeId: string, depth = 0): void {
     if (!this.ctx || !this.masterGain || this.muted || this.ctx.state !== 'running') return
     const now = this.ctx.currentTime
     const len = Math.floor(this.ctx.sampleRate * 0.095)
@@ -493,7 +493,15 @@ export class SoundscapeEngine {
     const filter = this.ctx.createBiquadFilter()
     const gain = this.ctx.createGain()
 
-    if (weather === 'rain') {
+    if (depth > 0.03) {
+      // Wading: a low slosh that deepens with the water
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(1500 - Math.min(1, depth / 0.7) * 950, now)
+      filter.frequency.exponentialRampToValueAtTime(420, now + 0.09)
+      filter.Q.value = 1.1
+      gain.gain.setValueAtTime(0.16, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.095)
+    } else if (weather === 'rain') {
       // Wet puddle splash!
       filter.type = 'bandpass'
       filter.frequency.setValueAtTime(1850 + Math.random() * 650, now)

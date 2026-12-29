@@ -160,7 +160,7 @@ export class BurstFx {
   }
 
   /** A crown of drops and ripples where something meets the water. @param power 0..1.5 */
-  public splash(pos: THREE.Vector3, power = 1): void {
+  public splash(pos: THREE.Vector3, power = 1, ring = true): void {
     this.c.set('#dff2f8')
     const n = Math.round(18 + power * 34)
     for (let i = 0; i < n; i++) {
@@ -168,7 +168,7 @@ export class BurstFx {
       const s = (0.35 + Math.random() * 0.75) * (0.6 + power * 0.6)
       this.emit(pos, Math.cos(a) * s, (1.1 + Math.random() * 1.5) * (0.55 + power * 0.6), Math.sin(a) * s, 0.35 + Math.random() * 0.4, 0, 1)
     }
-    this.ripple(pos, '#e6f5f8', 0.7 + power * 0.7)
+    if (ring) this.ripple(pos, '#e6f5f8', 0.7 + power * 0.7)
   }
 
   public ripple(pos: THREE.Vector3, color: THREE.ColorRepresentation, radius = 1): void {

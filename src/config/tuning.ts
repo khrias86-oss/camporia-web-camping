@@ -48,3 +48,6 @@ export const TUNING = {
 } as const
 
 export type GraphicsQuality = keyof typeof TUNING.graphics
+
+/** Deepest water a camper walks into, in metres: about the waist. */
+export const WADE_LIMIT = 0.8

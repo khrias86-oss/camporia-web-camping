@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { addSolid } from '../solids'
 import { createTerrain, valueNoise } from '../render/landscape'
 import { createTerrainMaterial } from '../render/surfaceMaterials'
@@ -165,8 +166,8 @@ export const cloudSeaBiome: BiomePlugin = {
     scene.add(group)
 
     const rand = createSeededRandom(108)
-    const white = new THREE.Color('#dfe2f0')
-    const blush = new THREE.Color('#f0d9e2')
+    const white = new THREE.Color('#cfd4e8')
+    const blush = new THREE.Color('#e6cbd7')
     const paintCloud = (x: number, z: number, out: { color: THREE.Color }) =>
       out.color.copy(white).lerp(blush, valueNoise(x * 0.07 + 4, z * 0.07, 2))
 
@@ -201,7 +202,12 @@ export const cloudSeaBiome: BiomePlugin = {
 
     const puffMat = createTerrainMaterial('cloud')
     const createPuffGeometry = (seed: number, detail: number): THREE.BufferGeometry => {
-      const g = new THREE.IcosahedronGeometry(1, detail)
+      // Shared vertices, or every facet would show as a flat plate
+      const raw = new THREE.IcosahedronGeometry(1, detail)
+      raw.deleteAttribute('uv')
+      raw.deleteAttribute('normal')
+      const g = mergeVertices(raw, 1e-4)
+      raw.dispose()
       const p = g.attributes.position as THREE.BufferAttribute
       const v = new THREE.Vector3()
       const lobes = Array.from({ length: 16 }, () => {
@@ -217,10 +223,11 @@ export const cloudSeaBiome: BiomePlugin = {
           const disc = b * b - l.c.lengthSq() + l.r * l.r
           if (disc > 0) far = Math.max(far, b + Math.sqrt(disc))
         }
-        p.setXYZ(i, v.x * far, v.y * far, v.z * far)
+        const curd = 1 + (billow(v.x * 3.1 + 7, v.z * 3.1 + v.y * 2.3, 1, seed + 3) - 0.5) * 0.085 + (billow(v.x * 7 + 3, v.z * 7 + v.y * 5, 1, seed + 5) - 0.5) * 0.035
+        p.setXYZ(i, v.x * far * curd, v.y * far * curd, v.z * far * curd)
       }
       g.computeVertexNormals()
-      const c = new Float32Array(p.count * 3).fill(0.74)
+      const c = new Float32Array(p.count * 3).fill(0.56)
       g.setAttribute('color', new THREE.BufferAttribute(c, 3))
       g.setAttribute('aSplat', new THREE.BufferAttribute(new Float32Array(p.count * 2), 2))
       return g
@@ -228,7 +235,7 @@ export const cloudSeaBiome: BiomePlugin = {
     const dummy = new THREE.Object3D()
     const drifting = new THREE.Group()
     for (let v = 0; v < 3; v++) {
-      const puffs = new THREE.InstancedMesh(createPuffGeometry(v * 37, 18), puffMat, 16)
+      const puffs = new THREE.InstancedMesh(createPuffGeometry(v * 37, 30), puffMat, 16)
       for (let i = 0; i < 16; i++) {
         const near = i < 7
         const a = ((i + v / 3) / (near ? 7 : 9)) * Math.PI * 2 + rand() * 0.3
@@ -252,7 +259,7 @@ export const cloudSeaBiome: BiomePlugin = {
       { x: 13.0, y: 1.6, z: 14.5, col: '#ffe8a8' },
     ]
     const brassMat = new THREE.MeshStandardMaterial({ color: '#f2d079', metalness: 0.82, roughness: 0.25 })
-    const isletGeo = createPuffGeometry(500, 12)
+    const isletGeo = createPuffGeometry(500, 20)
     for (let i = 0; i < isletDefs.length; i++) {
       const d = isletDefs[i]
       const ig = new THREE.Group()

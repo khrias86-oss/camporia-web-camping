@@ -527,7 +527,11 @@ export const canyonBiome: BiomePlugin = {
   getTerrainHeight: getCanyonHeight,
 
   canWalkAt(x: number, z: number): boolean {
-    return Math.hypot(x, z) < 27 && z > canyonRimZ(x) + 0.95 && Math.hypot(x - POOL.x, z - POOL.z) > POOL.r - 0.1
+    return Math.hypot(x, z) < 27 && z > canyonRimZ(x) + 0.95
+  },
+
+  waterLevelAt(x: number, z: number): number | null {
+    return Math.hypot(x - POOL.x, z - POOL.z) < POOL.r + 0.4 && getCanyonHeight(x, z) < POOL.y ? POOL.y : null
   },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {

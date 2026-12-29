@@ -7,6 +7,7 @@ import { createFlowerDrifts, createMeadow } from '../vegetation/meadow'
 import { createSeededRandom } from '../vegetation/random'
 import { createRockField, type RockPlacement } from '../vegetation/rocks'
 import { createConiferForest, type TreePlacement } from '../vegetation/trees'
+import { WADE_LIMIT } from '../../config/tuning'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -100,6 +101,8 @@ const MOUNTAIN_KEYFRAMES: TimeKeyframe[] = [
     },
   },
 ]
+
+const CREEK_Y = -0.35
 
 export function streamCenterX(z: number): number {
   return 11.2 + Math.sin(z * 0.11) * 2.6
@@ -211,14 +214,17 @@ export const mountainBiome: BiomePlugin = {
     ],
   ],
 
+  waterLevelAt(x: number, z: number): number | null {
+    return Math.abs(x - streamCenterX(z)) < 4 && getMountainHeight(x, z) < CREEK_Y && !isInsideBridgeDeck(x, z, 0.1, 0.2) ? CREEK_Y : null
+  },
+
   canWalkAt(x: number, z: number): boolean {
     const dist = Math.hypot(x, z)
     if (dist > 28) return false
     // Seamless passage across the wooden arched footbridge corridor (bounded smoothly by handrails)
     if (isInsideBridgeDeck(x, z, -0.22, 0.65)) return true
-    // Keep player out of deep creek water off-bridge, while allowing full exploration of BOTH banks!
-    if (Math.abs(x - streamCenterX(z)) < 2.65) return false
-    return true
+    // The creek can be waded where it is shallow enough
+    return CREEK_Y - getMountainHeight(x, z) < WADE_LIMIT
   },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -498,7 +504,7 @@ export const mountainBiome: BiomePlugin = {
     group.add(createRockField(rocks, { color: '#9a9b94', moss: 0.75, seed: 7, detail: 5 }))
 
     // 6a. Living creek, running toward the gap in the mountains and breaking around every stone that stands in it
-    const creekY = -0.35
+    const creekY = CREEK_Y
     const creekGeo = new THREE.PlaneGeometry(8, 130, 44, 420)
     creekGeo.rotateX(-Math.PI / 2)
     const cPos = creekGeo.attributes.position as THREE.BufferAttribute

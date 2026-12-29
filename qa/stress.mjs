@@ -53,7 +53,7 @@ const enter = (page, biome = 'mountain', render = false) =>
     window.__s = useGameStore
     const e = window.__camp
     if (!e) throw new Error('engine never started')
-    if (!render) e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }
+    if (!render) (e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }, (e.mirror.update = () => {}), (e.ripples.update = () => {}))
     useGameStore.getState().enterWorld(biome)
     await new Promise((r) => setTimeout(r, 30))
     window.__step(5)

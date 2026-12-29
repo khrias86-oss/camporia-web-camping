@@ -21,7 +21,7 @@ import { emitCampEvent } from '../game/campEvents'
 import { levelForWarmth } from '../game/levels'
 import { useProgressStore } from '../store/progressStore'
 import { gearBlocksStep, planRoute } from './navigation'
-import { blocksStep, clearSolids, sceneBlocksStep, type Solid } from './solids'
+import { blocksStep, clearSolids, gearSolids, sceneBlocksStep, sceneSolids, type Solid } from './solids'
 import { SkyEventDirector } from './SkyEventDirector'
 import { Footprints } from './fx/Footprints'
 import { PlayerController } from './PlayerController'
@@ -35,6 +35,9 @@ import { ActivityDirector, type DirectorFrame } from './play/ActivityDirector'
 import { setFurDetail } from './render/fur'
 import { splitInstances } from './render/splitInstances'
 import { LampPool } from './render/lamps'
+import { PathField } from './animals/PathField'
+import { Wildlife } from './fx/Wildlife'
+import { RippleField } from './render/RippleField'
 import { NO_MIRROR_LAYER, PlanarReflector } from './render/PlanarReflector'
 import { detailSurfaces } from './render/surfaceDetail'
 import { QualityGovernor } from './render/QualityGovernor'
@@ -58,6 +61,12 @@ export class CampEngine {
   private readonly footprints = new Footprints()
   private readonly lampPool: LampPool
   private readonly mirror = new PlanarReflector()
+  private readonly ripples = new RippleField()
+  private readonly wildlife: Wildlife
+  private readonly paths = new PathField()
+  private readonly current = { depth: 0, pushX: 0, pushZ: 0 }
+  private wadePhase = 0
+  private wasDeep = 0
   private gearReady = false
   private souvenirs: Solid[] = []
   private readonly skyEvents = new SkyEventDirector((kind) => {
@@ -153,6 +162,7 @@ export class CampEngine {
 
     this.atmosphere = new AtmosphereSystem(this.scene)
     this.lampPool = new LampPool(this.scene)
+    this.wildlife = new Wildlife(this.scene)
     this.player = new PlayerController(this.scene)
     this.unpack = new UnpackSystem(this.scene)
     this.visitor = new BiomeVisitorSystem(this.scene)
@@ -310,8 +320,16 @@ export class CampEngine {
     this.atmosphere.loadBiome(this.activeBiome, TUNING.graphics[useGameStore.getState().quality].particleScale)
     this.footprints.setEnabled(this.activeBiome.softGround ?? false)
     this.scaleVegetation()
-    this.visitor.loadForBiome(this.activeBiome.id, heightFn, (x, z) => this.isOpenGround(x, z))
+    this.visitor.loadForBiome(this.activeBiome.id, heightFn, (x, z) => this.isOpenGround(x, z) && this.depthAt(x, z) < (this.activeBiome.id === 'beach' ? 0.22 : 0.03))
     this.worldGames.loadForBiome(this.activeBiome.id, heightFn)
+    this.wildlife.load(this.activeBiome.id, {
+      height: heightFn,
+      water: (x, z) => this.activeBiome.waterLevelAt?.(x, z) ?? null,
+      press: (x, z, r, s) => this.ripples.press(x, z, r, s),
+    })
+    this.ripples.clear(this.renderer)
+    this.worldGames.onSplash = (p, power) => this.ripples.press(p.x, p.z, 0.2 + power * 0.12, 0.03 * power)
+    this.paths.setLand((x, z) => this.isOpenGround(x, z) && this.depthAt(x, z) < 0.35, 0.28)
 
     this.post.cut()
     this.settledAt = performance.now() + 3000
@@ -733,6 +751,54 @@ export class CampEngine {
     return biome.canWalkAt ? biome.canWalkAt(x, z) : biome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
   }
 
+  private depthAt(x: number, z: number): number {
+    const level = this.activeBiome.waterLevelAt?.(x, z)
+    return level === undefined || level === null ? 0 : Math.max(0, level - this.walkHeight(x, z))
+  }
+
+  /** What the water does to someone standing here: how deep it is and which way it pushes. */
+  private readonly waterAt = (x: number, z: number): { depth: number; pushX: number; pushZ: number } => {
+    const w = this.current
+    w.depth = this.depthAt(x, z)
+    w.pushX = w.pushZ = 0
+    if (w.depth < 0.12) return w
+    const k = Math.min(1, w.depth / 0.7)
+    if (this.activeBiome.id === 'mountain') w.pushZ = -0.34 * k
+    // Each swell shoves toward the shore, then draws back a little less
+    else if (this.activeBiome.id === 'beach') w.pushZ = (Math.sin(this.elapsed * 1.05) * 0.3 + 0.06) * k
+    return w
+  }
+
+  /** Legs part the water: waves run out from every stride, drops fly, and the way in or out is a splash. */
+  private wade(dt: number): void {
+    const { position: p, depth, currentSpeed: v, headingYaw: yaw } = this.player
+    const level = this.activeBiome.waterLevelAt?.(p.x, p.z)
+    if (level === null || level === undefined || depth < 0.02) {
+      this.wasDeep = 0
+      return
+    }
+    const deep = Math.min(1, depth / 0.5)
+    if (this.wasDeep < 0.02 && v > 0.8) {
+      this.worldGames.splashAt(new THREE.Vector3(p.x, level + 0.02, p.z), 0.7 + v * 0.12, false)
+      this.ripples.press(p.x, p.z, 0.4, 0.07)
+    }
+    this.wasDeep = depth
+    const before = this.wadePhase
+    this.wadePhase += dt * (v > 0.2 ? 5.2 + v * 0.9 : 1.3)
+    const side = Math.sin(this.wadePhase)
+    const lx = p.x + Math.cos(yaw) * 0.11 * Math.sign(side)
+    const lz = p.z - Math.sin(yaw) * 0.11 * Math.sign(side)
+    if (v > 0.2) {
+      // The leg going forward piles water up before it and leaves a hollow behind
+      const push = Math.min(0.03, 0.008 + v * 0.005) * (0.4 + deep * 0.6)
+      this.ripples.press(lx + Math.sin(yaw) * 0.16, lz + Math.cos(yaw) * 0.16, 0.17, -push)
+      this.ripples.press(lx - Math.sin(yaw) * 0.12, lz - Math.cos(yaw) * 0.12, 0.17, push)
+    } else this.ripples.press(p.x, p.z, 0.24, Math.sin(this.wadePhase * 2) * 0.0022)
+    if (v > 0.9 && Math.floor(before / Math.PI) !== Math.floor(this.wadePhase / Math.PI)) {
+      this.worldGames.splashAt(new THREE.Vector3(lx + Math.sin(yaw) * 0.2, level + 0.02, lz + Math.cos(yaw) * 0.2), 0.22 + v * 0.1, false)
+    }
+  }
+
   private readonly canStandAt = (x: number, z: number): boolean => {
     const store = useGameStore.getState()
     return (
@@ -743,9 +809,21 @@ export class CampEngine {
     )
   }
 
-  /** Click-to-move that takes the bridge when water lies in the way. */
+  /** Click-to-move that finds its way around the camp, and takes the bridge when deep water lies in between. */
   private walkTo(target: THREE.Vector3): void {
     const biome = this.activeBiome
+    const near = (p: { x: number; z: number }) => Math.hypot(p.x, p.z) < 14.6
+    // Whoever taps the water means to go in
+    if (near(this.player.position) && near(target) && this.depthAt(target.x, target.z) < 0.3 && this.depthAt(this.player.position.x, this.player.position.z) < 0.3) {
+      const store = useGameStore.getState()
+      this.paths.setSolids([...sceneSolids(), ...(store.biomeGearMap[store.biomeId] ?? []).flatMap((g) => gearSolids(g)), ...this.souvenirs])
+      const route = this.paths.find(this.player.position, target)
+      const end = route.pop()
+      if (end) {
+        this.player.setWalkTarget(new THREE.Vector3(end.x, this.walkHeight(end.x, end.z), end.z), route)
+        return
+      }
+    }
     const open = (x: number, z: number) => (biome.canWalkAt ? biome.canWalkAt(x, z) : true)
     this.player.setWalkTarget(target, planRoute(this.player.position, target, biome.crossings ?? [], open))
   }
@@ -1439,19 +1517,21 @@ export class CampEngine {
         store.activeActivity === 'marshmallow',
         store.headBobEnabled,
         this.walkHeight,
+        this.waterAt,
         this.canStandAt,
         store.wearingRaincoat,
         this.activeBiome.id === 'space',
         this.atmosphere.nightFactor,
         store.emote
       )
+      this.wade(dt)
       this.footprints.update(dt, this.player.position, this.player.headingYaw, this.player.currentSpeed > 0.3)
       // Weather- and biome-aware footsteps synced to walk stride
       if (this.player.currentSpeed > 0.3 && !isSeated) {
         this.stepTimer += dt * (this.player.currentSpeed > 5.5 ? 2.8 : 2.1)
         if (this.stepTimer >= 1) {
           this.stepTimer = 0
-          this.audio.playFootstep(weather, this.activeBiome.id)
+          this.audio.playFootstep(weather, this.activeBiome.id, this.player.depth)
         }
       } else {
         this.stepTimer = 0.65
@@ -1467,6 +1547,7 @@ export class CampEngine {
         this.visitor.syncSurroundings(items, this.souvenirs)
       }
       this.worldGames.update(dt, elapsed, store.kiteHoldActive, this.worldCallbacks)
+      this.wildlife.update(dt, elapsed, { player: this.player.position, speed: this.player.currentSpeed, night: this.atmosphere.nightFactor, calmSky: weather === 'clear' || weather === 'mist' })
     })
 
     this.guard('animal', () => this.updateAnimal(dt, firePos))
@@ -1664,6 +1745,7 @@ export class CampEngine {
 
     const every = Math.max(TUNING.graphics[useGameStore.getState().quality].shadowEvery, this.governor.step.shadowEvery)
     if (this.frameIndex % every === 0) this.renderer.shadowMap.needsUpdate = true
+    this.ripples.update(this.renderer, this.light.dt, this.player.position)
     const { mirrorEvery } = TUNING.graphics[useGameStore.getState().quality]
     this.mirror.update(this.renderer, this.scene, this.cameraRig.camera, mirrorEvery && this.governor.step.mirrorEvery && Math.max(mirrorEvery, this.governor.step.mirrorEvery))
     this.post.render(this.light)
@@ -1727,6 +1809,8 @@ export class CampEngine {
     this.footprints.dispose()
     this.lampPool.dispose()
     this.mirror.dispose()
+    this.ripples.dispose()
+    this.wildlife.clear()
     this.pmrem.dispose()
     this.post.dispose()
     this.renderer.dispose()

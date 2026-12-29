@@ -83,6 +83,8 @@ export interface BiomePlugin {
   getWalkHeight?(x: number, z: number): number
   /** Optional walkability test for player navigation (allows crossing bridges while avoiding deep water). */
   canWalkAt?(x: number, z: number): boolean
+  /** Height of open water above this point, or null where there is none. */
+  waterLevelAt?(x: number, z: number): number | null
   /** Bridges and other links between areas that are otherwise cut off: the two ground-level ends. */
   crossings?: ReadonlyArray<readonly [readonly [number, number], readonly [number, number]]>
   canPlaceGear(x: number, z: number, radius: number): boolean

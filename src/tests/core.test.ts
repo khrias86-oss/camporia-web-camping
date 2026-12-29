@@ -297,8 +297,10 @@ describe('Mountain arched wooden bridge walkability & east lookout meadow', () =
     const centerTerrainY = mountainBiome.getTerrainHeight(MOUNTAIN_BRIDGE_CENTER_X, MOUNTAIN_BRIDGE_Z)
     expect(centerDeckY).toBeGreaterThan(0.65)
     expect(centerTerrainY).toBeLessThan(-0.8)
-    // Off-bridge deep creek remains blocked so players cross via the bridge
-    expect(mountainBiome.canWalkAt?.(11.5, 4.5)).toBe(false)
+    // Off the bridge the creek can be waded, up to the waist
+    expect(mountainBiome.canWalkAt?.(11.5, 4.5)).toBe(true)
+    expect(mountainBiome.waterLevelAt?.(11.5, 4.5)).toBeCloseTo(-0.35)
+    expect(mountainBiome.waterLevelAt?.(0, 0)).toBeNull()
   })
 })
 

@@ -1751,6 +1751,14 @@ export class WorldMiniGameSystem {
   }
 
   /** True when the camper stands where this game is played. Games that move with the camper can be played anywhere. */
+  /** Told of every splash, so the water itself can answer. */
+  public onSplash: (pos: THREE.Vector3, power: number) => void = () => {}
+
+  public splashAt(pos: THREE.Vector3, power: number, ring = true): void {
+    this.burst.splash(pos, power, ring)
+    this.onSplash(pos, power)
+  }
+
   public isAtStage(mode: NonNullable<WorldGameMode>, from: THREE.Vector3): boolean {
     const stage = this.getStage(mode)
     return !stage || Math.hypot(from.x - stage.stand.x, from.z - stage.stand.z) < (mode === 'pebble' ? 1.9 : 2.6)
@@ -1853,7 +1861,7 @@ export class WorldMiniGameSystem {
     this.fishingState = 'idle'
     cb.onFishingPhase('idle')
     if (this.fishingBobber) {
-      this.burst.splash(this.fishingBobber.position, 1.4)
+      this.splashAt(this.fishingBobber.position, 1.4)
       this.spawnSparkleBurst(this.fishingBobber.position.clone().add(new THREE.Vector3(0, 0.4, 0)), '#ffe88a', 12)
       this.fishingBobber.visible = false
     }
@@ -2128,7 +2136,7 @@ export class WorldMiniGameSystem {
         p.pos.y = p.waterY
         if (!p.wet) p.vel.set(p.run.x, 0, p.run.z)
         p.wet = true
-        this.burst.splash(p.pos, 0.35 + p.bouncesLeft * 0.08)
+        this.splashAt(p.pos, 0.35 + p.bouncesLeft * 0.08)
         if (p.bouncesLeft > 1) {
           p.bouncesLeft -= 1
           p.vel.y = 1.15 + p.bouncesLeft * 0.2
@@ -2137,7 +2145,7 @@ export class WorldMiniGameSystem {
           cb.onScoreChange(p.totalSkips - p.bouncesLeft)
         } else {
           p.done = true
-          this.burst.splash(p.pos, 1.3)
+          this.splashAt(p.pos, 1.3)
           this.finishPebble(p.totalSkips, cb)
           this.activeGameGroup.remove(p.mesh)
           disposeObjectTree(p.mesh)

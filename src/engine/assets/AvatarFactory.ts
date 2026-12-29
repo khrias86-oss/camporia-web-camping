@@ -14,6 +14,8 @@ import { getProceduralTextures } from './TextureFactory'
 export interface CamperAvatarHandle {
   root: THREE.Group
   setVisible(visible: boolean): void
+  /** 0..1: how soaked boots and trousers are. */
+  setSoaked(boots: number, trousers: number): void
   applyOutfit(outfit: CamperOutfit): void
   updatePose(
     dt: number,
@@ -835,9 +837,12 @@ export function createCamperAvatar(): CamperAvatarHandle {
     bucketGroup.visible = allowHat && o.headwear === 'bucket'
     beretGroup.visible = allowHat && o.headwear === 'beret'
     flowerCrownGroup.visible = allowHat && o.headwear === 'flower_crown'
-    // Hair tucks under anything that covers the crown
+    // Hair tucks under anything that covers the crown: what stays below the brim must not stick through it
     hairTopCap.visible = !(allowHat && ['beanie', 'bucket', 'beret'].includes(o.headwear))
     bangsGroup.scale.y = hairTopCap.visible ? 1 : 0.8
+    bangsGroup.position.y = hairTopCap.visible ? 0 : -0.012
+    hairBack.scale.setScalar(hairTopCap.visible ? 1 : 0.93)
+    hairBack.position.y = hairTopCap.visible ? 0.01 : -0.035
   }
 
   syncOutfitMaterialsAndVisibility(false, false)
@@ -862,6 +867,13 @@ export function createCamperAvatar(): CamperAvatarHandle {
     root,
     setVisible(visible: boolean) {
       root.visible = visible
+    },
+    setSoaked(boots: number, trousers: number) {
+      // Wet cloth is darker and shinier
+      pantsMat.color.set(currentOutfit.pantsColor).multiplyScalar(1 - trousers * 0.48)
+      pantsMat.roughness = 0.9 - trousers * 0.45
+      bootMat.color.set(currentOutfit.bootColor).multiplyScalar(1 - boots * 0.4)
+      bootMat.roughness = 0.84 - boots * 0.5
     },
     applyOutfit(outfit: CamperOutfit) {
       currentOutfit = { ...outfit }

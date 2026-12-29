@@ -772,17 +772,19 @@ export class BiomeVisitorSystem {
     const before = { x: p.x, z: p.z }
     const nx = p.x + (dx * 0.65 + Math.sin(this.yaw) * 0.35) * step
     const nz = p.z + (dz * 0.65 + Math.cos(this.yaw) * 0.35) * step
-    if (this.field.isOpen(nx, nz) || !this.field.isOpen(p.x, p.z)) {
+    // The map is made of squares and the things on it are round: brushing the corner of a square is not a collision.
+    // Real contact is settled against the shapes themselves, which lets a body slide along instead of stopping dead
+    if (this.field.isLand(nx, nz) || !this.field.isLand(p.x, p.z)) {
       p.x = nx
       p.z = nz
-    } else if (this.field.isOpen(p.x + dx * step, p.z + dz * step)) {
-      p.x += dx * step
-      p.z += dz * step
+      this.field.resolve(p)
     }
     this.stuckFor = Math.hypot(p.x - before.x, p.z - before.z) < step * 0.2 ? this.stuckFor + dt : 0
     if (this.stuckFor > 0.8) {
       this.stuckFor = 0
       this.routeGoal.x = 1e6
+      // No way through after all: lose interest and go somewhere else
+      this.errand = null
     }
     return left
   }

@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { mirrorUniforms } from './PlanarReflector'
+import { rippleUniforms } from './RippleField'
 import { bindWorldUniforms } from './worldUniforms'
 
 export type WaterBody = 'stream' | 'sea' | 'pond'
@@ -68,13 +69,14 @@ export function createWaterMaterial(opts: WaterOptions): THREE.ShaderMaterial {
     uRipple: { value: opts.rippleScale ?? 1 },
     uFoam: { value: opts.foam ?? 1 },
     ...mirrorUniforms,
+    ...rippleUniforms,
   }
   bindWorldUniforms(uniforms, [
     'uNoise', 'uTime', 'uSunDir', 'uSunColor', 'uSkyZenith', 'uSkyHorizon', 'uNight', 'uWetness', 'uFirePos', 'uFireColor', 'uWind',
   ])
   return new THREE.ShaderMaterial({
     uniforms,
-    defines: { [`BODY_${opts.body.toUpperCase()}`]: 1 },
+    defines: { [`BODY_${opts.body.toUpperCase()}`]: 1, CAUSTIC: opts.body === 'pond' ? '0.16' : '0.6' },
     fog: true,
     transparent: true,
     depthWrite: false,
@@ -109,6 +111,7 @@ export function createWaterMaterial(opts: WaterOptions): THREE.ShaderMaterial {
       uniform sampler2D uNoise; uniform sampler2D uMirror; uniform mat4 uMirrorMatrix; uniform float uMirrorOn;
       uniform float uTime; uniform vec3 uSunDir; uniform vec3 uSunColor; uniform vec3 uSkyZenith; uniform vec3 uSkyHorizon;
       uniform float uNight; uniform float uWetness; uniform vec3 uFirePos; uniform vec3 uFireColor; uniform vec2 uWind;
+      uniform sampler2D uRipples; uniform vec4 uRippleBox;
       uniform vec3 uShallow; uniform vec3 uDeep; uniform float uClarity; uniform float uSpeed; uniform float uRipple; uniform float uFoam;
       varying vec3 vW; varying float vDepth; varying vec2 vFlow; varying vec4 vStream; varying vec2 vStill;
       ${WAVES}
@@ -192,14 +195,27 @@ export function createWaterMaterial(opts: WaterOptions): THREE.ShaderMaterial {
           vec2 slow = carried(vStill * 0.08 * uRipple, v * 0.08 * uRipple, 0.004, 0.1) * 0.08 * 0.1;
           vec2 rip = carried(vStill * 0.4 * uRipple, v * 0.4 * uRipple * 1.6, 0.005, 0.24) * 0.4 * 0.022;
           // Cat's paws: patches of ripples wandering over a surface that is otherwise glass
-          float gust = smoothstep(0.42, 0.72, texture2D(uNoise, vStill * 0.021 - v * uTime * 0.02).r);
-          s = slow + rip * (0.15 + gust);
+          float gust = smoothstep(0.4, 0.74, texture2D(uNoise, vStill * 0.021 - v * uTime * 0.02).r);
+          s = slow + rip * (0.12 + gust * 0.9);
           foam = smoothstep(0.05, 0.01, depth) * 0.35;
         #endif
 
         float ring = uWetness > 0.05 ? (rainRing(vW.xz * 2.1, uTime * 1.4) + rainRing(vW.xz * 1.6 + 7.3, uTime * 1.1)) * uWetness * smoothstep(26.0, 5.0, dist) : 0.0;
         s += ring * 0.25;
         s *= mix(0.4, 1.0, calm);
+        // What legs, fish and stones have done to the surface
+        float stirred = 0.0;
+        if (uRippleBox.w > 0.5) {
+          vec2 rp = (vW.xz - uRippleBox.xy) * uRippleBox.z + 0.5;
+          if (rp.x > 0.0 && rp.x < 1.0 && rp.y > 0.0 && rp.y < 1.0) {
+            const float C = 1.0 / 256.0;
+            float w = 2.0 * C / uRippleBox.z;
+            vec2 rs = vec2(texture2D(uRipples, rp + vec2(C, 0.0)).r - texture2D(uRipples, rp - vec2(C, 0.0)).r, texture2D(uRipples, rp + vec2(0.0, C)).r - texture2D(uRipples, rp - vec2(0.0, C)).r) / w;
+            s += rs * 1.5;
+            stirred = length(rs);
+            foam = max(foam, smoothstep(0.5, 1.1, stirred + (texture2D(uNoise, vW.xz * 0.9).g - 0.5) * 0.5) * 0.75);
+          }
+        }
         vec3 n = normalize(vec3(-s.x, 1.0, -s.y));
         vec3 v3 = normalize(cameraPosition - vW);
         float ndv = max(dot(n, v3), 0.0);
@@ -227,7 +243,7 @@ export function createWaterMaterial(opts: WaterOptions): THREE.ShaderMaterial {
         vec2 cq = vStill + s * 1.6;
         float ca = texture2D(uNoise, cq * 0.12 - vFlow * uTime * 0.016).b;
         float cb = texture2D(uNoise, cq * 0.14 + vFlow * uTime * 0.01 + 0.4).b;
-        body += vec3(0.8, 0.92, 0.78) * pow(clamp(min(ca, cb) * 1.55, 0.0, 1.0), 5.0) * (1.0 - absorb) * smoothstep(0.02, 0.2, depth) * 0.6 * day;
+        body += vec3(0.8, 0.92, 0.78) * pow(clamp(min(ca, cb) * 1.55, 0.0, 1.0), 5.0) * (1.0 - absorb) * smoothstep(0.02, 0.2, depth) * CAUSTIC * day;
         #ifdef BODY_SEA
           // Sunlight through the thin top of a wave glows green
           float thin = smoothstep(0.1, 0.9, crest) * (0.35 + 0.65 * pow(max(dot(-v3, normalize(uSunDir * vec3(1.0, 0.2, 1.0))), 0.0), 2.0));

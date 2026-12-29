@@ -19,7 +19,7 @@ async function open(biome = 'mountain', storage) {
   await p.goto(base, { waitUntil: 'load' }); await p.waitForTimeout(400)
   await p.evaluate(async (biome) => {
     const { useGameStore } = await import('/src/store/gameStore.ts'); window.__s = useGameStore
-    const e = window.__camp; e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }
+    const e = window.__camp; e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }; e.mirror.update = () => {}; e.ripples.update = () => {}
     useGameStore.getState().enterWorld(biome); await window.__wait(30); e.applyRecommendedPreset(); window.__step(40); await window.__wait(30)
     window.__g = () => useGameStore.getState()
     window.__use = (k) => { const i = window.__g().biomeGearMap[window.__g().biomeId].find((x) => x.itemId === k); e.interactWithGear(i.instanceId, k); window.__step(3) }
@@ -27,7 +27,8 @@ async function open(biome = 'mountain', storage) {
   }, biome)
   return p
 }
-const run = async (id, fn, biome) => { const p = await open(biome); const r = await p.evaluate(fn).catch((e) => ({ err: e.message.split('\n')[0] })); report(id, r === true && !p.errs.length, [r, p.errs]); await p.context().close() }
+const only = process.env.ONLY && new RegExp(process.env.ONLY)
+const run = async (id, fn, biome) => { if (only && !only.test(id)) return; const p = await open(biome); const r = await p.evaluate(fn).catch((e) => ({ err: e.message.split('\n')[0] })); report(id, r === true && !p.errs.length, [r, p.errs]); await p.context().close() }
 
 { // A crash must not change what the player chose
   const p = await open('mountain', { camporia_boot: 'starting', camporia_save_v2: JSON.stringify({ quality: 'high' }) })
@@ -60,9 +61,39 @@ await run('a-finger-pours-three-star-coffee', () => {
   return window.__g().brew.grade === 3 || { grade: window.__g().brew.grade, p: window.__g().coffeeBrewProgress }
 })
 await run('a-flick-throws-the-stone', async () => {
-  const g = window.__g; g().setActiveActivity('biome_game'); g().setActiveWorldGame('pebble'); window.__step(60); const c = window.__camp.renderer.domElement
+  const g = window.__g; g().setActiveActivity('biome_game'); g().setActiveWorldGame('pebble'); for (let i = 0; i < 900 && !window.__camp.worldGames.isAtStage('pebble', window.__camp.player.position); i++) window.__step(1); window.__step(60); const c = window.__camp.renderer.domElement
   const ev = (t, y, el = window) => el.dispatchEvent(new PointerEvent(t, { pointerId: 4, clientX: 210, clientY: y, pointerType: 'touch', button: 0, bubbles: true }))
   ev('pointerdown', 620, c); for (let y = 600; y > 340; y -= 30) { window.__step(1, 14); ev('pointermove', y) } ev('pointerup', 340); window.__step(2)
   const flying = g().actionInFlight; window.__step(200); return flying && !g().actionInFlight && (g().biomeBestScores.mountain ?? 0) >= 6
 })
+await run('no-stone-flies-from-an-empty-bank', () => {
+  const g = window.__g, e = window.__camp; g().setActiveActivity('biome_game'); g().setActiveWorldGame('pebble'); window.__step(2)
+  e.player.position.set(-6, e.player.position.y, 5); e.triggerWorldGameAction('pebble', 1); window.__step(3)
+  return !g().actionInFlight && !e.worldGames.getPebblePosition()
+})
+await run('the-canyon-answers-from-the-rim', () => {
+  const g = window.__g, e = window.__camp; g().setActiveActivity('biome_game'); g().setActiveWorldGame('echo'); e.triggerWorldGameAction('echo', 1); const early = g().worldGameScore
+  for (let i = 0; i < 900 && !e.worldGames.isAtStage('echo', e.player.position); i++) window.__step(1)
+  for (let i = 0; i < 3; i++) { e.triggerWorldGameAction('echo', 1); window.__step(20) }
+  return early === 0 && g().worldGameScore === 3 && g().worldRewards.canyon?.includes('canyon_harp') || { early, now: g().worldGameScore }
+}, 'canyon')
+for (const [camp, x, z, yaw] of [['sakura', -7.4, -1.5, -1.6], ['beach', 1, -9.5, Math.PI], ['mountain', 8.6, 4, 1.7]]) await run(`water-holds-back-and-answers-${camp}`, `(() => {
+  const e = window.__camp, seen = []; const press = e.ripples.press.bind(e.ripples); e.ripples.press = (...a) => { seen.push(a); press(...a) }
+  e.player.position.set(${x}, e.walkHeight(${x}, ${z}), ${z}); e.cameraRig.setYawPitch(${yaw}, -0.2); window.__key('KeyW'); let deepest = 0, slowest = 9
+  for (let i = 0; i < 120; i++) { window.__step(1); deepest = Math.max(deepest, e.player.depth); if (e.player.depth > 0.5 && e.player.currentSpeed > 0.5) slowest = Math.min(slowest, e.player.currentSpeed) }
+  return (deepest > 0.4 && deepest < 0.95 && slowest < 2.6 && seen.length > 40) || { deepest, slowest, n: seen.length }
+})()`, camp)
+await run('nobody-steps-off-the-cliff', async () => {
+  const { canyonRimZ } = await import('/src/engine/biomes/canyon.biome.ts'); const e = window.__camp; e.cameraRig.setYawPitch(Math.PI, -0.2); window.__key('KeyW'); window.__key('ShiftLeft')
+  for (let i = 0; i < 400; i++) { window.__step(1); if (i % 40 === 0) e.cameraRig.setYawPitch(Math.PI + Math.sin(i) * 0.9, -0.2); const p = e.player.position; if (p.z < canyonRimZ(p.x) + 0.5 || p.y < -3) return { x: p.x, y: p.y, z: p.z } }
+  return true
+}, 'canyon')
+for (const camp of ['mountain', 'beach', 'canyon', 'sakura', 'cloud-sea', 'antarctica', 'space']) await run(`animal-walks-around-things-${camp}`, async () => {
+  const { sceneSolids, gearSolids } = await import('/src/engine/solids.ts'); const e = window.__camp, v = e.visitor; let worst = { gap: 9 }, went = 0, last = v.getPosition().clone()
+  for (let i = 0; i < 3500; i++) {
+    window.__step(1); const p = v.getPosition(); went += Math.min(1, p.distanceTo(last)); last.copy(p)
+    for (const s of [...sceneSolids(), ...window.__g().biomeGearMap[window.__g().biomeId].flatMap((g) => gearSolids(g))]) { const gap = Math.hypot(p.x - s.x, p.z - s.z) - s.r; if (gap < worst.gap) worst = { gap, x: s.x, z: s.z, r: s.r } }
+  }
+  return (worst.gap > -0.03 && went > 6) || { ...worst, went }
+}, camp)
 await b.close(); console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0)

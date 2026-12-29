@@ -36,6 +36,10 @@ export class PlayerController {
   private readonly heading = { x: 0, z: 1 }
   private bestDistance = Infinity
   private stalled = 0
+  /** Depth of the water the camper stands in, metres. */
+  public depth = 0
+  private soakedBoots = 0
+  private soakedLegs = 0
 
   constructor(scene: THREE.Scene) {
     this.avatar = createCamperAvatar()
@@ -126,6 +130,7 @@ export class PlayerController {
     holdingMarshmallow: boolean,
     headBobEnabled: boolean,
     getTerrainHeight: (x: number, z: number) => number,
+    waterAt: (x: number, z: number) => { depth: number; pushX: number; pushZ: number },
     canWalkAt: (x: number, z: number) => boolean,
     wearingRaincoat = false,
     isSpaceBiome = false,
@@ -151,6 +156,10 @@ export class PlayerController {
       this.pace = 0
       return
     }
+
+    const water = waterAt(this.position.x, this.position.z)
+    this.depth = water.depth
+    this.soak(dt)
 
     let worldDirX = 0
     let worldDirZ = 0
@@ -213,6 +222,9 @@ export class PlayerController {
       }
     }
 
+    // Water drags at the legs, more the deeper they are in it
+    speed *= 1 - THREE.MathUtils.smoothstep(this.depth, 0.04, 0.8) * 0.62
+
     if (moving) {
       const canStep = (x: number, z: number) => Math.hypot(x, z) < TUNING.player.worldRadiusLimit && canWalkAt(x, z)
       const way = steer(this.position, worldDirX, worldDirZ, Math.max(0.06, speed * dt), canStep)
@@ -267,6 +279,16 @@ export class PlayerController {
       this.headBobOffset = THREE.MathUtils.lerp(this.headBobOffset, 0, Math.min(1, dt * 8))
     }
 
+    // A current leans on whoever stands in it
+    if (water.pushX || water.pushZ) {
+      const x = this.position.x + water.pushX * dt
+      const z = this.position.z + water.pushZ * dt
+      if (canWalkAt(x, z)) {
+        this.position.x = x
+        this.position.z = z
+      }
+    }
+
     const targetY = getTerrainHeight(this.position.x, this.position.z)
     this.position.y = THREE.MathUtils.lerp(this.position.y, targetY, Math.min(1, dt * 16))
 
@@ -284,6 +306,13 @@ export class PlayerController {
       emote,
       getTerrainHeight
     )
+  }
+
+  private soak(dt: number): void {
+    const dry = dt / 40
+    this.soakedBoots = Math.max(Math.min(1, this.depth / 0.12), this.soakedBoots - dry)
+    this.soakedLegs = Math.max(Math.min(1, Math.max(0, this.depth - 0.14) / 0.45), this.soakedLegs - dry)
+    this.avatar.setSoaked(this.soakedBoots, this.soakedLegs)
   }
 
   /** True while the camper is being steered or is on the way somewhere. */

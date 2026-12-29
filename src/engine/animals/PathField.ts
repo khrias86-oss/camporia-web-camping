@@ -55,6 +55,13 @@ export class PathField {
     return i >= 0 && j >= 0 && i < N && j < N && this.open[j * N + i] === 1
   }
 
+  /** Ground that could be stood on, whatever happens to be placed there. */
+  public isLand(x: number, z: number): boolean {
+    const i = PathField.cell(x)
+    const j = PathField.cell(z)
+    return i >= 0 && j >= 0 && i < N && j < N && this.land[j * N + i] === 1
+  }
+
   /** Pushes a point out of whatever it is inside of. */
   public resolve(p: { x: number; z: number }): boolean {
     let moved = false

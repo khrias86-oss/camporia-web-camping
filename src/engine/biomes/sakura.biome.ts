@@ -9,6 +9,7 @@ import { createFlowerDrifts, createMeadow } from '../vegetation/meadow'
 import { createSeededRandom } from '../vegetation/random'
 import { createRockField, type RockPlacement } from '../vegetation/rocks'
 import { createCherryGrove } from '../vegetation/trees'
+import { WADE_LIMIT } from '../../config/tuning'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -103,6 +104,8 @@ const SAKURA_KEYFRAMES: TimeKeyframe[] = [
   },
 ]
 
+const POND_Y = -0.27
+
 function getSakuraHeight(x: number, z: number): number {
   const dist = Math.hypot(x, z)
   const clearingBlend = THREE.MathUtils.smoothstep(dist, 9, 20)
@@ -158,7 +161,11 @@ export const sakuraBiome: BiomePlugin = {
   getTerrainHeight: getSakuraHeight,
 
   canWalkAt(x: number, z: number): boolean {
-    return Math.hypot(x, z) < 26 && Math.hypot(x + 12.5, z + 2.5) > 5.5
+    return Math.hypot(x, z) < 26 && (Math.hypot(x + 12.5, z + 2.5) > 6.3 || POND_Y - getSakuraHeight(x, z) < WADE_LIMIT)
+  },
+
+  waterLevelAt(x: number, z: number): number | null {
+    return Math.hypot(x + 12.5, z + 2.5) < 6.3 && getSakuraHeight(x, z) < POND_Y ? POND_Y : null
   },
 
   canPlaceGear(x: number, z: number, radius: number): boolean {
@@ -255,19 +262,25 @@ export const sakuraBiome: BiomePlugin = {
           out.color.lerp(petals, under * 0.72)
           const camp = 1 - THREE.MathUtils.smoothstep(Math.hypot(x * 0.94, z * 1.05), 2.0, 5.4)
           out.splat[0] = Math.max(camp, pathMask(x, z) * 0.85)
-          out.splat[1] = 1 - THREE.MathUtils.smoothstep(pondDist(x, z), 5.3, 6.5)
+          // Pebbles only along the margin; the bed itself is dark silt
+          const pd = pondDist(x, z)
+          out.splat[1] = (1 - THREE.MathUtils.smoothstep(pd, 5.7, 6.7)) * THREE.MathUtils.smoothstep(pd, 4.4, 5.4)
+          if (pd < 5.2) {
+            out.splat[0] = Math.max(out.splat[0], 1 - THREE.MathUtils.smoothstep(pd, 4.4, 5.2))
+            out.color.set('#2d3a2c')
+          }
         },
       })
     )
 
     // 2. Still reflecting pond
-    const pondY = -0.27
+    const pondY = POND_Y
     const pondGeo = new THREE.RingGeometry(0.01, 6.3, 56, 18)
     pondGeo.rotateX(-Math.PI / 2)
     bakeWaterAttributes(pondGeo, pondY, getSakuraHeight, (x, z) => ({ dir: [0.7, 0.7], s: z, v: x, pace: 1 }), { offset: { x: -12.5, z: -2.5 } })
     const pond = new THREE.Mesh(
       pondGeo,
-      createWaterMaterial({ body: 'pond', shallow: '#6f8f74', deep: '#1c4543', clarity: 0.5, speed: 0.16 })
+      createWaterMaterial({ body: 'pond', shallow: '#5f7f62', deep: '#12383a', clarity: 0.42, speed: 0.12 })
     )
     pond.name = 'mirror_water'
     pond.position.set(-12.5, pondY, -2.5)

@@ -7,8 +7,12 @@ import { DEVICE_ONLY, forCloud, mergeSaves, type CloudSave, type Dict } from './
 /** Empty when this build has no save server: then nothing about accounts is shown at all. */
 const API = (import.meta.env.VITE_CAMP_API as string | undefined) ?? ''
 const KEY = 'camporia_account_v1'
-/** Changes settle for a while before they are sent, so an evening of play is a handful of uploads. */
-const SETTLE_MS = 40_000
+/**
+ * Changes settle before they are sent, and uploads keep their distance: the free store allows 2,000 writes a month and
+ * locks for 30 days beyond that. Leaving the page still saves at once.
+ */
+const SETTLE_MS = 45_000
+const BETWEEN_PUSHES_MS = 300_000
 const PULL_AFTER_MS = 60_000
 const PHOTO_BUDGET = 1_500_000
 
@@ -95,6 +99,7 @@ function recall(): Remembered | null {
 let me: Remembered | null = API ? recall() : null
 let timer = 0
 let lastPull = 0
+let lastPush = 0
 let applying = false
 let running: Promise<void> | null = null
 
@@ -146,6 +151,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
     for (let round = 0; round < 3 && me?.dirty; round++) {
       const mine = localSave()
       const sentAt = me.savedAt
+      lastPush = Date.now()
       try {
         const r = await call('push', { token: me.token, rev: me.rev, save: mine as unknown as Dict }, keepalive)
         // Anything changed while it was on its way still has to go
@@ -222,7 +228,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
       if (!me || applying) return
       remember({ ...me, dirty: true, savedAt: Date.now() })
       window.clearTimeout(timer)
-      timer = window.setTimeout(() => void sync(push), SETTLE_MS)
+      timer = window.setTimeout(() => void sync(push), Math.max(SETTLE_MS, lastPush + BETWEEN_PUSHES_MS - Date.now()))
     }
     // Only what is saved counts as a change; the clock ticking or the camper walking does not
     const watched = ['biomeGearMap', 'journal', 'discoveredConstellations', 'biomeBestScores', 'animalBonds', 'animalGiftsClaimed', 'cozyMoments', 'worldRewards', 'cairnTiers', 'snowmanStyle', 'outfit'] as const
