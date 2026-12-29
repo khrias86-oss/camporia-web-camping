@@ -247,6 +247,17 @@ function bow(at: THREE.Vector3, size: number, back: boolean): THREE.BufferGeomet
   return parts.map((g) => g.translate(at.x, at.y, at.z + z * size * 0.35))
 }
 
+/** Short and neat at the sides and nape. @param close 0 soft, 1 clipped tight against the head */
+const shortBack = (close = 0): THREE.BufferGeometry[] =>
+  [0, 1].flatMap((layer) =>
+        Array.from({ length: 15 }, (_, i) => {
+          const az = 82 + ((i + layer * 0.5) / 14.5) * 196
+          const back = THREE.MathUtils.smoothstep(1 - Math.abs(180 - az) / 98, 0, 0.7)
+          const end = THREE.MathUtils.lerp(-4, -36, back) + layer * 9 + (i % 3) * 1.5
+          return lock([[az, 74, 0.02], [az, 46, (0.03 + layer * 0.006) * (1 - close * 0.35)], [az, 18, (0.021 + layer * 0.006) * (1 - close * 0.6)], [az + (i % 2 ? 3 : -2), THREE.MathUtils.lerp(18, end, 0.6), (0.013 + layer * 0.005) * (1 - close * 0.6)], [az, end, 0.004]], { w: 0.041, h: 0.013, shade: (layer ? 1 : 0.85) * (1 - close * 0.15) + (i % 3) * 0.05 })
+        })
+      )
+
 const CUTS: Record<HairStyle, () => Cut> = {
   wave: () => ({
     still: [
@@ -329,15 +340,7 @@ const CUTS: Record<HairStyle, () => Cut> = {
   comma: () => ({
     still: [
       cap(-38, 0, 0.012),
-      // Short and neat at the sides and nape
-...[0, 1].flatMap((layer) =>
-        Array.from({ length: 15 }, (_, i) => {
-          const az = 82 + ((i + layer * 0.5) / 14.5) * 196
-          const back = THREE.MathUtils.smoothstep(1 - Math.abs(180 - az) / 98, 0, 0.7)
-          const end = THREE.MathUtils.lerp(-4, -36, back) + layer * 9 + (i % 3) * 1.5
-          return lock([[az, 74, 0.02], [az, 46, 0.03 + layer * 0.006], [az, 18, 0.021 + layer * 0.006], [az + (i % 2 ? 3 : -2), THREE.MathUtils.lerp(18, end, 0.6), 0.013 + layer * 0.005], [az, end, 0.004]], { w: 0.041, h: 0.013, shade: (layer ? 1 : 0.85) + (i % 3) * 0.05 })
-        })
-      ),
+      ...shortBack(),
       // Volume on top, thrown over from the parting
       ...Array.from({ length: 9 }, (_, i) => {
         const back = i * 17
@@ -351,13 +354,67 @@ const CUTS: Record<HairStyle, () => Cut> = {
       lock([[-33, 56, 0.012], [-28, 48, 0.04], [-30, 34, 0.036], [-40, 22, 0.022]], { w: 0.027, h: 0.012, shade: 1.06 }),
     ],
   }),
+  parted: () => ({
+    still: [
+      cap(-38, 0, 0.012),
+      ...shortBack(0.5),
+      // Parted near the middle; each side lifts off the forehead and falls in loose S-curves to the temple
+      ...mirror((s) =>
+        Array.from({ length: 7 }, (_, i) => {
+          const back = i * 15
+          const bend = i % 2 ? 5 : -4
+          return lock(
+            [[5 + s * (2 + back * 0.5), 66 + Math.min(14, i * 5), 0.012], [5 + s * (13 + back * 0.95), 57 - i, 0.046], [s * (33 + back), 41 - i, 0.051], [s * (46 + back + bend), 27, 0.035], [s * (55 + back - bend * 0.6), 13 - i, 0.031], [s * (57 + back + bend), 1 - i * 1.5, 0.015]],
+            { w: 0.041 - i * 0.0008, h: 0.018, shade: 0.94 + (i % 3) * 0.08 }
+          )
+        })
+      ),
+      ...mirror((s) => [lock([[5 + s * 3, 63, 0.014], [5 + s * 9, 54, 0.05], [s * 25, 38, 0.05], [s * 34, 25, 0.034], [s * 43, 18, 0.028], [s * 41, 12, 0.016]], { w: 0.026, h: 0.013, shade: 1.12 })]),
+    ],
+  }),
+  dandy: () => ({
+    still: [
+      cap(-38, 0, 0.012),
+      ...shortBack(0.15),
+      // Rounded volume combed forward from the crown
+      ...Array.from({ length: 11 }, (_, i) => {
+        const az = -80 + i * 16
+        return lock([[az + 150, 76, 0.008], [az + 30, 80, 0.032], [az + 5, 56, 0.044], [az, 34, 0.034], [az - 4, 16 - Math.abs(az) * 0.09, 0.018]], { w: 0.046, h: 0.019, shade: 0.88 + (i % 3) * 0.05 })
+      }),
+      // A soft fringe leaning one way, its ends broken up so the brows show through
+      ...Array.from({ length: 11 }, (_, i) => {
+        const az = -50 + i * 10
+        const tip = [13.5, 18, 15, 20][i % 4]
+        return lock([[az + 16, 70, 0.026], [az + 12, 52, 0.05], [az + 5, 34, 0.043], [az - 5 - (i % 3) * 2, tip, 0.017]], { w: 0.033, h: 0.014, shade: 0.98 + (i % 3) * 0.07, profile: (t) => Math.min(1, 0.4 + t * 2.4) * Math.pow(Math.max(0, 1 - t), 0.34) })
+      }),
+    ],
+  }),
+  pomade: () => ({
+    still: [
+      cap(-38, 2, 0.01),
+      ...shortBack(1),
+      // Up off the hairline in a roll, then combed straight back over the crown
+      ...[0, 1].flatMap((layer) =>
+        Array.from({ length: 10 - layer }, (_, i) => {
+          const az = -47 + layer * 5 + i * 10.4
+          const s = az / 50
+          const roll = 0.056 - Math.abs(s) * 0.022 + layer * 0.006
+          return lock([[az, 31 - Math.abs(s) * 7, 0.002], [az * 0.98 + 2, 41 - Math.abs(s) * 5, roll * 0.86], [az * 1.02 + 5, 58 - Math.abs(s) * 8, roll], [(az || 1) * 1.5 + 9, 78 - Math.abs(s) * 14, roll * 0.78], [180 - az * 0.75, 66 - Math.abs(s) * 6, 0.024], [180 - az * 0.7, 36, 0.014]], {
+            w: 0.036, h: 0.016, segs: 26, shade: 0.92 + layer * 0.1 + (i % 3) * 0.05, profile: (t) => Math.min(1, 0.55 + t * 3) * Math.pow(Math.max(0, 1 - t), 0.3),
+          })
+        })
+      ),
+      // One strand that would not stay put
+      lock([[14, 36, 0.03], [17, 38, 0.056], [23, 30, 0.056], [27, 19, 0.034], [22, 13, 0.02]], { w: 0.012, h: 0.007, shade: 1.12 }),
+    ],
+  }),
 }
 
 /** Above this sloping plane (height, slope along z) a hat covers the hair; 1 hides the fringe whole, 2 is a hood that keeps hair inside. */
 const BRIM: Partial<Record<HeadwearStyle | 'hood', [y: number, slope: number, how?: 1 | 2]>> = {
   beanie: [0.083, 0.18, 1],
   bucket: [0.112, 0, 1],
-  beret: [0.118, 0.16],
+  beret: [0.101, 0.16],
   hood: [9, 0, 2],
 }
 
@@ -403,7 +460,7 @@ export function createHair(color: THREE.Color, ribbonMat: THREE.Material): HairH
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vHeadPos;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvHeadPos = position;')
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vHeadPos;\nuniform vec3 uBrim;')
-      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vHeadPos.y > uBrim.x + uBrim.y * vHeadPos.z) discard;\nif (uBrim.z == 1.0 && vHeadPos.z > 0.07 && abs(vHeadPos.x) < 0.158 && vHeadPos.y > 0.062) discard;\nif (uBrim.z == 2.0 && vHeadPos.z < 0.06 && length((vHeadPos - vec3(0.0, 0.03, -0.004)) / vec3(0.272, 0.293, 0.267)) > 1.0) discard;')
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vHeadPos.y > uBrim.x + uBrim.y * vHeadPos.z) discard;\nif (uBrim.z == 1.0 && vHeadPos.z > 0.07 && abs(vHeadPos.x) < 0.158 && vHeadPos.y > 0.062) discard;\nif (uBrim.z == 1.0 && length(vHeadPos.xz) > 0.232 && vHeadPos.y > uBrim.x - 0.046 + uBrim.y * vHeadPos.z) discard;\nif (uBrim.z == 2.0 && (vHeadPos.z < 0.06 || vHeadPos.y > 0.16) && length((vHeadPos - vec3(0.0, 0.03, -0.004)) / vec3(0.272, 0.293, 0.267)) > 1.0) discard;')
   }
   mat.customProgramCacheKey = () => 'camper-hair'
 

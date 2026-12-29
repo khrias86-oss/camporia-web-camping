@@ -1,7 +1,7 @@
 export type OuterwearStyle = 'parka' | 'coat' | 'hoodie' | 'poncho' | 'cardigan'
 export type BottomStyle = 'pants' | 'skirt'
 export type HeadwearStyle = 'beanie' | 'bucket' | 'beret' | 'flower_crown' | 'none'
-export type HairStyle = 'wave' | 'bob' | 'ponytail' | 'braids' | 'comma'
+export type HairStyle = 'wave' | 'bob' | 'ponytail' | 'braids' | 'comma' | 'parted' | 'dandy' | 'pomade'
 export type BackpackStyle = 'canvas' | 'mini' | 'none'
 
 export interface CamperOutfit {
@@ -264,6 +264,9 @@ export const HAIR_OPTIONS: Array<{ id: HairStyle; emoji: string; label: string }
   { id: 'ponytail', emoji: '🎀', label: '포니테일' },
   { id: 'braids', emoji: '🌾', label: '양갈래 땋기' },
   { id: 'comma', emoji: '🍃', label: '쉼표 머리' },
+  { id: 'parted', emoji: '☕', label: '가르마 펌' },
+  { id: 'dandy', emoji: '🌿', label: '댄디컷' },
+  { id: 'pomade', emoji: '✨', label: '포마드' },
 ]
 
 export const BACKPACK_OPTIONS: Array<{ id: BackpackStyle; emoji: string; label: string }> = [
