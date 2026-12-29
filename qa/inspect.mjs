@@ -1,3 +1,14 @@
+/** Lets every fade and slide come to rest, however slow the machine: a fixed wait mistook half-hidden buttons for stuck ones. */
+export const rest = async (page) => {
+  for (let i = 0; i < 2; i++) {
+    await page.waitForTimeout(120)
+    await page.evaluate(() => Promise.race([
+      Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => 0))),
+      new Promise((done) => setTimeout(done, 8000)),
+    ]).then(() => 0))
+  }
+}
+
 /** Runs in the page: everything the camper can see that is out of reach, covered, too small to hit or too small to read. */
 export const inspect = (touch) => {
   const wrong = []

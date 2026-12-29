@@ -1,7 +1,7 @@
 // Is there a reason to come back? Seven days of postcards, the almanac, and the stories after the last level.
 //   node qa/return.mjs http://127.0.0.1:5174/ [outDir]
 import { chromium } from 'playwright'
-import { inspect } from './inspect.mjs'
+import { inspect, rest } from './inspect.mjs'
 const base = process.argv[2] ?? 'http://127.0.0.1:5174/'
 const out = process.argv[3]
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
@@ -27,7 +27,7 @@ async function camp(w, h, touch, date, progress = settled) {
     await p.press('#btn-enter-camp'); await p.step()
   }
   p.press = (sel) => (touch ? p.locator(sel).tap({ timeout: 5000 }) : p.locator(sel).click({ timeout: 5000 }))
-  p.step = async (n = 30) => { await p.evaluate((k) => window.__step(k), n); await p.waitForTimeout(350) }
+  p.step = async (n = 30) => { await p.evaluate((k) => window.__step(k), n); await rest(p) }
   p.shot = (n) => out && p.screenshot({ path: `${out}/${n}.png`, timeout: 90000 })
   p.saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('camporia_progress_v1')))
   p.done = () => c.close()

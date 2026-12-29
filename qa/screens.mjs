@@ -2,7 +2,7 @@
 // Sizes are what is left of each display once the browser has drawn its own bars.
 //   node qa/screens.mjs http://127.0.0.1:5174/ [outDir] [only]
 import { chromium } from 'playwright'
-import { inspect } from './inspect.mjs'
+import { inspect, rest } from './inspect.mjs'
 const base = process.argv[2] ?? 'http://127.0.0.1:5174/'
 const out = process.argv[3]
 const only = (process.argv[4] || process.env.SCREENS) && new RegExp(process.argv[4] || process.env.SCREENS)
@@ -31,7 +31,7 @@ for (const [id, w, h] of SCREENS) {
     window.G = (await import('/src/store/gameStore.ts')).useGameStore
   })
   const look = async (when, shot) => {
-    await p.evaluate(() => window.__step(12)); await p.waitForTimeout(420)
+    await p.evaluate(() => window.__step(12)); await rest(p)
     wrong.push(...(await p.evaluate(inspect, true)).map((x) => `${when}: ${x}`))
     if (out && shot) { await p.evaluate(() => { const e = window.__camp, f = e.post.render; e.post.render = window.__draw; window.__step(2); e.post.render = f }); await p.screenshot({ path: `${out}/${id}-${when}.png`, timeout: 90000 }) }
   }

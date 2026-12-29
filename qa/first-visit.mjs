@@ -1,7 +1,7 @@
 // A first visit on six screens: is what we ask for in reach, does anything cover anything, and do four taps make a first camp?
 //   node qa/first-visit.mjs http://127.0.0.1:5174/ [outDir]
 import { chromium } from 'playwright'
-import { inspect } from './inspect.mjs'
+import { inspect, rest } from './inspect.mjs'
 const base = process.argv[2] ?? 'http://127.0.0.1:5174/'
 const out = process.argv[3]
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM || undefined, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
@@ -21,7 +21,7 @@ for (const [id, w, h, touch] of [['phone-360', 360, 740, true], ['phone-390', 39
   await p.goto(base, { waitUntil: 'load' }); await p.waitForTimeout(500)
   const real = await p.evaluate(() => { const e = window.__camp; window.__draw = e.post.render.bind(e.post); e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }; e.mirror.update = () => {}; e.ripples.update = () => {}; return true })
   const press = async (sel) => { const l = p.locator(sel); if (touch) await l.tap({ timeout: 4000 }); else await l.click({ timeout: 4000 }) }
-  const step = async (n = 30) => { await p.evaluate((k) => window.__step(k), n); await p.waitForTimeout(350) }
+  const step = async (n = 30) => { await p.evaluate((k) => window.__step(k), n); await rest(p) }
   const shot = async (n) => { if (!out || !real) return; await p.evaluate(() => { const e = window.__camp, f = e.post.render; e.post.render = window.__draw; window.__step(2); e.post.render = f }); await p.screenshot({ path: `${out}/${id}-${n}.png`, timeout: 90000 }) }
   const problems = []
   const look = async (when) => problems.push(...(await p.evaluate(inspect, touch)).map((x) => `${when}: ${x}`))
