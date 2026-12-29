@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { SHORT_FUR } from '../render/fur'
 import type { Leg, SpringBone } from '../body/motion'
 import { limb, loft, type Painter, type Ring } from '../body/loft'
 
@@ -74,6 +75,60 @@ export function addEyes(head: THREE.Object3D, o: { x: number; y: number; z: numb
     const lid = joint(eye, 0, 0, 0)
     part(lid, new THREE.SphereGeometry(r * 1.17, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), o.lid, undefined, true)
     lid.rotation.x = -0.95
+    lids.push(lid)
+  }
+  return lids
+}
+
+/** Lids of an animal wide awake: tucked right back, since a lid that shows reads as a frown. */
+export const LID_OPEN = -1.4
+
+/**
+ * Big, dark, glossy button eyes, set low and wide like a young animal's. They are laid onto the face where a line
+ * straight back from (x, y) meets it, so they always sit on the skin and never sink into it.
+ */
+export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r: number; glow: string; lid: THREE.Material; forward?: number }): THREE.Object3D[] {
+  head.updateWorldMatrix(true, true)
+  const face = head.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && !c.userData.bald)
+  const ray = new THREE.Raycaster()
+  const glow = new THREE.Color(o.glow)
+  const ink = new THREE.Color('#120b09')
+  const { r } = o
+  const ball = new THREE.SphereGeometry(r, 28, 20)
+  const at = ball.attributes.position
+  const colors = new Float32Array(at.count * 3)
+  const c = new THREE.Color()
+  for (let i = 0; i < at.count; i++) {
+    const [x, y] = [at.getX(i) / r, at.getY(i) / r]
+    // Light gathers in the lower half of the eye, around a pupil almost as wide as the eye itself
+    const low = THREE.MathUtils.smoothstep(-y, -0.35, 0.55) * THREE.MathUtils.smoothstep(Math.hypot(x, y + 0.04), 0.4, 0.66)
+    c.copy(ink).lerp(glow, low).toArray(colors, i * 3)
+  }
+  ball.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  const iris = std('#ffffff', 0.12, { vertexColors: true })
+  const rim = std('#1c120e', 0.6)
+  const light = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+  const lids: THREE.Object3D[] = []
+  for (const s of [-1, 1]) {
+    ray.set(head.localToWorld(new THREE.Vector3(s * o.x, o.y, 1)), new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld))
+    const hit = ray.intersectObjects(face, false)[0]
+    const p = hit ? head.worldToLocal(hit.point.clone()) : new THREE.Vector3(s * o.x, o.y, 0.08)
+    const n = hit?.face ? hit.face.normal.clone().lerp(new THREE.Vector3(0, 0, 1), o.forward ?? 0.35).normalize() : new THREE.Vector3(s, 0, 1).normalize()
+    const eye = joint(head, p.x, p.y, p.z)
+    eye.userData[SHORT_FUR] = r
+    eye.rotation.order = 'YXZ'
+    eye.rotation.set(-Math.asin(n.y) * 0.6, Math.atan2(n.x, n.z), 0)
+    eye.scale.set(1, 1.12, 0.5)
+    part(eye, new THREE.SphereGeometry(r * 1.1, 24, 16), rim, [0, 0, -r * 0.2], true)
+    part(eye, ball, iris, undefined, true)
+    // The same sky lights both eyes, so the sparkle sits on the same side of each
+    const big = part(eye, new THREE.SphereGeometry(r * 0.32, 14, 10), light, [-r * 0.26, r * 0.36, r * 0.8], true)
+    big.scale.set(1, 1.1, 0.5)
+    const small = part(eye, new THREE.SphereGeometry(r * 0.14, 10, 8), light, [r * 0.32, -r * 0.3, r * 0.86], true)
+    small.scale.z = 0.5
+    const lid = joint(eye, 0, 0, 0)
+    part(lid, new THREE.SphereGeometry(r * 1.16, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), o.lid, undefined, true)
+    lid.rotation.x = LID_OPEN
     lids.push(lid)
   }
   return lids

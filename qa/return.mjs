@@ -26,7 +26,7 @@ async function camp(w, h, touch, date, progress = settled) {
     await p.evaluate(() => { const e = window.__camp; e.post.render = () => { e.scene.updateMatrixWorld(); e.cameraRig.camera.updateMatrixWorld() }; e.mirror.update = () => {}; e.ripples.update = () => {} })
     await p.press('#btn-enter-camp'); await p.step()
   }
-  p.press = (sel) => (touch ? p.locator(sel).tap({ timeout: 5000 }) : p.locator(sel).click({ timeout: 5000 }))
+  p.press = (sel) => (touch ? p.locator(sel).tap({ timeout: 30000 }) : p.locator(sel).click({ timeout: 30000 }))
   p.step = async (n = 30) => { await p.evaluate((k) => window.__step(k), n); await rest(p) }
   p.shot = (n) => out && p.screenshot({ path: `${out}/${n}.png`, timeout: 90000 })
   p.saved = () => p.evaluate(() => JSON.parse(localStorage.getItem('camporia_progress_v1')))

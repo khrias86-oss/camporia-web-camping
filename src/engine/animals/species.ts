@@ -2,8 +2,8 @@ import * as THREE from 'three'
 import { limb, loft, type Painter } from '../body/loft'
 import { SpringBone } from '../body/motion'
 import { contactShadow } from '../gear/modelKit'
-import { growFur } from '../render/fur'
-import { addEyes, buildLeg, chain, joint, part, skin, std, type AnimalRig } from './rig'
+import { growFur, SHORT_FUR } from '../render/fur'
+import { addAnimalEyes, buildLeg, chain, joint, part, skin, std, type AnimalRig } from './rig'
 
 const C = (hex: string) => new THREE.Color(hex)
 const mix = THREE.MathUtils.smoothstep
@@ -57,6 +57,13 @@ function ear(
     true
   )
   return { bone, spring: new SpringBone(bone, [0, 1, 0], len, { stiffness: o.stiff ?? 60, drag: 0.22, gravity: 0.4 }) }
+}
+
+/** The coat is kept short here too, or the nose drowns in it. */
+function noseTip(head: THREE.Object3D, r: number, mat: THREE.Material, at: [number, number, number], shape: [number, number, number]): void {
+  const tip = part(head, new THREE.SphereGeometry(r, 18, 14), mat, at, true)
+  tip.scale.set(...shape)
+  tip.userData[SHORT_FUR] = r * 1.15
 }
 
 /** Four soft toes and a pad. */
@@ -148,7 +155,7 @@ function fox(): AnimalRig {
     const cheek = mix(Math.abs(side), 0.45, 0.9) * mix(u, 0.4, 0.62) * (1 - mix(up, 0.15, 0.5))
     c.lerp(cream, Math.max(cheek, (1 - mix(up, -0.45, 0.02)) * mix(u, 0.25, 0.5)))
   }, { segs: 34, sides: 34 })
-  part(head, new THREE.SphereGeometry(0.022, 16, 12), nose, [0, -0.012, 0.25], true).scale.set(1.15, 0.85, 0.8)
+  noseTip(head, 0.022, nose, [0, -0.012, 0.25], [1.15, 0.85, 0.8])
   const jaw = joint(head, 0, -0.045, 0.06)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.05, ry: 0.02 }, { at: [0, -0.008, 0.08], rx: 0.036, ry: 0.016 }, { at: [0, -0.006, 0.15], rx: 0.012, ry: 0.008 }], coat, (c) => { c.copy(cream) }, { segs: 10, sides: 14 })
   const whisker = std('#f3ede4', 0.6)
@@ -159,7 +166,7 @@ function fox(): AnimalRig {
       w.castShadow = false
     }
   }
-  const eyelids = addEyes(head, { x: 0.082, y: 0.05, z: 0.098, r: 0.025, iris: '#7a4318', lid: std('#b9612e'), turn: 0.62 })
+  const eyelids = addAnimalEyes(head, { x: 0.082, y: 0.045, r: 0.032, glow: '#c8792c', lid: std('#d2703a') })
   const springs: SpringBone[] = [new SpringBone(flap, [0, -1, 0], 0.12, { stiffness: 12, gravity: 5 })]
   for (const s of [-1, 1]) {
     springs.push(ear(head, s, { at: [0.088, 0.115, -0.035], len: 0.185, w: 0.068, lean: 0.26, outer: coat, inner: pink, paint: (c, u, _up) => { c.copy(rust).lerp(sock, mix(u, 0.5, 0.85)) } }).spring)
@@ -251,10 +258,10 @@ function deerLike(o: {
     c.lerp(cream, 1 - mix(up, -0.55, -0.15))
     c.lerp(muz, mix(u, 0.74, 0.88))
   }, { segs: 34, sides: 32 })
-  part(head, new THREE.SphereGeometry(0.026, 16, 12), std('#1c1412', 0.2), [0, -0.012, 0.258], true).scale.set(1.2, 0.8, 0.7)
+  noseTip(head, 0.026, std('#1c1412', 0.2), [0, -0.012, 0.258], [1.2, 0.8, 0.7])
   const jaw = joint(head, 0, -0.06, 0.08)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.045, ry: 0.02 }, { at: [0, -0.008, 0.09], rx: 0.036, ry: 0.018 }, { at: [0, -0.004, 0.155], rx: 0.014, ry: 0.01 }], coat, (c) => { c.copy(cream) }, { segs: 10, sides: 14 })
-  const eyelids = addEyes(head, { x: 0.083, y: 0.045, z: 0.052, r: 0.027, iris: '#3f2414', lid: std(o.coat), turn: 0.95 })
+  const eyelids = addAnimalEyes(head, { x: 0.074, y: 0.045, r: 0.032, glow: '#a8642f', lid: std(o.coat) })
   const springs = [-1, 1].map((s) => ear(head, s, { at: [0.075, 0.09, -0.045], len: o.earLen, w: 0.052, lean: o.lean, back: -0.3, outer: coat, inner: pink, paint: (c) => { c.copy(main).lerp(back, 0.35) } }).spring)
   o.crown(head)
 
@@ -313,7 +320,8 @@ function bighorn(): AnimalRig {
         const pts: Array<{ at: [number, number, number]; rx: number; ry: number }> = []
         for (let i = 0; i <= 26; i++) {
           const t = i / 26
-          const a = -0.35 + t * 3.5
+          // Rooted in the skull, so the cut end never shows
+          const a = -1.3 + t * 4.45
           const r = 0.088 * (1 - t * 0.16)
           const ridge = 1 + (i % 2 ? 0.055 : -0.045)
           pts.push({ at: [s * (0.042 + t * 0.085), 0.105 + Math.cos(a) * r - 0.04 * t, -0.075 - Math.sin(a) * r], rx: Math.max(0.004, 0.034 * (1 - t * 0.86)) * ridge, ry: Math.max(0.004, 0.029 * (1 - t * 0.86)) * ridge })
@@ -372,12 +380,12 @@ function sheep(): AnimalRig {
     { at: [0, -0.025, 0.17], rx: 0.068, ry: 0.06 },
     { at: [0, -0.03, 0.215], rx: 0.03 },
   ], face, (c, u, up) => { c.copy(cream).lerp(blush, mix(u, 0.72, 0.95) * (1 - mix(up, 0.1, 0.8)) * 0.8) }, { segs: 28, sides: 30 })
-  part(head, new THREE.SphereGeometry(0.018, 14, 10), std('#b9827a', 0.4), [0, -0.012, 0.208], true).scale.set(1.35, 0.7, 0.6)
+  noseTip(head, 0.018, std('#b9827a', 0.4), [0, -0.012, 0.208], [1.35, 0.7, 0.6])
   const jaw = joint(head, 0, -0.06, 0.07)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.05, ry: 0.02 }, { at: [0, -0.006, 0.08], rx: 0.038, ry: 0.016 }, { at: [0, 0, 0.125], rx: 0.01 }], face, (c) => { c.copy(cream) }, { segs: 8, sides: 12 })
   // Woolly fringe
   for (const [x, y, z, r] of [[0, 0.145, 0.0, 0.082], [-0.062, 0.13, 0.03, 0.06], [0.062, 0.13, 0.03, 0.06], [0, 0.128, 0.068, 0.055], [0, 0.1, -0.08, 0.09]]) part(head, new THREE.SphereGeometry(r, 20, 16), wool, [x, y, z])
-  const eyelids = addEyes(head, { x: 0.094, y: 0.032, z: 0.066, r: 0.026, iris: '#4a2f20', lid: std('#f2d8c4'), turn: 0.75 })
+  const eyelids = addAnimalEyes(head, { x: 0.076, y: 0.028, r: 0.031, glow: '#a9744a', lid: std('#f2d8c4') })
   const springs = [-1, 1].map((s) => ear(head, s, { at: [0.115, 0.07, -0.03], len: 0.14, w: 0.042, lean: 1.75, outer: face, inner: pink, paint: (c) => { c.copy(cream) }, stiff: 34 }).spring)
   springs.push(new SpringBone(bellJoint, [0, -1, 0], 0.05, { stiffness: 6, gravity: 8, drag: 0.05 }))
   for (const s of [-1, 1]) {
@@ -484,7 +492,7 @@ function turtle(): AnimalRig {
   skin(jaw, [{ at: [0, 0, 0], rx: 0.07, ry: 0.022 }, { at: [0, -0.004, 0.08], rx: 0.05, ry: 0.02 }, { at: [0, 0.004, 0.115], rx: 0.012 }], hide, (out) => { out.copy(C('#cfe0ae')) }, { segs: 10, sides: 14 })
   const nostril = std('#28493c', 0.6)
   for (const s of [-1, 1]) part(head, new THREE.SphereGeometry(0.005, 8, 6), nostril, [s * 0.013, 0.0, 0.178], true)
-  const eyelids = addEyes(head, { x: 0.087, y: 0.034, z: 0.074, r: 0.026, iris: '#2d2115', lid: std('#6fae83'), turn: 0.72 })
+  const eyelids = addAnimalEyes(head, { x: 0.07, y: 0.034, r: 0.031, glow: '#93803a', lid: std('#6fae83') })
 
   const paddles: THREE.Object3D[] = []
   const flipper = (s: number, z: number, len: number, w: number, back: number) => {
@@ -548,7 +556,7 @@ function penguin(): AnimalRig {
   skin(head, [{ at: [0, 0.012, 0.13], rx: 0.034, ry: 0.028 }, { at: [0, 0.006, 0.19], rx: 0.021, ry: 0.018 }, { at: [0, -0.012, 0.25], rx: 0.008 }, { at: [0, -0.018, 0.262], rx: 0.002 }], std('#1d2229', 0.35), undefined, { segs: 14, sides: 14 })
   const jaw = joint(head, 0, -0.008, 0.13)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.028, ry: 0.012 }, { at: [0, -0.004, 0.06], rx: 0.016, ry: 0.009 }, { at: [0, -0.008, 0.1], rx: 0.003 }], orange, undefined, { segs: 8, sides: 10 })
-  const eyelids = addEyes(head, { x: 0.083, y: 0.052, z: 0.128, r: 0.024, iris: '#3a2618', lid: std('#33404d'), turn: 0.55 })
+  const eyelids = addAnimalEyes(head, { x: 0.076, y: 0.05, r: 0.029, glow: '#9a6238', lid: std('#33404d') })
 
   const wrap = part(body, new THREE.TorusGeometry(0.152, 0.042, 14, 44), knit, [0, 0.61, 0], true)
   wrap.rotation.x = Math.PI / 2 + 0.06
@@ -617,10 +625,10 @@ function rabbit(): AnimalRig {
     { at: [0, -0.022, 0.16], rx: 0.025 },
   ], fur, undefined, { segs: 30, sides: 32 })
   for (const s of [-1, 1]) part(head, new THREE.SphereGeometry(0.036, 16, 12), fur, [s * 0.027, -0.034, 0.135])
-  part(head, new THREE.SphereGeometry(0.014, 12, 10), pink, [0, -0.008, 0.166], true).scale.set(1.3, 0.8, 0.7)
+  noseTip(head, 0.014, pink, [0, -0.008, 0.166], [1.3, 0.8, 0.7])
   const jaw = joint(head, 0, -0.06, 0.08)
   part(jaw, new THREE.SphereGeometry(0.03, 14, 10), fur, [0, 0, 0.04])
-  const eyelids = addEyes(head, { x: 0.092, y: 0.04, z: 0.07, r: 0.027, iris: '#5a3b52', lid: std('#eceff7'), turn: 0.85 })
+  const eyelids = addAnimalEyes(head, { x: 0.078, y: 0.03, r: 0.033, glow: '#b57bb4', lid: std('#eceff7') })
   const helmet = part(head, new THREE.SphereGeometry(0.235, 36, 26), glass, [0, 0.02, 0.0], true)
   helmet.castShadow = false
   // Long ears rise through their own glass sleeves and swing in low gravity

@@ -15,6 +15,9 @@ export interface Coat {
   gloss?: number
 }
 
+/** An object carrying a radius under this name keeps the hair around it short: eyes, noses. */
+export const SHORT_FUR = 'shortFur'
+
 const SHELLS = 20
 /** Shells drawn right now. Shared by every coat so strands stay full length however few layers there are. */
 const shellCount = { value: SHELLS }
@@ -45,6 +48,7 @@ function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE
         '#include <common>',
         `#include <common>
         uniform sampler2D uNoise; uniform float uLen; uniform int uShells; uniform float uTime; uniform vec2 uWind; uniform vec3 uComb; uniform float uWetness;
+        attribute float aShort;
         varying float vH; varying vec3 vRoot; varying vec3 vRootN; varying vec3 vFurPos; varying vec3 vStrand;`
       )
       .replace(
@@ -54,7 +58,7 @@ function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE
         vec3 sc = vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));
         // Longer here, shorter there: a coat grows in tufts
         float patchy = 0.72 + 0.56 * textureLod(uNoise, position.xz * 1.7 + position.y * 1.1, 0.0).r;
-        float len = uLen * patchy * mix(1.0, 0.62, uWetness);
+        float len = uLen * patchy * mix(1.0, 0.62, uWetness) * (1.0 - 0.88 * aShort);
         // Combed flat along the body, then pulled by gravity and breeze, more so toward the tips
         vec3 lay = uComb - normal * dot(uComb, normal);
         vec3 pull = vec3(uWind.x, -1.0, uWind.y) * vec3(0.3 + 0.24 * sin(uTime * 2.0 + position.x * 9.0), 0.5, 0.3 + 0.2 * sin(uTime * 1.6 + position.z * 7.0));
@@ -108,8 +112,21 @@ function createCoatMaterial(base: THREE.MeshStandardMaterial, coat: Coat): THREE
         }`
       )
   }
-  mat.customProgramCacheKey = () => 'fur-v3'
+  mat.customProgramCacheKey = () => 'fur-v4'
   return mat
+}
+
+/** Hair is kept short around eyes and noses, easing back to full length a little way off. */
+function trimAround(bare: Array<{ at: THREE.Vector3; r: number }>, mesh: THREE.Mesh): void {
+  const at = mesh.geometry.attributes.position
+  const short = new Float32Array(at.count)
+  const p = new THREE.Vector3()
+  if (bare.length)
+    for (let i = 0; i < at.count; i++) {
+      p.fromBufferAttribute(at, i).applyMatrix4(mesh.matrixWorld)
+      for (const e of bare) short[i] = Math.max(short[i], 1 - THREE.MathUtils.smoothstep(p.distanceTo(e.at), e.r * 1.25, e.r * 2.6))
+    }
+  mesh.geometry.setAttribute('aShort', new THREE.BufferAttribute(short, 1))
 }
 
 /** Grows real strand-by-strand fur on every mesh that uses one of the given materials. */
@@ -121,6 +138,13 @@ export function growFur(root: THREE.Object3D, coats: Coat[]): void {
     const mat = mesh.isMesh && !mesh.userData.bald ? byMat.get(mesh.material as THREE.Material) : undefined
     if (mat) targets.push([mesh, mat])
   })
+  root.updateWorldMatrix(true, true)
+  const bare: Array<{ at: THREE.Vector3; r: number }> = []
+  root.traverse((o) => {
+    const r = o.userData[SHORT_FUR] as number | undefined
+    if (r) bare.push({ at: o.getWorldPosition(new THREE.Vector3()), r })
+  })
+  for (const [mesh] of targets) trimAround(bare, mesh)
   const identity = new THREE.Matrix4()
   for (const [mesh, mat] of targets) {
     const shells = new THREE.InstancedMesh(mesh.geometry, mat, SHELLS)

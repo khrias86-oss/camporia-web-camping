@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { reach, SpringClock, Stepper } from '../body/motion'
 import { worldUniforms } from '../render/worldUniforms'
 import type { AnimalRig } from './rig'
+import { LID_OPEN } from './rig'
 
 /** What the animal is expressing, apart from where it walks. */
 export interface Mood {
@@ -208,7 +209,7 @@ export class AnimalBody {
     if (this.blink < -0.16) this.blink = 1.6 + Math.random() * 4
     const closing = this.blink < 0 ? Math.sin((-this.blink / 0.16) * Math.PI) : 0
     const shut = Math.max(closing, now.lie * 0.92, now.joy * 0.35)
-    for (const lid of rig.eyelids) lid.rotation.x = THREE.MathUtils.lerp(-0.95, 0.72, shut)
+    for (const lid of rig.eyelids) lid.rotation.x = THREE.MathUtils.lerp(LID_OPEN, 0.72, shut)
   }
 
   private posePaddles(elapsed: number, moving: boolean, c: number): void {

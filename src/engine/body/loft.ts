@@ -70,6 +70,16 @@ export function loft(rings: Ring[], opts: { segs?: number; sides?: number; up?: 
       idx.push(a, a + row, a + 1, a + 1, a + row, a + row + 1)
     }
   }
+  // Close both ends, or the world shows through wherever a skin stops at more than a point
+  for (const end of [0, segs]) {
+    const ring = end * row
+    const mid = at(end / segs)
+    const centre = pos.length / 3
+    pos.push(mid.x, mid.y, mid.z)
+    uv.push(0.5, end / segs)
+    if (paint) col.push(...col.slice(ring * 3, ring * 3 + 3))
+    for (let k = 0; k < sides; k++) idx.push(centre, ring + k + (end ? 1 : 0), ring + k + (end ? 0 : 1))
+  }
   const g = new THREE.BufferGeometry()
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2))
