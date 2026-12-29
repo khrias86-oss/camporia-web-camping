@@ -144,7 +144,8 @@ export function growFur(root: THREE.Object3D, coats: Coat[]): void {
     const r = o.userData[SHORT_FUR] as number | undefined
     if (r) bare.push({ at: o.getWorldPosition(new THREE.Vector3()), r })
   })
-  for (const [mesh] of targets) trimAround(bare, mesh)
+  // Eyelids lie inside the trimmed ring, yet carry a down of their own
+  for (const [mesh] of targets) trimAround(mesh.userData.lid ? [] : bare, mesh)
   const identity = new THREE.Matrix4()
   for (const [mesh, mat] of targets) {
     const shells = new THREE.InstancedMesh(mesh.geometry, mat, SHELLS)

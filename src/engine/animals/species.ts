@@ -3,6 +3,7 @@ import { limb, loft, type Painter } from '../body/loft'
 import { SpringBone } from '../body/motion'
 import { contactShadow } from '../gear/modelKit'
 import { growFur, SHORT_FUR } from '../render/fur'
+import { addMouth } from './face'
 import { addAnimalEyes, buildLeg, chain, joint, part, skin, std, type AnimalRig } from './rig'
 
 const C = (hex: string) => new THREE.Color(hex)
@@ -16,7 +17,7 @@ function frame(): Pick<AnimalRig, 'root' | 'body'> {
   return { root, body }
 }
 
-const base = { jaw: null, legs: [], springs: [], tail: [], eyelids: [], paddles: [], wings: null, halo: null, gait: 'walk' as const, baseY: 0, stride: 0.72, girth: 0.32, headHeight: 0.8 }
+const base = { jaw: null, legs: [], springs: [], tail: [], eyelids: [], cheeks: [], mouth: null, paddles: [], wings: null, halo: null, gait: 'walk' as const, baseY: 0, stride: 0.72, girth: 0.32, headHeight: 0.8 }
 
 /** A leaf-shaped ear with a thin edge and a soft inside, on a bone that lags and flicks. */
 function ear(
@@ -166,7 +167,9 @@ function fox(): AnimalRig {
       w.castShadow = false
     }
   }
-  const eyelids = addAnimalEyes(head, { x: 0.082, y: 0.045, r: 0.032, glow: '#c8792c', lid: std('#d2703a') })
+  const lid = std('#d2703a')
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.082, y: 0.045, r: 0.032, glow: '#c8792c', lid })
+  const mouth = addMouth(head, { y: -0.036, w: 0.056, lift: 0.028, open: 0.022, cheek: [0.092, -0.005, 0.05] })
   const springs: SpringBone[] = [new SpringBone(flap, [0, -1, 0], 0.12, { stiffness: 12, gravity: 5 })]
   for (const s of [-1, 1]) {
     springs.push(ear(head, s, { at: [0.088, 0.115, -0.035], len: 0.185, w: 0.068, lean: 0.26, outer: coat, inner: pink, paint: (c, u, _up) => { c.copy(rust).lerp(sock, mix(u, 0.5, 0.85)) } }).spring)
@@ -183,8 +186,8 @@ function fox(): AnimalRig {
     buildLeg(body, { ...spec, upper: 0.205, lower: 0.215, at: [-0.08, 0.425, -0.26], r: [0.082, 0.038, 0.025], bend: 1, phase: 0, footZ: -0.03, bow: -0.045 }, coat, stocking, paw(dark, 0.035)),
     buildLeg(body, { ...spec, upper: 0.205, lower: 0.215, at: [0.08, 0.425, -0.26], r: [0.082, 0.038, 0.025], bend: 1, phase: 0.5, footZ: -0.03, bow: -0.045 }, coat, stocking, paw(dark, 0.035)),
   ]
-  growFur(body, [{ material: coat, length: 0.04, density: 190, comb: [0, -0.35, -0.85], gloss: 0.6 }])
-  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, marker: root, stride: 0.86, headHeight: 0.85 }
+  growFur(body, [{ material: coat, length: 0.04, density: 190, comb: [0, -0.35, -0.85], gloss: 0.6 }, { material: lid, length: 0.009, density: 260, comb: [0, -0.8, 0] }])
+  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, cheeks, mouth, marker: root, stride: 0.86, headHeight: 0.85 }
 }
 
 function deerLike(o: {
@@ -261,7 +264,9 @@ function deerLike(o: {
   noseTip(head, 0.026, std('#1c1412', 0.2), [0, -0.012, 0.258], [1.2, 0.8, 0.7])
   const jaw = joint(head, 0, -0.06, 0.08)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.045, ry: 0.02 }, { at: [0, -0.008, 0.09], rx: 0.036, ry: 0.018 }, { at: [0, -0.004, 0.155], rx: 0.014, ry: 0.01 }], coat, (c) => { c.copy(cream) }, { segs: 10, sides: 14 })
-  const eyelids = addAnimalEyes(head, { x: 0.074, y: 0.045, r: 0.032, glow: '#a8642f', lid: std(o.coat) })
+  const lid = std(o.coat)
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.074, y: 0.045, r: 0.032, glow: '#a8642f', lid })
+  const mouth = addMouth(head, { y: -0.058, w: 0.056, lift: 0.028, open: 0.02, cheek: [0.076, -0.015, 0.05] })
   const springs = [-1, 1].map((s) => ear(head, s, { at: [0.075, 0.09, -0.045], len: o.earLen, w: 0.052, lean: o.lean, back: -0.3, outer: coat, inner: pink, paint: (c) => { c.copy(main).lerp(back, 0.35) } }).spring)
   o.crown(head)
 
@@ -275,13 +280,13 @@ function deerLike(o: {
     buildLeg(body, { ...f, at: [-0.082 * k, 0.66, -0.26], r: [0.09, 0.036, 0.021], bend: 1, phase: 0, footZ: -0.04, bow: -0.05 }, coat, sock, hoof(horny, 0.034)),
     buildLeg(body, { ...f, at: [0.082 * k, 0.66, -0.26], r: [0.09, 0.036, 0.021], bend: 1, phase: 0.5, footZ: -0.04, bow: -0.05 }, coat, sock, hoof(horny, 0.034)),
   ]
-  growFur(body, [{ material: coat, length: o.fur, density: 235, comb: [0, -0.4, -0.9], gloss: 0.75 }])
-  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, marker: root, stride: 1.05, headHeight: 1.12 }
+  growFur(body, [{ material: coat, length: o.fur, density: 235, comb: [0, -0.4, -0.9], gloss: 0.75 }, { material: lid, length: 0.009, density: 260, comb: [0, -0.8, 0] }])
+  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, cheeks, mouth, marker: root, stride: 1.05, headHeight: 1.12 }
 }
 
 function fawn(): AnimalRig {
   return deerLike({
-    coat: '#d6975f', back: '#b06f44', belly: '#f8ecdc', spots: true, leg: '#b98a62', lean: 0.95, muzzle: '#6f4a38', earLen: 0.17, fur: 0.017,
+    coat: '#d6975f', back: '#b06f44', belly: '#f8ecdc', spots: true, leg: '#b98a62', lean: 0.95, muzzle: '#e8cba6', earLen: 0.17, fur: 0.017,
     crown: (head) => {
       const velvet = std('#8d6646', 0.95)
       for (const s of [-1, 1]) {
@@ -385,7 +390,9 @@ function sheep(): AnimalRig {
   skin(jaw, [{ at: [0, 0, 0], rx: 0.05, ry: 0.02 }, { at: [0, -0.006, 0.08], rx: 0.038, ry: 0.016 }, { at: [0, 0, 0.125], rx: 0.01 }], face, (c) => { c.copy(cream) }, { segs: 8, sides: 12 })
   // Woolly fringe
   for (const [x, y, z, r] of [[0, 0.145, 0.0, 0.082], [-0.062, 0.13, 0.03, 0.06], [0.062, 0.13, 0.03, 0.06], [0, 0.128, 0.068, 0.055], [0, 0.1, -0.08, 0.09]]) part(head, new THREE.SphereGeometry(r, 20, 16), wool, [x, y, z])
-  const eyelids = addAnimalEyes(head, { x: 0.076, y: 0.028, r: 0.031, glow: '#a9744a', lid: std('#f2d8c4') })
+  const lid = std('#f2d8c4')
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.076, y: 0.028, r: 0.031, glow: '#a9744a', lid })
+  const mouth = addMouth(head, { y: -0.046, w: 0.058, lift: 0.026, open: 0.022, cheek: [0.092, -0.014, 0.05] })
   const springs = [-1, 1].map((s) => ear(head, s, { at: [0.115, 0.07, -0.03], len: 0.14, w: 0.042, lean: 1.75, outer: face, inner: pink, paint: (c) => { c.copy(cream) }, stiff: 34 }).spring)
   springs.push(new SpringBone(bellJoint, [0, -1, 0], 0.05, { stiffness: 6, gravity: 8, drag: 0.05 }))
   for (const s of [-1, 1]) {
@@ -428,10 +435,11 @@ function sheep(): AnimalRig {
   const tb = chain(body, [0, 0.52, -0.4], [0, -0.5, -0.8], [0.07, 0.06], [0.05, 0.065, 0.035], wool)
   const tail = tb.map((b) => new SpringBone(b, [0, -0.5, -0.8], 0.07, { stiffness: 30 }))
   growFur(body, [
+    { material: lid, length: 0.009, density: 260, comb: [0, -0.8, 0] },
     { material: wool, length: 0.06, density: 105, curl: 1, comb: [0, -0.1, 0], gloss: 0.25 },
     { material: face, length: 0.012, density: 260 },
   ])
-  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, wings, halo, marker: root, gait: 'float', baseY: 0.16, stride: 0.6, girth: 0.4, headHeight: 0.98 }
+  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, cheeks, mouth, wings, halo, marker: root, gait: 'float', baseY: 0.16, stride: 0.6, girth: 0.4, headHeight: 0.98 }
 }
 
 function turtle(): AnimalRig {
@@ -492,7 +500,9 @@ function turtle(): AnimalRig {
   skin(jaw, [{ at: [0, 0, 0], rx: 0.07, ry: 0.022 }, { at: [0, -0.004, 0.08], rx: 0.05, ry: 0.02 }, { at: [0, 0.004, 0.115], rx: 0.012 }], hide, (out) => { out.copy(C('#cfe0ae')) }, { segs: 10, sides: 14 })
   const nostril = std('#28493c', 0.6)
   for (const s of [-1, 1]) part(head, new THREE.SphereGeometry(0.005, 8, 6), nostril, [s * 0.013, 0.0, 0.178], true)
-  const eyelids = addAnimalEyes(head, { x: 0.07, y: 0.034, r: 0.031, glow: '#93803a', lid: std('#6fae83') })
+  const lid = std('#6fae83')
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.07, y: 0.034, r: 0.031, glow: '#93803a', lid })
+  const mouth = addMouth(head, { y: -0.034, w: 0.066, lift: 0.024, open: 0.024, cheek: [0.092, -0.008, 0.045] })
 
   const paddles: THREE.Object3D[] = []
   const flipper = (s: number, z: number, len: number, w: number, back: number) => {
@@ -513,7 +523,7 @@ function turtle(): AnimalRig {
   flipper(1, -0.27, 0.17, 0.07, 0.12)
   const tip = joint(body, 0, 0.15, -0.38)
   part(tip, new THREE.ConeGeometry(0.035, 0.12, 14).rotateX(-Math.PI / 2), hide.clone(), [0, -0.01, -0.04])
-  return { ...base, root, body, neck, head, jaw, eyelids, paddles, marker: root, gait: 'crawl', stride: 0.5, girth: 0.4, headHeight: 0.42 }
+  return { ...base, root, body, neck, head, jaw, eyelids, cheeks, mouth, paddles, marker: root, gait: 'crawl', stride: 0.5, girth: 0.4, headHeight: 0.42 }
 }
 
 function penguin(): AnimalRig {
@@ -556,7 +566,9 @@ function penguin(): AnimalRig {
   skin(head, [{ at: [0, 0.012, 0.13], rx: 0.034, ry: 0.028 }, { at: [0, 0.006, 0.19], rx: 0.021, ry: 0.018 }, { at: [0, -0.012, 0.25], rx: 0.008 }, { at: [0, -0.018, 0.262], rx: 0.002 }], std('#1d2229', 0.35), undefined, { segs: 14, sides: 14 })
   const jaw = joint(head, 0, -0.008, 0.13)
   skin(jaw, [{ at: [0, 0, 0], rx: 0.028, ry: 0.012 }, { at: [0, -0.004, 0.06], rx: 0.016, ry: 0.009 }, { at: [0, -0.008, 0.1], rx: 0.003 }], orange, undefined, { segs: 8, sides: 10 })
-  const eyelids = addAnimalEyes(head, { x: 0.076, y: 0.05, r: 0.029, glow: '#9a6238', lid: std('#33404d') })
+  const lid = std('#33404d')
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.076, y: 0.05, r: 0.029, glow: '#9a6238', lid })
+  const mouth = addMouth(head, { y: -0.024, w: 0.07, lift: 0.032, open: 0, lip: '#f0a985', cheek: [0.105, 0.005, 0.05] })
 
   const wrap = part(body, new THREE.TorusGeometry(0.152, 0.042, 14, 44), knit, [0, 0.61, 0], true)
   wrap.rotation.x = Math.PI / 2 + 0.06
@@ -583,8 +595,8 @@ function penguin(): AnimalRig {
   const legs = [-1, 1].map((s, i) => buildLeg(body, { at: [s * 0.085, 0.17, 0.0], upper: 0.075, lower: 0.075, r: [0.055, 0.036, 0.024], bend: 1, phase: i * 0.5, footZ: 0.02, ankle: 0.028 }, orange, undefined, foot))
   const tb = joint(body, 0, 0.13, -0.17)
   skin(tb, [{ at: [0, 0.02, 0.03], rx: 0.05, ry: 0.03 }, { at: [0, -0.02, -0.06], rx: 0.03, ry: 0.014 }, { at: [0, -0.04, -0.1], rx: 0.004 }], down, (c) => { c.copy(ink) }, { segs: 10, sides: 12 })
-  growFur(body, [{ material: down, length: 0.017, density: 250, comb: [0, -0.9, 0], gloss: 0.7 }])
-  return { ...base, root, body, neck, head, jaw, legs, springs, eyelids, paddles, marker: root, gait: 'waddle', stride: 0.3, girth: 0.3, headHeight: 0.78 }
+  growFur(body, [{ material: down, length: 0.017, density: 250, comb: [0, -0.9, 0], gloss: 0.7 }, { material: lid, length: 0.009, density: 260, comb: [0, -0.8, 0] }])
+  return { ...base, root, body, neck, head, jaw, legs, springs, eyelids, cheeks, mouth, paddles, marker: root, gait: 'waddle', stride: 0.3, girth: 0.3, headHeight: 0.78 }
 }
 
 function rabbit(): AnimalRig {
@@ -628,7 +640,9 @@ function rabbit(): AnimalRig {
   noseTip(head, 0.014, pink, [0, -0.008, 0.166], [1.3, 0.8, 0.7])
   const jaw = joint(head, 0, -0.06, 0.08)
   part(jaw, new THREE.SphereGeometry(0.03, 14, 10), fur, [0, 0, 0.04])
-  const eyelids = addAnimalEyes(head, { x: 0.078, y: 0.03, r: 0.033, glow: '#b57bb4', lid: std('#eceff7') })
+  const lid = std('#eceff7')
+  const { eyelids, cheeks } = addAnimalEyes(head, { x: 0.078, y: 0.03, r: 0.033, glow: '#b57bb4', lid })
+  const mouth = addMouth(head, { y: -0.036, w: 0.048, lift: 0.022, open: 0.022, cheek: [0.1, -0.01, 0.05] })
   const helmet = part(head, new THREE.SphereGeometry(0.235, 36, 26), glass, [0, 0.02, 0.0], true)
   helmet.castShadow = false
   // Long ears rise through their own glass sleeves and swing in low gravity
@@ -658,8 +672,8 @@ function rabbit(): AnimalRig {
     buildLeg(body, { at: [-0.125, 0.25, -0.1], upper: 0.16, lower: 0.17, r: [0.095, 0.05, 0.032], bend: 1, phase: 0, footZ: -0.02, ankle: 0.035 }, suit, undefined, boot(0.04, 0.16)),
     buildLeg(body, { at: [0.125, 0.25, -0.1], upper: 0.16, lower: 0.17, r: [0.095, 0.05, 0.032], bend: 1, phase: 0.04, footZ: -0.02, ankle: 0.035 }, suit, undefined, boot(0.04, 0.16)),
   ]
-  growFur(body, [{ material: fur, length: 0.026, density: 220, comb: [0, -0.2, -0.8] }])
-  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, marker: root, gait: 'hop', stride: 1.15, girth: 0.3, headHeight: 0.72 }
+  growFur(body, [{ material: fur, length: 0.026, density: 220, comb: [0, -0.2, -0.8] }, { material: lid, length: 0.009, density: 260, comb: [0, -0.8, 0] }])
+  return { ...base, root, body, neck, head, jaw, legs, springs: [...springs, ...tail], tail, eyelids, cheeks, mouth, marker: root, gait: 'hop', stride: 1.15, girth: 0.3, headHeight: 0.72 }
 }
 
 const BUILDERS: Record<string, () => AnimalRig> = {

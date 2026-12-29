@@ -531,6 +531,10 @@ export interface VisitorUpdateParams {
   elapsed: number
   hasEnteredWorld: boolean
   playerPos: THREE.Vector3
+  /** The camper is spending time with it right now. */
+  together: boolean
+  /** Where the picture is taken from: a happy face is no use turned away. */
+  viewer: THREE.Vector3
   firePos: THREE.Vector3 | null
   behaviorMode: AnimalBehaviorMode
   /** The player is already with the animal, so it needs no marker over its head. */
@@ -826,13 +830,22 @@ export class BiomeVisitorSystem {
     }
 
     const mood: Mood = calm()
+    mood.smile = params.together ? 0.85 : 0
     const p = this.currentPos
     const pace = PACE[this.currentBiomeId] ?? 1.25
     const toPlayer = Math.hypot(playerPos.x - p.x, playerPos.z - p.z)
     const eyes = new THREE.Vector3(playerPos.x, playerPos.y + 1.35, playerPos.z)
+    // Up close it shares its attention between the camper and whoever is looking at the screen
+    const friend = params.together ? eyes.clone().lerp(params.viewer, 0.72) : eyes
     let walked = false
 
-    switch (this.aiState) {
+    // Company comes first: it stops what it was doing and stays
+    const wandering = this.aiState === 'patrol' || this.aiState === 'visit'
+    if (params.together && wandering && toPlayer < 3.2) {
+      this.emitStatus('눈을 맞추며 웃는 중 😊', onStatusChange)
+      this.face(friend.x, friend.z, dt, 3)
+      mood.gaze = friend
+    } else switch (this.aiState) {
       case 'chasing_food': {
         this.emitStatus('간식으로 달려가는 중 😋', onStatusChange)
         if (!this.activeSnack) {
@@ -885,18 +898,18 @@ export class BiomeVisitorSystem {
         const t = (Math.max(0, this.stateTimer) % 0.58) / 0.58
         mood.leap = 4 * t * (1 - t) * (this.currentBiomeId === 'beach' ? 0.08 : this.currentBiomeId === 'space' ? 0.5 : 0.3)
         mood.joy = 1
-        mood.gaze = eyes
-        this.face(playerPos.x, playerPos.z, dt, 6)
+        mood.gaze = friend
+        this.face(friend.x, friend.z, dt, 6)
         if (this.stateTimer <= 0) this.aiState = behaviorMode
         break
       }
       case 'petted': {
         this.emitStatus('쓰다듬기 즐기는 중 💛', onStatusChange)
         this.stateTimer -= dt
-        this.face(playerPos.x, playerPos.z, dt, 5)
+        this.face(friend.x, friend.z, dt, 5)
         mood.joy = 0.85
         mood.sit = 0.6
-        mood.gaze = eyes
+        mood.gaze = friend
         if (this.stateTimer <= 0) this.aiState = behaviorMode
         break
       }
@@ -910,8 +923,8 @@ export class BiomeVisitorSystem {
           walked = true
         } else {
           this.emitStatus('네 곁에서 함께 쉬는 중 💛', onStatusChange)
-          if (toPlayer > 0.4) this.face(playerPos.x, playerPos.z, dt, 3)
-          mood.gaze = eyes
+          if (toPlayer > 0.4) this.face(friend.x, friend.z, dt, 3)
+          mood.gaze = friend
           mood.sit = 0.8
           mood.joy = 0.25
         }

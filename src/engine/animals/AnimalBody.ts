@@ -16,6 +16,8 @@ export interface Mood {
   chew: number
   /** Joy: faster tail, perked ears, quick breath. */
   joy: number
+  /** Good company: an open, laughing mouth, 0..1. Joy brings one of its own. */
+  smile: number
   /** Height of a leap, metres. */
   leap: number
   spin: number
@@ -23,9 +25,9 @@ export interface Mood {
   gaze: THREE.Vector3 | null
 }
 
-export const calm = (): Mood => ({ sniff: 0, sit: 0, lie: 0, chew: 0, joy: 0, leap: 0, spin: 0, gaze: null })
+export const calm = (): Mood => ({ sniff: 0, sit: 0, lie: 0, chew: 0, joy: 0, smile: 0, leap: 0, spin: 0, gaze: null })
 
-const EASED = ['sniff', 'sit', 'lie', 'chew', 'joy'] as const
+const EASED = ['sniff', 'sit', 'lie', 'chew', 'joy', 'smile'] as const
 
 /** Turns movement and mood into a living pose: planted feet, a flexing neck, a tail with weight. */
 export class AnimalBody {
@@ -204,12 +206,21 @@ export class AnimalBody {
     const munch = now.chew * Math.sin(elapsed * 15)
     neck.rotation.set(this.look.y * 0.4 + now.sniff * down + now.lie * 0.4 + nod + level * 0.6 - this.speed * 0.02, this.look.x * 0.5 - this.turning * -0.05, 0)
     head.rotation.set(this.look.y * 0.6 + now.sniff * down * 0.35 + level * 0.4 + Math.sin(elapsed * 9) * 0.045 * now.sniff + munch * 0.03, this.look.x * 0.5, this.look.x * 0.12 + Math.sin(elapsed * 2.3) * 0.05 * now.joy)
-    if (jaw) jaw.rotation.x = now.chew * (0.12 + 0.12 * Math.sin(elapsed * 15)) + now.joy * 0.13
+    if (jaw) jaw.rotation.x = now.chew * (0.12 + 0.12 * Math.sin(elapsed * 15)) + (rig.gait === 'waddle' ? Math.max(now.joy, now.smile * 0.7) * 0.34 : 0)
     this.blink -= dt
     if (this.blink < -0.16) this.blink = 1.6 + Math.random() * 4
     const closing = this.blink < 0 ? Math.sin((-this.blink / 0.16) * Math.PI) : 0
-    const shut = Math.max(closing, now.lie * 0.92, now.joy * 0.35)
+    const shut = Math.max(closing, now.lie * 0.92)
     for (const lid of rig.eyelids) lid.rotation.x = THREE.MathUtils.lerp(LID_OPEN, 0.72, shut)
+    // Truly happy eyes close from below, into two little arches
+    const beam = Math.min(1 - shut, THREE.MathUtils.smoothstep(now.joy, 0.6, 0.82))
+    for (const cheek of rig.cheeks) cheek.rotation.x = THREE.MathUtils.lerp(-LID_OPEN, -0.85, beam)
+    // The ball sinks back as the lids meet, or it would bulge through the smile
+    for (const lid of rig.eyelids) if (lid.parent) lid.parent.scale.z = THREE.MathUtils.lerp(0.5, 0.24, Math.max(beam, shut))
+    if (rig.mouth) {
+      const laugh = Math.max(now.smile, THREE.MathUtils.smoothstep(now.joy, 0.2, 0.7)) * (1 - now.lie) * (1 - now.chew)
+      rig.mouth.morphTargetInfluences![0] = laugh * (0.94 + 0.06 * Math.sin(elapsed * 7))
+    }
   }
 
   private posePaddles(elapsed: number, moving: boolean, c: number): void {

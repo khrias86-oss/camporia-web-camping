@@ -18,6 +18,9 @@ export interface AnimalRig {
   springs: SpringBone[]
   tail: SpringBone[]
   eyelids: THREE.Object3D[]
+  /** Lower lids: raised, they turn an eye into a smile. */
+  cheeks: THREE.Object3D[]
+  mouth: THREE.Mesh | null
   /** Flippers of a turtle, wings of a penguin. */
   paddles: THREE.Object3D[]
   wings: [THREE.Object3D, THREE.Object3D] | null
@@ -87,7 +90,7 @@ export const LID_OPEN = -1.4
  * Big, dark, glossy button eyes, set low and wide like a young animal's. They are laid onto the face where a line
  * straight back from (x, y) meets it, so they always sit on the skin and never sink into it.
  */
-export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r: number; glow: string; lid: THREE.Material; forward?: number }): THREE.Object3D[] {
+export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r: number; glow: string; lid: THREE.Material; forward?: number }): { eyelids: THREE.Object3D[]; cheeks: THREE.Object3D[] } {
   head.updateWorldMatrix(true, true)
   const face = head.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && !c.userData.bald)
   const ray = new THREE.Raycaster()
@@ -108,7 +111,8 @@ export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r
   const iris = std('#ffffff', 0.12, { vertexColors: true })
   const rim = std('#1c120e', 0.6)
   const light = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-  const lids: THREE.Object3D[] = []
+  const eyelids: THREE.Object3D[] = []
+  const cheeks: THREE.Object3D[] = []
   for (const s of [-1, 1]) {
     ray.set(head.localToWorld(new THREE.Vector3(s * o.x, o.y, 1)), new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld))
     const hit = ray.intersectObjects(face, false)[0]
@@ -127,11 +131,18 @@ export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r
     const small = part(eye, new THREE.SphereGeometry(r * 0.14, 10, 8), light, [r * 0.32, -r * 0.3, r * 0.86], true)
     small.scale.z = 0.5
     const lid = joint(eye, 0, 0, 0)
-    part(lid, new THREE.SphereGeometry(r * 1.16, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), o.lid, undefined, true)
+    part(lid, new THREE.SphereGeometry(r * 1.16, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), o.lid).userData.lid = true
+    // A dark lash along its edge: closed, the eye becomes one contented curve
+    part(lid, new THREE.TorusGeometry(r * 1.16, r * 0.075, 8, 26, Math.PI).rotateX(Math.PI / 2), rim, undefined, true)
     lid.rotation.x = LID_OPEN
-    lids.push(lid)
+    eyelids.push(lid)
+    const cheek = joint(eye, 0, 0, 0)
+    part(cheek, new THREE.SphereGeometry(r * 1.14, 22, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), o.lid).userData.lid = true
+    part(cheek, new THREE.TorusGeometry(r * 1.14, r * 0.085, 8, 26, Math.PI).rotateX(Math.PI / 2), rim, undefined, true)
+    cheek.rotation.x = -LID_OPEN
+    cheeks.push(cheek)
   }
-  return lids
+  return { eyelids, cheeks }
 }
 
 export interface LegSpec {

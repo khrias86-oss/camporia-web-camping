@@ -525,10 +525,19 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const nose = new THREE.Mesh(loft([{ at: [0, 0.04, 0.186], rx: 0.006 }, { at: [0, 0.01, 0.204], rx: 0.011, ry: 0.01 }, { at: [0, -0.022, 0.214], rx: 0.02, ry: 0.016 }, { at: [0, -0.036, 0.206], rx: 0.012, ry: 0.01 }], { segs: 14, sides: 16, up: [0, 0, 1] }), skinMat)
   const eyelids = addEyes(headGroup, { x: 0.076, y: 0.016, z: 0.172, r: 0.032, iris: '#4a2c1b', lid: skinMat, turn: 0.3 })
 
+  const browMat = new THREE.MeshStandardMaterial({ roughness: 0.85 })
+  // The same colour object as the hair, so dye reaches the brows
+  browMat.color = hairMat.color
   for (const sx of [-1, 1]) {
-    const brow = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.012, 0.012), hairMat)
-    brow.position.set(sx * 0.072, 0.072, 0.188)
-    brow.rotation.z = sx * -0.12
+    // Below any hat's brim, and bare: hair grown on them hid them in a thicket. Follows the forehead: soft and full by the nose, a gentle arch, a fine tail
+    const arch: Array<[x: number, y: number, thick: number]> = [
+[0.043, 0.0555, 0.0018], [0.05, 0.0578, 0.004], [0.064, 0.0615, 0.0048], [0.08, 0.063, 0.0041], [0.096, 0.0596, 0.0026], [0.11, 0.0535, 0.0009],
+    ]
+    const brow = new THREE.Mesh(
+      loft(arch.map(([x, y, t]) => ({ at: [sx * x, y, 0.2075 * Math.sqrt(1 - (x / 0.212) ** 2) + 0.001], rx: t * 0.55, ry: t })), { segs: 26, sides: 12 }),
+      browMat
+    )
+    brow.userData.bald = true
     headGroup.add(brow)
   }
 
@@ -599,7 +608,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const pomMat = hatMainMat.clone()
   pomMat.color = hatMainMat.color
   const beanieDome = new THREE.Mesh(
-    new THREE.SphereGeometry(0.232, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    // Ends inside the cuff: any deeper and it covers the brows
+    new THREE.SphereGeometry(0.232, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5),
     hatMainMat
   )
   beanieDome.position.set(0, 0.036, -0.01)
@@ -618,6 +628,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   pom.position.set(0, 0.275, -0.065)
   pom.castShadow = true
   beanieGroup.add(beanieDome, beanieCuff, beanieStripe, pom)
+  beanieGroup.position.y = 0.014
 
   // Headwear 2: Outdoor Wide-Brim Camping Bucket Hat (seated cleanly above bangs!)
   const bucketGroup = new THREE.Group()
@@ -837,12 +848,14 @@ export function createCamperAvatar(): CamperAvatarHandle {
     bucketGroup.visible = allowHat && o.headwear === 'bucket'
     beretGroup.visible = allowHat && o.headwear === 'beret'
     flowerCrownGroup.visible = allowHat && o.headwear === 'flower_crown'
+    // A snug cuff leaves only stray wisps of fringe, which read as smudges
+    bangsGroup.visible = !beanieGroup.visible
     // Hair tucks under anything that covers the crown: what stays below the brim must not stick through it
     hairTopCap.visible = !(allowHat && ['beanie', 'bucket', 'beret'].includes(o.headwear))
     bangsGroup.scale.y = hairTopCap.visible ? 1 : 0.8
-    bangsGroup.position.y = hairTopCap.visible ? 0 : -0.012
-    hairBack.scale.setScalar(hairTopCap.visible ? 1 : 0.93)
-    hairBack.position.y = hairTopCap.visible ? 0.01 : -0.035
+    bangsGroup.position.y = hairTopCap.visible ? 0 : 0.024
+    hairBack.scale.setScalar(hairTopCap.visible ? 1 : 0.97)
+    hairBack.position.y = hairTopCap.visible ? 0.01 : -0.006
   }
 
   syncOutfitMaterialsAndVisibility(false, false)

@@ -1746,6 +1746,8 @@ export class CampEngine {
       firePos,
       behaviorMode: store.animalBehavior,
       engaged: store.activeActivity !== null || store.cameraMode === 'tent_rest',
+      together: store.activeActivity === 'visitor' || store.animalFocusMode,
+      viewer: this.cameraRig.camera.position,
       getTerrainHeight: this.walkHeight,
       onArrive: (profile) => {
         // Not in the middle of something that deserves quiet
