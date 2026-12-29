@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { createHair, hoodShape } from './hair'
 import { Lamp } from '../render/lamps'
 import { addEyes } from '../animals/rig'
 import { limb, loft } from '../body/loft'
@@ -394,23 +395,17 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
   // ================== YELLOW RAINCOAT PONCHO & HOOD ==================
   const raincoatGroup = new THREE.Group()
-  const poncho = new THREE.Mesh(new THREE.ConeGeometry(0.41, 0.72, 16), raincoatMat)
-  poncho.position.y = 0.89
+  const poncho = new THREE.Mesh(loft([{ at: [0, 1.2, 0], rx: 0.1 }, { at: [0, 1.17, 0], rx: 0.18 }, { at: [0, 1.1, 0], rx: 0.27, ry: 0.235 }, { at: [0, 0.98, 0], rx: 0.318, ry: 0.292 }, { at: [0, 0.74, 0], rx: 0.355 }, { at: [0, 0.54, 0], rx: 0.392 }], { segs: 24, sides: 40, up: [0, 0, 1] }), raincoatMat)
   poncho.castShadow = true
   const ponchoTrim = new THREE.Mesh(new THREE.TorusGeometry(0.39, 0.022, 8, 20), raincoatMat)
   ponchoTrim.rotation.x = Math.PI / 2
   ponchoTrim.position.y = 0.54
   for (let b = 0; b < 3; b++) {
     const toggle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.018, 0.022), leatherMat)
-    toggle.position.set(0, 1.02 - b * 0.13, 0.23 + b * 0.055)
+    toggle.position.set(0, 1.0 - b * 0.13, 0.295 + b * 0.027)
     raincoatGroup.add(toggle)
   }
-  const hood = new THREE.Mesh(
-    new THREE.SphereGeometry(0.258, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.66),
-    raincoatMat
-  )
-  hood.position.set(0, 0, -0.03)
-  hood.rotation.x = -0.22
+  const hood = new THREE.Mesh(hoodShape(), new THREE.MeshStandardMaterial({ color: '#f4c538', roughness: 0.38, metalness: 0.05, side: THREE.DoubleSide }))
   hood.castShadow = true
   raincoatGroup.add(poncho, ponchoTrim)
   hood.visible = false
@@ -571,37 +566,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   glassesGroup.add(bridge)
   glassesGroup.visible = false
 
-  // Layered Hair (tilted top crown + back cap + bangs — keeps warm forehead & eyes 100% clear!)
-  const hairTopCap = new THREE.Mesh(
-    new THREE.SphereGeometry(0.221, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
-    hairMat
-  )
-  hairTopCap.rotation.x = -0.32
-  hairTopCap.position.set(0, 0.022, -0.016)
-  hairTopCap.castShadow = true
-
-  const hairBack = new THREE.Mesh(
-    new THREE.SphereGeometry(0.224, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.62),
-    hairMat
-  )
-  hairBack.rotation.x = -0.78
-  hairBack.position.set(0, 0.01, -0.025)
-  hairBack.castShadow = true
-
-  const bangsGroup = new THREE.Group()
-  const bangSpecs = [
-    { x: -0.105, y: 0.118, z: 0.16, rz: 0.35, s: 0.048 },
-    { x: -0.038, y: 0.132, z: 0.174, rz: 0.16, s: 0.052 },
-    { x: 0.038, y: 0.132, z: 0.174, rz: -0.14, s: 0.05 },
-    { x: 0.105, y: 0.118, z: 0.16, rz: -0.35, s: 0.048 },
-  ]
-  for (const b of bangSpecs) {
-    const tuft = new THREE.Mesh(new THREE.SphereGeometry(b.s, 10, 8), hairMat)
-    tuft.scale.set(1.0, 0.82, 0.56)
-    tuft.position.set(b.x, b.y, b.z)
-    tuft.rotation.z = b.rz
-    bangsGroup.add(tuft)
-  }
+  const hair = createHair(hairMat.color, hatMainMat)
 
   // Headwear 1: Ribbed Knit Beanie + Stripe + Pom-Pom
   const beanieGroup = new THREE.Group()
@@ -668,6 +633,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
   vineRing.rotation.x = Math.PI / 2 - 0.14
   vineRing.position.set(0, 0.125, -0.005)
   flowerCrownGroup.add(vineRing)
+  // Rests on the hair, not inside it
+  flowerCrownGroup.scale.set(1.1, 1, 1.1)
   for (let f = 0; f < 8; f++) {
     const a = (f / 8) * Math.PI * 2
     const blossom = new THREE.Group()
@@ -734,9 +701,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
     nose,
     hood,
     glassesGroup,
-    hairTopCap,
-    hairBack,
-    bangsGroup,
+    hair.group,
     beanieGroup,
     bucketGroup,
     beretGroup,
@@ -791,9 +756,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
   skewerGroup.visible = false
   arms[1].foot.add(skewerGroup)
 
-  // Hair by the strand, a real pom-pom and a fleece collar
+  // A real pom-pom and a fleece collar
   growFur(headGroup, [
-    { material: hairMat, length: 0.026, density: 230, comb: [0, -0.95, 0.12], gloss: 1 },
     { material: pomMat, length: 0.036, density: 130, comb: [0, 0, 0], gloss: 0.2 },
   ])
   const fleeceMat = jacketTrimMat.clone()
@@ -848,14 +812,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
     bucketGroup.visible = allowHat && o.headwear === 'bucket'
     beretGroup.visible = allowHat && o.headwear === 'beret'
     flowerCrownGroup.visible = allowHat && o.headwear === 'flower_crown'
-    // A snug cuff leaves only stray wisps of fringe, which read as smudges
-    bangsGroup.visible = !beanieGroup.visible
-    // Hair tucks under anything that covers the crown: what stays below the brim must not stick through it
-    hairTopCap.visible = !(allowHat && ['beanie', 'bucket', 'beret'].includes(o.headwear))
-    bangsGroup.scale.y = hairTopCap.visible ? 1 : 0.8
-    bangsGroup.position.y = hairTopCap.visible ? 0 : 0.024
-    hairBack.scale.setScalar(hairTopCap.visible ? 1 : 0.97)
-    hairBack.position.y = hairTopCap.visible ? 0.01 : -0.006
+    hair.wear(o.hairStyle, showRaincoat ? 'hood' : allowHat ? o.headwear : 'none')
   }
 
   syncOutfitMaterialsAndVisibility(false, false)
@@ -1071,7 +1028,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
       for (const lid of eyelids) lid.rotation.x = THREE.MathUtils.lerp(-0.98, 0.75, shut)
 
       const n = springClock.steps(dt)
-      if (n > 0 && root.visible) for (const b of springs) b.update(n, worldUniforms.uWind.value)
+      if (n > 0 && root.visible) for (const b of [...springs, ...hair.springs]) b.update(n, worldUniforms.uWind.value)
     },
     dispose() {
       disposeObjectTree(root)

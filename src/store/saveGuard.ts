@@ -85,6 +85,7 @@ const HEX = /^#[0-9a-f]{6}$/i
 const OUTFIT_CHOICES: Partial<Record<keyof CamperOutfit, readonly string[]>> = {
   outerwear: ['parka', 'coat', 'hoodie', 'poncho', 'cardigan'],
   headwear: ['beanie', 'bucket', 'beret', 'flower_crown', 'none'],
+  hairStyle: ['wave', 'bob', 'ponytail', 'braids', 'comma'],
   backpackStyle: ['canvas', 'mini', 'none'],
 }
 

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import {
   BACKPACK_OPTIONS,
   BOTTOM_OPTIONS,
+  HAIR_OPTIONS,
   HEADWEAR_OPTIONS,
   OUTERWEAR_OPTIONS,
   OUTFIT_COLOR_PARTS,
@@ -70,7 +71,7 @@ export function WardrobePanel({ onClose, onPlayChime }: WardrobePanelProps) {
           onClick={() => setTab('styles')}
         >
           <Shirt size={13} style={{ display: 'inline', marginRight: 4 }} />
-          의상·소품
+          헤어·의상
         </button>
         <button
           id="tab-wardrobe-colors"
@@ -122,7 +123,28 @@ export function WardrobePanel({ onClose, onPlayChime }: WardrobePanelProps) {
       {/* TAB 2: 3D Garment Silhouettes & Accessories */}
       {tab === 'styles' && (
         <div className="wardrobe-section wardrobe-scroll">
-          <div className="sub-label">상의 · 아우터 실루엣</div>
+          <div className="sub-label">
+            헤어스타일
+          </div>
+          <div className="wardrobe-chip-grid">
+            {HAIR_OPTIONS.map((item) => (
+              <button
+                key={item.id}
+                id={`btn-hair-${item.id}`}
+                type="button"
+                className={`wardrobe-chip ${outfit.hairStyle === item.id ? 'active' : ''}`}
+                onClick={() => {
+                  updateOutfit({ hairStyle: item.id })
+                  onPlayChime()
+                }}
+              >
+                <span>{item.emoji}</span>
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="sub-label" style={{ marginTop: 10 }}>상의 · 아우터 실루엣</div>
           <div className="wardrobe-chip-grid">
             {OUTERWEAR_OPTIONS.map((item) => (
               <button

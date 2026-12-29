@@ -1,6 +1,7 @@
 export type OuterwearStyle = 'parka' | 'coat' | 'hoodie' | 'poncho' | 'cardigan'
 export type BottomStyle = 'pants' | 'skirt'
 export type HeadwearStyle = 'beanie' | 'bucket' | 'beret' | 'flower_crown' | 'none'
+export type HairStyle = 'wave' | 'bob' | 'ponytail' | 'braids' | 'comma'
 export type BackpackStyle = 'canvas' | 'mini' | 'none'
 
 export interface CamperOutfit {
@@ -8,6 +9,7 @@ export interface CamperOutfit {
   outerwear: OuterwearStyle
   bottomStyle: BottomStyle
   headwear: HeadwearStyle
+  hairStyle: HairStyle
   backpackStyle: BackpackStyle
   showScarf: boolean
   showGlasses: boolean
@@ -34,6 +36,7 @@ export const DEFAULT_CAMPER_OUTFIT: CamperOutfit = {
   outerwear: 'parka',
   bottomStyle: 'pants',
   headwear: 'beanie',
+  hairStyle: 'wave',
   backpackStyle: 'canvas',
   showScarf: true,
   showGlasses: false,
@@ -57,6 +60,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'parka',
       bottomStyle: 'pants',
       headwear: 'beanie',
+      hairStyle: 'wave',
       backpackStyle: 'canvas',
       showScarf: true,
       showGlasses: false,
@@ -79,6 +83,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'coat',
       bottomStyle: 'skirt',
       headwear: 'flower_crown',
+      hairStyle: 'braids',
       backpackStyle: 'mini',
       showScarf: false,
       showGlasses: false,
@@ -101,6 +106,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'poncho',
       bottomStyle: 'pants',
       headwear: 'bucket',
+      hairStyle: 'ponytail',
       backpackStyle: 'none',
       showScarf: false,
       showGlasses: true,
@@ -123,6 +129,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'hoodie',
       bottomStyle: 'pants',
       headwear: 'beret',
+      hairStyle: 'bob',
       backpackStyle: 'mini',
       showScarf: false,
       showGlasses: false,
@@ -145,6 +152,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'cardigan',
       bottomStyle: 'skirt',
       headwear: 'beret',
+      hairStyle: 'comma',
       backpackStyle: 'mini',
       showScarf: false,
       showGlasses: true,
@@ -167,6 +175,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'parka',
       bottomStyle: 'pants',
       headwear: 'beanie',
+      hairStyle: 'comma',
       backpackStyle: 'canvas',
       showScarf: true,
       showGlasses: false,
@@ -189,6 +198,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'hoodie',
       bottomStyle: 'pants',
       headwear: 'bucket',
+      hairStyle: 'ponytail',
       backpackStyle: 'mini',
       showScarf: false,
       showGlasses: false,
@@ -211,6 +221,7 @@ export const OUTFIT_PRESETS: OutfitPresetSpec[] = [
       outerwear: 'coat',
       bottomStyle: 'skirt',
       headwear: 'flower_crown',
+      hairStyle: 'wave',
       backpackStyle: 'none',
       showScarf: true,
       showGlasses: true,
@@ -245,6 +256,14 @@ export const HEADWEAR_OPTIONS: Array<{ id: HeadwearStyle; emoji: string; label: 
   { id: 'beret', emoji: '🎨', label: '베레모' },
   { id: 'flower_crown', emoji: '🌸', label: '꽃 화관' },
   { id: 'none', emoji: '✨', label: '모자 없음' },
+]
+
+export const HAIR_OPTIONS: Array<{ id: HairStyle; emoji: string; label: string }> = [
+  { id: 'wave', emoji: '🌊', label: '내추럴 웨이브' },
+  { id: 'bob', emoji: '🌰', label: 'C컬 단발' },
+  { id: 'ponytail', emoji: '🎀', label: '포니테일' },
+  { id: 'braids', emoji: '🌾', label: '양갈래 땋기' },
+  { id: 'comma', emoji: '🍃', label: '쉼표 머리' },
 ]
 
 export const BACKPACK_OPTIONS: Array<{ id: BackpackStyle; emoji: string; label: string }> = [
@@ -430,6 +449,7 @@ export function createRandomCamperOutfit(): CamperOutfit {
     outerwear: pick(OUTERWEAR_OPTIONS).id,
     bottomStyle: pick(BOTTOM_OPTIONS).id,
     headwear: pick(HEADWEAR_OPTIONS).id,
+    hairStyle: pick(HAIR_OPTIONS).id,
     backpackStyle: pick(BACKPACK_OPTIONS).id,
     showScarf: Math.random() > 0.45,
     showGlasses: Math.random() > 0.65,

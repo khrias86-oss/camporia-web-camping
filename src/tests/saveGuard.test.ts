@@ -1,3 +1,4 @@
+import { HAIR_OPTIONS } from '../config/wardrobeCatalog'
 import { describe, expect, it } from 'vitest'
 import { finite, numberMap, parseSave, sanitizeGearMap, sanitizeOutfit, sanitizeQuality, strings } from '../store/saveGuard'
 
@@ -32,5 +33,13 @@ describe('saveGuard', () => {
     expect(sanitizeQuality('ultra')).toBeUndefined()
     expect(sanitizeQuality('low')).toBe('low')
     expect(() => sanitizeOutfit(5)).not.toThrow()
+  })
+})
+
+describe('Hairstyles', () => {
+  it('give an older save the first one, and refuse one that does not exist', () => {
+    expect(sanitizeOutfit({ headwear: 'none' })).toMatchObject({ headwear: 'none', hairStyle: 'wave' })
+    expect(sanitizeOutfit({ hairStyle: 'mohawk' }).hairStyle).toBe('wave')
+    for (const { id } of HAIR_OPTIONS) expect(sanitizeOutfit({ hairStyle: id }).hairStyle).toBe(id)
   })
 })
