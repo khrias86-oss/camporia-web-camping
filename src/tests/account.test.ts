@@ -72,4 +72,35 @@ describe('mergeSaves', () => {
       expect(m.progress).toMatchObject({ warmth: 300, booksRead: ['x', 'y'] })
     }
   })
+
+  const note = (who: string, day: number, month = 12) => ({ id: `j_${Date.UTC(2026, month - 1, day)}_${who}${day}`, createdAt: new Date(Date.UTC(2026, month - 1, day)).toLocaleString('ko-KR'), note: who })
+  const save = (savedAt: number, camp: Record<string, unknown>) => ({ savedAt, camp, progress: {} })
+
+  it('keeps the newest journal pages whichever device wrote them', () => {
+    const recent = Array.from({ length: 20 }, (_, i) => note('phone', 28 - i))
+    const older = Array.from({ length: 20 }, (_, i) => note('pad', 28 - i, 11))
+    for (const m of [mergeSaves(save(1, { journal: recent }), save(2, { journal: older })), mergeSaves(save(2, { journal: older }), save(1, { journal: recent }))]) {
+      const ids = (m.camp.journal as Array<{ id: string }>).map((e) => e.id)
+      expect(ids).toEqual([...recent, ...older.slice(0, 4)].map((e) => e.id))
+    }
+  })
+
+  it('leaves a deleted page deleted', () => {
+    const [a, b] = [note('x', 3), note('x', 2)]
+    const m = mergeSaves(save(1, { journal: [a, b] }), save(2, { journal: [b], journalGone: [a.id] }))
+    expect(m.camp.journal).toEqual([b])
+    expect(m.camp.journalGone).toEqual([a.id])
+  })
+
+  it('takes each camp from the device that changed it last, packed-away camps included', () => {
+    const phone = save(9, { biomeGearMap: { mountain: [1], beach: [2] }, gearAt: { mountain: 5, beach: 5 } })
+    const pad = save(3, { biomeGearMap: { mountain: [], beach: [4] }, gearAt: { mountain: 6, beach: 4 } })
+    for (const m of [mergeSaves(phone, pad), mergeSaves(pad, phone)]) {
+      expect(m.camp).toMatchObject({ biomeGearMap: { mountain: [], beach: [2] }, gearAt: { mountain: 6, beach: 5 } })
+    }
+  })
+
+  it('still protects camps saved before changes were timed', () => {
+    expect(mergeSaves(save(1, { biomeGearMap: { mountain: [1] } }), save(2, { biomeGearMap: { mountain: [] }, gearAt: { mountain: 9 } })).camp.biomeGearMap).toEqual({ mountain: [1] })
+  })
 })

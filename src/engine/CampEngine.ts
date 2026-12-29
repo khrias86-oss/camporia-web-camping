@@ -10,6 +10,7 @@ import {
   type PhotoFilter,
   type PlacedGearItem,
   type WorldGameMode,
+  settleGear,
 } from '../store/gameStore'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
@@ -359,7 +360,7 @@ export class CampEngine {
       return { ...item, x, y, z }
     })
     if (!moved) return items
-    useGameStore.setState((s) => ({ biomeGearMap: { ...s.biomeGearMap, [this.activeBiome.id]: settled } }))
+    settleGear(this.activeBiome.id, settled)
     return settled
   }
 

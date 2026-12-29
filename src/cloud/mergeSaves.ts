@@ -19,28 +19,38 @@ const best = (a: unknown, b: unknown) => {
   return out
 }
 
-function mergeJournal(a: unknown, b: unknown): unknown[] {
+/** Page ids carry the moment they were written; the printed date is for reading only. */
+const writtenAt = (e: Dict) => Number(/^j_(\d+)_/.exec(String(e.id))?.[1] ?? 0)
+
+function mergeJournal(a: unknown, b: unknown, gone: string[]): unknown[] {
   const byId = new Map<string, Dict>()
   for (const e of [...(Array.isArray(a) ? a : []), ...(Array.isArray(b) ? b : [])]) {
-    if (!isDict(e) || typeof e.id !== 'string') continue
+    if (!isDict(e) || typeof e.id !== 'string' || gone.includes(e.id)) continue
     const known = byId.get(e.id)
     // One of the two may have dropped its photo to save room
     if (!known || (!known.imageDataUrl && e.imageDataUrl)) byId.set(e.id, e)
   }
-  return [...byId.values()].sort((x, y) => finite(y.createdAt, 0) - finite(x.createdAt, 0)).slice(0, 24)
+  return [...byId.values()].sort((x, y) => writtenAt(y) - writtenAt(x)).slice(0, 24)
 }
 
 /**
  * Two devices played apart. Nothing earned is lost: collections join, records keep the better one. Where there can only
- * be one answer (how a camp is laid out, what the camper wears) the later save wins.
+ * be one answer the later one wins: camp by camp for how gear is laid out, the whole save for what the camper wears.
  */
 export function mergeSaves(a: CloudSave, b: CloudSave): CloudSave {
   const [old, now] = a.savedAt <= b.savedAt ? [a, b] : [b, a]
   const o = old.camp
   const n = now.camp
+  const oldAt = numberMap(o.gearAt)
+  const nowAt = numberMap(n.gearAt)
+  const gone = union(n.journalGone, o.journalGone).slice(0, 200)
   const gear: Dict = isDict(o.biomeGearMap) ? { ...o.biomeGearMap } : {}
   for (const [biome, list] of Object.entries(isDict(n.biomeGearMap) ? n.biomeGearMap : {})) {
-    if (Array.isArray(list) && (list.length > 0 || !Array.isArray(gear[biome]))) gear[biome] = list
+    if (!Array.isArray(list)) continue
+    const [before, after] = [oldAt[biome], nowAt[biome]]
+    // A camp from before changes were timed is never emptied by mistake
+    const later = before && after ? after >= before : list.length > 0 || !Array.isArray(gear[biome])
+    if (later) gear[biome] = list
   }
   const rewards: Dict = isDict(o.worldRewards) ? { ...o.worldRewards } : {}
   for (const [biome, list] of Object.entries(isDict(n.worldRewards) ? n.worldRewards : {})) rewards[biome] = union(rewards[biome], list)
@@ -54,8 +64,10 @@ export function mergeSaves(a: CloudSave, b: CloudSave): CloudSave {
       ...o,
       ...n,
       biomeGearMap: gear,
+      gearAt: best(oldAt, nowAt),
       worldRewards: rewards,
-      journal: mergeJournal(n.journal, o.journal),
+      journal: mergeJournal(n.journal, o.journal, gone),
+      journalGone: gone,
       discoveredConstellations: union(o.discoveredConstellations, n.discoveredConstellations),
       cozyMoments: union(o.cozyMoments, n.cozyMoments),
       animalGiftsClaimed: union(o.animalGiftsClaimed, n.animalGiftsClaimed),

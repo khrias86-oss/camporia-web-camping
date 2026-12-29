@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { adoptSavedCamp, CAMP_KEY, useGameStore } from '../store/gameStore'
 import { adoptSavedProgress, PROGRESS_KEY, useProgressStore } from '../store/progressStore'
-import { isDict, parseSave } from '../store/saveGuard'
+import { isDict, keepBackup, parseSave } from '../store/saveGuard'
 import { DEVICE_ONLY, forCloud, mergeSaves, type CloudSave, type Dict } from './mergeSaves'
 
 /** Empty when this build has no save server: then nothing about accounts is shown at all. */
@@ -124,6 +124,8 @@ function adopt(save: CloudSave, fresh = false): void {
   applying = true
   try {
     const here = parseSave(read(CAMP_KEY))
+    // What stood here before, without its photos: they would not fit twice
+    keepBackup(CAMP_KEY, JSON.stringify(here, (k, v: unknown) => (k === 'imageDataUrl' ? undefined : v)))
     const device = Object.fromEntries(DEVICE_ONLY.filter((k) => k in here).map((k) => [k, here[k]]))
     write(CAMP_KEY, JSON.stringify({ ...(fresh ? {} : here), ...save.camp, ...device }))
     write(PROGRESS_KEY, JSON.stringify(save.progress))
@@ -208,7 +210,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
       remember({ name: String(r.name), token: String(r.token), rev: Number(r.rev) || 0, dirty: false, savedAt: theirs?.savedAt ?? Date.now() })
       if (theirs) {
         // Camps already pitched here as a guest come along
-        adopt(hasPlayed(mine) ? mergeSaves(theirs, { ...mine, savedAt: Math.min(mine.savedAt, theirs.savedAt - 1) }) : theirs)
+        adopt(hasPlayed(mine) ? mergeSaves(theirs, { ...mine, camp: { ...mine.camp, gearAt: {} }, savedAt: Math.min(mine.savedAt, theirs.savedAt - 1) }) : theirs)
       }
       if (me && (!theirs || hasPlayed(mine))) remember({ ...me, dirty: true })
       set({ name: String(r.name) })

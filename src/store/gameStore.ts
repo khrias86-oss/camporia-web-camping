@@ -211,7 +211,11 @@ export const COZY_MOMENTS_CATALOG: CozyMomentSpec[] = [
 
 interface PersistedData {
   biomeGearMap: Record<string, PlacedGearItem[]>
+  /** When each camp was last rearranged, so that two devices can tell whose layout is the later one. */
+  gearAt: Record<string, number>
   journal: JournalEntry[]
+  /** Ids of deleted pages, so that another device does not bring them back. */
+  journalGone: string[]
   audioVolumes: AudioVolumes
   /** Absent until the player has chosen one. */
   quality?: GraphicsQuality
@@ -281,7 +285,9 @@ function loadPersisted(): Partial<PersistedData> {
   const d = parseSave(raw)
   const clean: Partial<PersistedData> = {
     biomeGearMap: sanitizeGearMap(d.biomeGearMap),
+    gearAt: numberMap(d.gearAt, 0),
     journal: sanitizeJournal(d.journal),
+    journalGone: strings(d.journalGone).slice(0, 200),
     audioVolumes: sanitizeVolumes(d.audioVolumes),
     quality: sanitizeQuality(d.quality),
     motionBlur: typeof d.motionBlur === 'boolean' ? d.motionBlur : undefined,
@@ -522,10 +528,19 @@ export interface GameState {
 
 let toastSeq = 1
 
+/** What only the save needs to know: which layouts are already accounted for, and what was deleted. */
+let ledger = { gear: {} as GameState['biomeGearMap'], gearAt: {} as Record<string, number>, journalGone: [] as string[] }
+
 function persistSnapshot(state: GameState): void {
   if (typeof window === 'undefined') return
+  for (const biome of new Set([...Object.keys(state.biomeGearMap), ...Object.keys(ledger.gear)])) {
+    if (state.biomeGearMap[biome] !== ledger.gear[biome]) ledger.gearAt = { ...ledger.gearAt, [biome]: Date.now() }
+  }
+  ledger.gear = state.biomeGearMap
   savePersisted({
     biomeGearMap: state.biomeGearMap,
+    gearAt: ledger.gearAt,
+    journalGone: ledger.journalGone,
     journal: state.journal.slice(0, 24),
     audioVolumes: state.audioVolumes,
     quality: state.chosenQuality,
@@ -1248,6 +1263,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   deleteJournalEntry: (id) => {
+    ledger.journalGone = [id, ...ledger.journalGone].slice(0, 200)
     set((s) => {
       const nextJournal = s.journal.filter((j) => j.id !== id)
       persistSnapshot({ ...s, journal: nextJournal })
@@ -1295,6 +1311,7 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 
   resetAllProgress: () => {
+    ledger.journalGone = [...get().journal.map((j) => j.id), ...ledger.journalGone].slice(0, 200)
     if (typeof window !== 'undefined') {
       try {
         localStorage.removeItem(STORAGE_KEY)
@@ -1342,9 +1359,21 @@ export const useGameStore = create<GameState>((set, get) => ({
   },
 }))
 
+function keepLedger(d: Partial<PersistedData>): void {
+  ledger = { gear: d.biomeGearMap ?? {}, gearAt: d.gearAt ?? {}, journalGone: d.journalGone ?? [] }
+}
+keepLedger(initialPersisted)
+
+/** Gear was moved by the game, not the camper (the ground changed under it): that does not make this layout newer. */
+export function settleGear(biomeId: string, items: PlacedGearItem[]): void {
+  ledger.gear = { ...ledger.gear, [biomeId]: items }
+  useGameStore.setState((s) => ({ biomeGearMap: { ...s.biomeGearMap, [biomeId]: items } }))
+}
+
 /** The save on this device was replaced by one from elsewhere: carry on from that. Device settings stay as they are. */
 export function adoptSavedCamp(): void {
   const d = loadPersisted()
+  keepLedger(d)
   useGameStore.setState((s) => {
     const biomeGearMap = d.biomeGearMap ?? {}
     return {
