@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Lamp } from '../render/lamps'
 import { contactShadow, createGearMaterials, lathe, PartBatcher, roundedBox } from './modelKit'
 import type { GearBuild } from './types'
 
@@ -172,7 +173,7 @@ export function buildTent(): GearBuild {
   cordKit.bar([0, 1.56, 0.3], [0, 2.12, 0.12], 0.005, m.iron, 0.005, 5)
   cordKit.add(lathe([[0.022, 0], [0.034, 0.012], [0.034, 0.05], [0.012, 0.065]], 14), m.brass, [0, 1.545, 0.3])
   cordKit.build(root, { cast: false })
-  const light = new THREE.PointLight('#ffae5c', 0, 8, 1.8)
+  const light = new Lamp('#ffae5c', 0, 8, 1.8)
   light.position.set(0, 1.3, 0.75)
 
   root.add(shell, bulb, light, contactShadow(2.7, 2.7, 0.36))

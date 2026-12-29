@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { createMountainRange, createTerrain } from '../render/landscape'
 import { createIceMaterial } from '../render/iceMaterial'
 import { bindWorldUniforms } from '../render/worldUniforms'
@@ -222,6 +223,7 @@ export const antarcticaBiome: BiomePlugin = {
       berg.castShadow = Math.hypot(g.x, g.z) < 24
       berg.receiveShadow = true
       group.add(berg)
+      addSolid(g.x, g.z, Math.max(g.s[0], g.s[2]) * 0.86)
     })
     const shardGeo = createBoulderGeometry(5, 4, 12)
     const shards = new THREE.InstancedMesh(shardGeo, iceMat, 60)
@@ -314,6 +316,7 @@ export const antarcticaBiome: BiomePlugin = {
       pg.position.set(p.x, getAntarcticaHeight(p.x, p.z), p.z)
       pg.rotation.y = p.rot
       group.add(pg)
+      addSolid(p.x, p.z, 0.3)
       penguins.push({ root: pg, phase: i * 1.9 })
     }
 

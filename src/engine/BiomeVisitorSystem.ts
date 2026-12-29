@@ -1,7 +1,10 @@
 import * as THREE from 'three'
-import { contactShadow } from './gear/modelKit'
-import { growFur } from './render/fur'
-import type { AnimalBehaviorMode, FireColorMode } from '../store/gameStore'
+import { buildAnimal } from './animals/species'
+import { AnimalBody, calm, type Mood } from './animals/AnimalBody'
+import { PathField } from './animals/PathField'
+import { gearSolids, sceneSolids, type Solid } from './solids'
+import type { GearId } from '../config/gearCatalog'
+import type { AnimalBehaviorMode, FireColorMode, PlacedGearItem } from '../store/gameStore'
 import { disposeObjectTree } from './biomes/paletteHelper'
 import type { WeatherType } from './biomes/types'
 
@@ -252,6 +255,33 @@ export const VISITOR_BY_BIOME: Record<string, VisitorProfile> = {
     },
     journalMemory: '🐧 오로라 빙원을 뒤뚱뒤뚱 산책하던 아기 펭귄 포포에게 은빛 생선을 나눠주고 함께 웃었다.',
   },
+  canyon: {
+    biomeId: 'canyon',
+    id: 'bighorn_bawi',
+    name: '바위',
+    species: '아기 큰뿔양',
+    emoji: '🐏',
+    arrivalToast: '🐏 아기 큰뿔양 바위가 절벽 길을 가볍게 디디며 캠프로 올라왔어요! 가까이 다가가 보세요',
+    greetings: [
+      '또각또각… 난 발굽이 갈라져 있어서 절벽 길도 하나도 안 무서워!',
+      '저 아래 가느다란 초록 끈 보이지? 저게 이 협곡을 다 깎아낸 강이야.',
+    ],
+    snackOptions: ['apple_slice', 'honey_clover', 'marshmallow'],
+    favoriteSnack: 'apple_slice',
+    favoriteReply: '아사삭!! 사과다!! 바위 절벽엔 이런 달콤한 게 없거든. 폴짝폴짝 뛰고 싶어 🍎✨',
+    likedReply: '우물우물… 바람 맞으며 먹으니까 두 배로 맛있다!',
+    petReplies: [
+      '뿔 뒤쪽 거기! 혼자선 못 긁는 데야. 최고야… 🐏💛',
+      '햇볕에 데워진 바위처럼 따뜻한 손이네.',
+      '여기 나란히 앉아 있으면 수억 년도 금방 지나갈 것 같아.',
+    ],
+    keepsake: {
+      name: '붉은 사암 화석 조각',
+      emoji: '🪨',
+      story: '바위가 절벽 틈에서 찾아낸 작은 조개 화석. 이 높은 곳이 먼 옛날엔 바다였다는 증거다.',
+    },
+    journalMemory: '🐏 대협곡 절벽 끝에서 아기 큰뿔양 바위와 사과를 나눠 먹으며 까마득한 강물을 내려다봤다.',
+  },
   space: {
     biomeId: 'space',
     id: 'rabbit_luna',
@@ -279,61 +309,6 @@ export const VISITOR_BY_BIOME: Record<string, VisitorProfile> = {
     },
     journalMemory: '🐰 푸른 지구가 뜬 달 분화구에서 깡총거리는 달토끼 루나와 별떡을 나누며 우주를 감상했다.',
   },
-}
-
-/**
- * Validated scenic patrol loops per biome.
- * All coordinates stay safely inside walkable terrain and clear of water/cliffs/ponds.
- */
-export const BIOME_PATROL_PATHS: Record<string, Array<[number, number]>> = {
-  mountain: [
-    [5.2, -3.4],
-    [4.6, 2.2],
-    [0.2, 5.2],
-    [-5.4, 3.6],
-    [-6.6, -2.5],
-    [-1.2, -5.8],
-  ],
-  beach: [
-    [5.6, -3.6],
-    [4.4, 3.2],
-    [0.4, 5.4],
-    [-4.8, 4.2],
-    [-6.0, -2.4],
-    [-0.8, -4.4],
-  ],
-  sakura: [
-    [5.4, -2.8],
-    [4.4, 3.2],
-    [0.0, 5.4],
-    [-4.2, 3.6],
-    [-4.4, -2.6],
-    [0.6, -5.2],
-  ],
-  'cloud-sea': [
-    [5.8, -3.0],
-    [4.6, 3.4],
-    [-0.6, 5.8],
-    [-5.6, 3.2],
-    [-5.8, -2.8],
-    [0.2, -5.4],
-  ],
-  antarctica: [
-    [4.4, 1.8],
-    [3.6, 5.2],
-    [-2.8, 5.6],
-    [-6.2, 1.4],
-    [-5.0, -4.6],
-    [0.8, -5.4],
-  ],
-  space: [
-    [6.0, -3.4],
-    [4.6, 3.0],
-    [-0.4, 5.8],
-    [-5.8, 2.8],
-    [-5.8, -3.6],
-    [0.8, -5.8],
-  ],
 }
 
 /** Generate rich, context-aware animal dialogue reacting to weather, time, fire color, gear & bond */
@@ -425,6 +400,10 @@ export function generateVisitorDialogue(params: {
       '남극 밤하늘의 오로라는 우리가 리듬에 맞춰 호응할수록 더 크고 선명한 에메랄드 커튼으로 춤춘대 🌌',
       '빙하 바다에서 건진 반짝이는 은빛 생선이 내 최애야! 보면 저절로 펭귄 댄스가 나와 🐟',
     ],
+    canyon: [
+      '절벽 끝에서 크게 외치면 건너편 벽이 대답해 줘. 되돌아오는 소리에 맞춰 또 외치면 계속 이어져 📣',
+      '콘도르는 날갯짓을 거의 안 해. 절벽을 타고 오르는 더운 바람에 몸을 맡기는 거래 🪶',
+    ],
     space: [
       '하늘의 푸른 지구엔 지금도 수많은 사람들이 각자의 작은 불빛을 켜고 쉬고 있대. 그래서 지구가 저렇게 따뜻하게 빛나나 봐 🌍',
       '내가 가장 아끼는 간식은 달빛 별떡이야! 한 번 던져주면 저중력 점프로 단숨에 달려갈게 🌕',
@@ -432,618 +411,6 @@ export function generateVisitorDialogue(params: {
   }
   const pool = secretsByBiome[biomeId] ?? secretsByBiome.mountain
   return pool[bondLevel >= 3 ? 0 : 1]
-}
-
-interface AnimalRig {
-  root: THREE.Group
-  bodyGroup: THREE.Group
-  headGroup: THREE.Group
-  tailGroup: THREE.Object3D | null
-  wings: [THREE.Object3D, THREE.Object3D] | null
-  halo: THREE.Object3D | null
-  limbs: THREE.Object3D[]
-  marker: THREE.Object3D
-  isHopper: boolean
-  baseBodyY: number
-}
-
-function addCuteEyes(
-  parent: THREE.Object3D,
-  xOffset: number,
-  y: number,
-  z: number,
-  radius = 0.026
-): void {
-  const eyeMat = new THREE.MeshBasicMaterial({ color: '#1b1715' })
-  const gleamMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-  const blushMat = new THREE.MeshStandardMaterial({
-    color: '#f2939c',
-    roughness: 0.82,
-    transparent: true,
-    opacity: 0.65,
-  })
-  for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(radius, 10, 8), eyeMat)
-    eye.position.set(side * xOffset, y, z)
-    const gleam = new THREE.Mesh(new THREE.SphereGeometry(radius * 0.4, 6, 6), gleamMat)
-    gleam.position.set(side * xOffset + 0.006, y + radius * 0.36, z + radius * 0.72)
-    const cheek = new THREE.Mesh(new THREE.SphereGeometry(radius * 1.15, 8, 6), blushMat)
-    cheek.scale.set(1.2, 0.65, 0.35)
-    cheek.position.set(side * (xOffset + radius * 1.25), y - radius * 1.35, z - radius * 0.25)
-    parent.add(eye, gleam, cheek)
-  }
-}
-
-function buildVisitorRig(biomeId: string): AnimalRig {
-  const root = new THREE.Group()
-  const bodyGroup = new THREE.Group()
-  const headGroup = new THREE.Group()
-  let tailGroup: THREE.Object3D | null = null
-  let wings: [THREE.Object3D, THREE.Object3D] | null = null
-  let halo: THREE.Object3D | null = null
-  const limbs: THREE.Object3D[] = []
-  let isHopper = false
-  let baseBodyY = 0
-
-  // Soft contact shadow disc on ground so animal feels firmly grounded
-  const shadowDisc = contactShadow(0.55, 0.55, 0.45)
-  root.add(shadowDisc)
-
-  if (biomeId === 'mountain') {
-    // Adorable Red Fox (토리) with pink inner ears & forest camp bandana
-    const orange = new THREE.MeshStandardMaterial({ color: '#d9824a', roughness: 0.82 })
-    const cream = new THREE.MeshStandardMaterial({ color: '#f9eedb', roughness: 0.86 })
-    const pinkInner = new THREE.MeshStandardMaterial({ color: '#f5b3b8', roughness: 0.82 })
-    const bandanaMat = new THREE.MeshStandardMaterial({ color: '#397358', roughness: 0.84 })
-    const dark = new THREE.MeshStandardMaterial({ color: '#2b221e', roughness: 0.8 })
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.22, 0.44, 10, 22), orange)
-    body.rotation.x = Math.PI / 2
-    body.position.set(0, 0.36, 0)
-    body.castShadow = true
-    const chest = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 14), cream)
-    chest.position.set(0, 0.34, 0.23)
-    const bandana = new THREE.Mesh(new THREE.TorusGeometry(0.165, 0.036, 10, 28), bandanaMat)
-    bandana.rotation.x = Math.PI / 2 + 0.28
-    bandana.position.set(0, 0.44, 0.25)
-    bodyGroup.add(body, chest, bandana)
-
-    headGroup.position.set(0, 0.56, 0.34)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 20, 14), orange)
-    head.castShadow = true
-    const snout = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 18), cream)
-    snout.rotation.x = Math.PI / 2
-    snout.position.set(0, -0.04, 0.21)
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.032, 20, 14), dark)
-    nose.position.set(0, -0.03, 0.34)
-    for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.24, 18), orange)
-      ear.position.set(sx * 0.12, 0.23, -0.02)
-      ear.rotation.z = sx * -0.15
-      const earIn = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.16, 18), pinkInner)
-      earIn.position.set(sx * 0.12, 0.22, 0.012)
-      earIn.rotation.z = sx * -0.15
-      headGroup.add(ear, earIn)
-    }
-    headGroup.add(head, snout, nose)
-    addCuteEyes(headGroup, 0.105, 0.045, 0.232, 0.034)
-    bodyGroup.add(headGroup)
-
-    const tail = new THREE.Group()
-    tail.position.set(0, 0.38, -0.3)
-    const tailBase = new THREE.Mesh(new THREE.CapsuleGeometry(0.115, 0.34, 10, 22), orange)
-    tailBase.rotation.x = -0.82
-    tailBase.position.set(0, 0.14, -0.18)
-    const tailTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), cream)
-    tailTip.position.set(0, 0.29, -0.35)
-    tail.add(tailBase, tailTip)
-    tailGroup = tail
-    bodyGroup.add(tail)
-
-    for (const [lx, lz] of [
-      [-0.12, 0.19],
-      [0.12, 0.19],
-      [-0.12, -0.19],
-      [0.12, -0.19],
-    ]) {
-      const legPivot = new THREE.Group()
-      legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.26, 18), dark)
-      leg.position.y = -0.13
-      leg.castShadow = true
-      legPivot.add(leg)
-      limbs.push(legPivot)
-      bodyGroup.add(legPivot)
-    }
-    growFur(bodyGroup, [
-      { material: orange, length: 0.042, density: 190 },
-      { material: cream, length: 0.046, density: 180 },
-    ])
-  } else if (biomeId === 'beach') {
-    // Baby Sea Turtle (코코) with sculpted hexagonal shell scutes
-    const shellMat = new THREE.MeshStandardMaterial({ color: '#2b7d64', roughness: 0.65 })
-    const scuteMat = new THREE.MeshStandardMaterial({ color: '#3fa381', roughness: 0.58 })
-    const rimMat = new THREE.MeshStandardMaterial({ color: '#4db38d', roughness: 0.7 })
-    const skinMat = new THREE.MeshStandardMaterial({ color: '#7cc28f', roughness: 0.74 })
-
-    const shell = new THREE.Mesh(
-      new THREE.SphereGeometry(0.37, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.55),
-      shellMat
-    )
-    shell.scale.set(1.0, 0.65, 1.2)
-    shell.position.y = 0.18
-    shell.castShadow = true
-    const shellRim = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.045, 10, 28), rimMat)
-    shellRim.rotation.x = Math.PI / 2
-    shellRim.scale.set(1.0, 1.18, 1.0)
-    shellRim.position.y = 0.18
-    bodyGroup.add(shell, shellRim)
-
-    // Raised hexagonal shell scutes across the dome
-    const scuteCoords: Array<[number, number, number]> = [
-      [0, 0.42, 0],
-      [0, 0.39, 0.2],
-      [0, 0.39, -0.2],
-      [-0.18, 0.36, 0.06],
-      [0.18, 0.36, 0.06],
-    ]
-    for (const [sx, sy, sz] of scuteCoords) {
-      const scute = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.095, 0.035, 6), scuteMat)
-      scute.position.set(sx, sy, sz)
-      bodyGroup.add(scute)
-    }
-
-    // A ring of marginal plates and freckled skin
-    for (let i = 0; i < 14; i++) {
-      const a = (i / 14) * Math.PI * 2
-      const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.066, 0.03, 6), scuteMat)
-      plate.position.set(Math.cos(a) * 0.315, 0.275, Math.sin(a) * 0.378)
-      plate.rotation.set(Math.sin(a) * 0.95, 0, -Math.cos(a) * 0.95)
-      bodyGroup.add(plate)
-    }
-    const freckleMat = new THREE.MeshStandardMaterial({ color: '#4f9a72', roughness: 0.8 })
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4
-      const r = 0.05 + (i % 3) * 0.035
-      const freckle = new THREE.Mesh(new THREE.SphereGeometry(0.018 + (i % 2) * 0.007, 8, 6), freckleMat)
-      freckle.position.set(Math.cos(a) * r, Math.sqrt(0.165 ** 2 - r * r) - 0.006, Math.sin(a) * r - 0.02)
-      freckle.scale.y = 0.4
-      headGroup.add(freckle)
-    }
-
-    headGroup.position.set(0, 0.27, 0.46)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.165, 20, 14), skinMat)
-    head.castShadow = true
-    headGroup.add(head)
-    addCuteEyes(headGroup, 0.08, 0.04, 0.135, 0.025)
-    bodyGroup.add(headGroup)
-
-    for (const [fx, fz, ry] of [
-      [-0.36, 0.18, 0.28],
-      [0.36, 0.18, -0.28],
-      [-0.28, -0.24, 0.45],
-      [0.28, -0.24, -0.45],
-    ]) {
-      const finPivot = new THREE.Group()
-      finPivot.position.set(fx, 0.12, fz)
-      const fin = new THREE.Mesh(new THREE.SphereGeometry(0.17, 24, 14), skinMat)
-      fin.scale.set(1.15, 0.2, 0.55)
-      fin.position.x = Math.sign(fx) * 0.07
-      fin.rotation.y = ry
-      fin.castShadow = true
-      finPivot.add(fin)
-      limbs.push(finPivot)
-      bodyGroup.add(finPivot)
-    }
-  } else if (biomeId === 'sakura') {
-    // Adorable Sakura Baby Fawn (벚꽃 아기 꽃사슴 하나) with spotted coat, velvet antlers & blossom crown!
-    const coat = new THREE.MeshStandardMaterial({ color: '#d89562', roughness: 0.82 })
-    const cream = new THREE.MeshStandardMaterial({ color: '#fbf2e3', roughness: 0.86 })
-    const pink = new THREE.MeshStandardMaterial({ color: '#ffadc9', roughness: 0.65 })
-    const antlerMat = new THREE.MeshStandardMaterial({ color: '#8f6545', roughness: 0.84 })
-    const hoofMat = new THREE.MeshStandardMaterial({ color: '#3b2b22', roughness: 0.72 })
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.48, 10, 22), coat)
-    body.rotation.x = Math.PI / 2
-    body.position.set(0, 0.52, 0)
-    body.castShadow = true
-
-    const belly = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), cream)
-    belly.scale.set(0.92, 0.76, 1.38)
-    belly.position.set(0, 0.46, 0.04)
-
-    const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.135, 0.34, 18), coat)
-    neck.position.set(0, 0.72, 0.24)
-    neck.rotation.x = 0.26
-    neck.castShadow = true
-
-    // Signature cream dappled fawn spots along back
-    const spotCoords: Array<[number, number, number]> = [
-      [-0.12, 0.68, 0.08],
-      [0.13, 0.69, 0.02],
-      [-0.14, 0.67, -0.1],
-      [0.11, 0.68, -0.16],
-      [0.0, 0.72, -0.06],
-      [-0.06, 0.7, -0.22],
-    ]
-    for (const [sx, sy, sz] of spotCoords) {
-      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.036, 20, 14), cream)
-      spot.scale.set(1, 0.45, 1.15)
-      spot.position.set(sx, sy, sz)
-      bodyGroup.add(spot)
-    }
-    bodyGroup.add(body, belly, neck)
-
-    headGroup.position.set(0, 0.9, 0.32)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.185, 20, 14), coat)
-    head.castShadow = true
-    const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.098, 20, 14), cream)
-    muzzle.scale.set(0.92, 0.75, 1.35)
-    muzzle.position.set(0, -0.04, 0.16)
-    const nose = new THREE.Mesh(new THREE.SphereGeometry(0.028, 20, 14), hoofMat)
-    nose.position.set(0, -0.02, 0.275)
-
-    // Graceful oval deer ears with blush-pink interiors + tiny velvet antlers
-    for (const sx of [-1, 1]) {
-      const ear = new THREE.Mesh(new THREE.SphereGeometry(0.085, 20, 14), coat)
-      ear.scale.set(0.55, 1.45, 0.45)
-      ear.position.set(sx * 0.18, 0.14, -0.02)
-      ear.rotation.z = sx * -0.58
-      const earIn = new THREE.Mesh(new THREE.SphereGeometry(0.052, 20, 14), pink)
-      earIn.scale.set(0.45, 1.25, 0.3)
-      earIn.position.set(sx * 0.18, 0.14, 0.015)
-      earIn.rotation.z = sx * -0.58
-
-      const antler = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.022, 0.18, 6), antlerMat)
-      antler.position.set(sx * 0.075, 0.22, 0.01)
-      antler.rotation.z = sx * -0.22
-      const branch = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.014, 0.09, 6), antlerMat)
-      branch.position.set(sx * 0.115, 0.25, 0.02)
-      branch.rotation.z = sx * -0.78
-      headGroup.add(ear, earIn, antler, branch)
-    }
-
-    // Blooming 5-petal sakura flower tucked right on her forehead!
-    const blossomGroup = new THREE.Group()
-    blossomGroup.position.set(0.07, 0.165, 0.085)
-    blossomGroup.rotation.set(0.35, 0.2, -0.2)
-    for (let p = 0; p < 5; p++) {
-      const a = (p / 5) * Math.PI * 2
-      const pet = new THREE.Mesh(new THREE.SphereGeometry(0.036, 20, 14), pink)
-      pet.scale.set(1, 0.45, 1.25)
-      pet.position.set(Math.cos(a) * 0.034, 0, Math.sin(a) * 0.034)
-      blossomGroup.add(pet)
-    }
-    const center = new THREE.Mesh(
-      new THREE.SphereGeometry(0.022, 20, 14),
-      new THREE.MeshBasicMaterial({ color: '#ffe58a' })
-    )
-    blossomGroup.add(center)
-
-    headGroup.add(head, muzzle, nose, blossomGroup)
-    addCuteEyes(headGroup, 0.085, 0.025, 0.155, 0.026)
-    bodyGroup.add(headGroup)
-
-    // Fluffy white fawn tail
-    const tail = new THREE.Group()
-    tail.position.set(0, 0.56, -0.34)
-    const tMesh = new THREE.Mesh(new THREE.SphereGeometry(0.095, 20, 14), cream)
-    tMesh.scale.set(0.85, 1.25, 0.85)
-    tMesh.position.set(0, 0.05, -0.05)
-    tail.add(tMesh)
-    tailGroup = tail
-    bodyGroup.add(tail)
-
-    // Slender fawn legs with polished hooves
-    for (const [lx, lz] of [
-      [-0.11, 0.2],
-      [0.11, 0.2],
-      [-0.11, -0.2],
-      [0.11, -0.2],
-    ]) {
-      const legPivot = new THREE.Group()
-      legPivot.position.set(lx, 0.42, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.03, 0.36, 18), coat)
-      leg.position.y = -0.18
-      leg.castShadow = true
-      const hoof = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.036, 0.07, 18), hoofMat)
-      hoof.position.y = -0.38
-      legPivot.add(leg, hoof)
-      limbs.push(legPivot)
-      bodyGroup.add(legPivot)
-    }
-    growFur(bodyGroup, [
-      { material: coat, length: 0.02, density: 240 },
-      { material: cream, length: 0.024, density: 230 },
-    ])
-  } else if (biomeId === 'cloud-sea') {
-    // Fluffy Cloud Sheep (뭉게) WITH ARTICULATED LUMINOUS 3D ANGEL WINGS & GOLDEN HALO!!
-    isHopper = true
-    baseBodyY = 0.18
-    const wool = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 })
-    const face = new THREE.MeshStandardMaterial({ color: '#f6e2d3', roughness: 0.78 })
-    const horn = new THREE.MeshStandardMaterial({ color: '#f2c86b', roughness: 0.38, metalness: 0.25 })
-    const hoof = new THREE.MeshStandardMaterial({ color: '#7a6c64', roughness: 0.85 })
-    const wingFeatherMat = new THREE.MeshStandardMaterial({
-      color: '#fffef8',
-      emissive: '#fff1c9',
-      emissiveIntensity: 0.42,
-      roughness: 0.42,
-    })
-    const haloMat = new THREE.MeshStandardMaterial({
-      color: '#ffe585',
-      emissive: '#ffd24c',
-      emissiveIntensity: 1.65,
-      roughness: 0.18,
-      metalness: 0.72,
-    })
-
-    for (const [x, y, z, r] of [
-      [0, 0.5, 0, 0.35],
-      [-0.19, 0.52, -0.12, 0.25],
-      [0.19, 0.52, -0.12, 0.25],
-      [0, 0.58, -0.23, 0.26],
-      [0, 0.63, 0.12, 0.25],
-    ]) {
-      const p = new THREE.Mesh(new THREE.SphereGeometry(r, 14, 12), wool)
-      p.position.set(x, y, z)
-      p.castShadow = true
-      bodyGroup.add(p)
-    }
-
-    // Cute sky-blue ribbon collar + golden neck bell
-    const collar = new THREE.Mesh(
-      new THREE.TorusGeometry(0.18, 0.025, 10, 28),
-      new THREE.MeshStandardMaterial({ color: '#8ad4ff', roughness: 0.6 })
-    )
-    collar.rotation.x = Math.PI / 2 + 0.25
-    collar.position.set(0, 0.5, 0.26)
-    const bell = new THREE.Mesh(new THREE.SphereGeometry(0.045, 20, 14), horn)
-    bell.position.set(0, 0.42, 0.38)
-    bodyGroup.add(collar, bell)
-
-    // ARTICULATED FEATHERED 3D ANGEL WINGS (5 sculpted layered plumes per wing!)
-    const buildAngelWing = (side: number) => {
-      const pivot = new THREE.Group()
-      pivot.position.set(side * 0.26, 0.64, -0.02)
-
-      // Upper arch shoulder pad
-      const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.11, 20, 14), wingFeatherMat)
-      shoulder.scale.set(1.2, 0.65, 0.8)
-      shoulder.position.set(side * 0.08, 0.04, 0)
-      pivot.add(shoulder)
-
-      // 5 tiered swept angel wing feathers fanning gracefully outward and slightly back
-      const featherSpecs = [
-        { len: 0.52, w: 0.088, x: 0.34, y: 0.19, z: -0.08, rz: 0.36, ry: -0.24 },
-        { len: 0.47, w: 0.082, x: 0.32, y: 0.1, z: -0.11, rz: 0.14, ry: -0.28 },
-        { len: 0.4, w: 0.076, x: 0.28, y: 0.01, z: -0.14, rz: -0.08, ry: -0.32 },
-        { len: 0.32, w: 0.07, x: 0.22, y: -0.07, z: -0.15, rz: -0.3, ry: -0.34 },
-        { len: 0.24, w: 0.062, x: 0.15, y: -0.12, z: -0.14, rz: -0.5, ry: -0.32 },
-      ]
-      for (const f of featherSpecs) {
-        const plume = new THREE.Mesh(new THREE.CapsuleGeometry(f.w * 0.52, f.len, 6, 10), wingFeatherMat)
-        plume.scale.set(1.0, 1.0, 0.32)
-        plume.position.set(side * f.x, f.y, f.z)
-        plume.rotation.z = side * (Math.PI / 2 - f.rz)
-        plume.rotation.y = side * f.ry
-        plume.castShadow = true
-        pivot.add(plume)
-      }
-      return pivot
-    }
-
-    const wingL = buildAngelWing(-1)
-    const wingR = buildAngelWing(1)
-    wings = [wingL, wingR]
-    bodyGroup.add(wingL, wingR)
-
-    headGroup.position.set(0, 0.58, 0.36)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), face)
-    const woolBang = new THREE.Mesh(new THREE.SphereGeometry(0.13, 20, 14), wool)
-    woolBang.position.set(0, 0.16, 0.06)
-    const hL = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 18), horn)
-    hL.position.set(-0.11, 0.2, -0.01)
-    hL.rotation.z = 0.32
-    const hR = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.17, 18), horn)
-    hR.position.set(0.11, 0.2, -0.01)
-    hR.rotation.z = -0.32
-
-    // Radiant Floating Golden Angel Halo above Mungge's head!
-    const angelHalo = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.02, 10, 28), haloMat)
-    angelHalo.rotation.x = Math.PI / 2
-    angelHalo.position.set(0, 0.36, -0.01)
-    halo = angelHalo
-
-    headGroup.add(head, woolBang, hL, hR, angelHalo)
-    addCuteEyes(headGroup, 0.085, 0.03, 0.17, 0.026)
-    bodyGroup.add(headGroup)
-
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.12, 20, 14), wool)
-    fluffyTail.position.set(0, 0.48, -0.44)
-    tailGroup = fluffyTail
-    bodyGroup.add(fluffyTail)
-
-    for (const [lx, lz] of [
-      [-0.14, 0.16],
-      [0.14, 0.16],
-      [-0.14, -0.16],
-      [0.14, -0.16],
-    ]) {
-      const legPivot = new THREE.Group()
-      legPivot.position.set(lx, 0.26, lz)
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.04, 0.24, 18), hoof)
-      leg.position.y = -0.12
-      legPivot.add(leg)
-      limbs.push(legPivot)
-      bodyGroup.add(legPivot)
-    }
-    growFur(bodyGroup, [{ material: wool, length: 0.075, density: 105, curl: 1 }])
-  } else if (biomeId === 'antarctica') {
-    // Curious Baby Emperor Penguin (포포) with golden ear patches & cozy knit scarf tail
-    const dark = new THREE.MeshStandardMaterial({ color: '#273547', roughness: 0.76 })
-    const white = new THREE.MeshStandardMaterial({ color: '#f8fcff', roughness: 0.78 })
-    const goldPatch = new THREE.MeshStandardMaterial({ color: '#f6c85e', roughness: 0.65 })
-    const beak = new THREE.MeshStandardMaterial({ color: '#f59c42', roughness: 0.56 })
-    const scarf = new THREE.MeshStandardMaterial({ color: '#e0584a', roughness: 0.82 })
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.25, 0.4, 10, 22), dark)
-    body.position.y = 0.44
-    body.castShadow = true
-    const belly = new THREE.Mesh(new THREE.CapsuleGeometry(0.19, 0.32, 10, 22), white)
-    belly.position.set(0, 0.43, 0.12)
-    const cozyScarf = new THREE.Mesh(new THREE.TorusGeometry(0.195, 0.052, 10, 28), scarf)
-    cozyScarf.rotation.x = Math.PI / 2
-    cozyScarf.position.y = 0.62
-    const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.24, 0.032), scarf)
-    scarfTail.position.set(0.13, 0.5, 0.18)
-    scarfTail.rotation.z = -0.2
-    bodyGroup.add(body, belly, cozyScarf, scarfTail)
-
-    headGroup.position.set(0, 0.76, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.2, 20, 14), dark)
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.17, 18), beak)
-    nose.rotation.x = Math.PI / 2
-    nose.position.set(0, -0.02, 0.24)
-    for (const sx of [-1, 1]) {
-      const earPatch = new THREE.Mesh(new THREE.SphereGeometry(0.058, 20, 14), goldPatch)
-      earPatch.scale.set(0.55, 1.1, 0.9)
-      earPatch.position.set(sx * 0.175, -0.02, 0.05)
-      headGroup.add(earPatch)
-    }
-    headGroup.add(head, nose)
-    addCuteEyes(headGroup, 0.085, 0.04, 0.175, 0.025)
-    bodyGroup.add(headGroup)
-
-    for (const side of [-1, 1]) {
-      const wingPivot = new THREE.Group()
-      wingPivot.position.set(side * 0.24, 0.54, 0)
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.34, 0.14), dark)
-      wing.position.y = -0.14
-      wing.rotation.z = side * 0.22
-      wingPivot.add(wing)
-      limbs.push(wingPivot)
-      bodyGroup.add(wingPivot)
-
-      const footPivot = new THREE.Group()
-      footPivot.position.set(side * 0.11, 0.08, 0.05)
-      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.045, 0.18), beak)
-      footPivot.add(foot)
-      limbs.push(footPivot)
-      bodyGroup.add(footPivot)
-    }
-    growFur(bodyGroup, [
-      { material: dark, length: 0.014, density: 260 },
-      { material: white, length: 0.016, density: 250 },
-    ])
-  } else {
-    // Adorable Astronaut Moon Rabbit (달토끼 루나) with golden chest star emblem & glossy visor
-    isHopper = true
-    baseBodyY = 0.1
-    const fur = new THREE.MeshStandardMaterial({ color: '#f9fbff', roughness: 0.74 })
-    const pinkEar = new THREE.MeshStandardMaterial({ color: '#f5b5c5', roughness: 0.78 })
-    const suit = new THREE.MeshStandardMaterial({ color: '#42608a', roughness: 0.52, metalness: 0.18 })
-    const starBadgeMat = new THREE.MeshStandardMaterial({
-      color: '#ffe585',
-      emissive: '#ffd24c',
-      emissiveIntensity: 1.2,
-    })
-    const collar = new THREE.MeshStandardMaterial({
-      color: '#5ce8e0',
-      emissive: '#3cd6ce',
-      emissiveIntensity: 1.5,
-    })
-    const glass = new THREE.MeshStandardMaterial({
-      color: '#bfe8ff',
-      transparent: true,
-      opacity: 0.26,
-      roughness: 0.06,
-      metalness: 0.32,
-    })
-
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.21, 0.34, 10, 22), suit)
-    body.position.y = 0.44
-    body.castShadow = true
-    const starBadge = new THREE.Mesh(new THREE.OctahedronGeometry(0.052, 0), starBadgeMat)
-    starBadge.position.set(0, 0.48, 0.21)
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.035, 10, 28), collar)
-    ring.rotation.x = Math.PI / 2
-    ring.position.y = 0.64
-    const fluffyTail = new THREE.Mesh(new THREE.SphereGeometry(0.115, 20, 14), fur)
-    fluffyTail.position.set(0, 0.36, -0.24)
-    tailGroup = fluffyTail
-    bodyGroup.add(body, starBadge, ring, fluffyTail)
-
-    headGroup.position.set(0, 0.84, 0)
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 20, 14), fur)
-    const earL = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 10, 22), fur)
-    earL.position.set(-0.085, 0.3, 0)
-    earL.rotation.z = 0.16
-    const earR = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.28, 10, 22), fur)
-    earR.position.set(0.085, 0.3, 0)
-    earR.rotation.z = -0.16
-    const innerL = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 10, 22), pinkEar)
-    innerL.position.set(-0.085, 0.3, 0.032)
-    innerL.rotation.z = 0.16
-    const innerR = new THREE.Mesh(new THREE.CapsuleGeometry(0.025, 0.2, 10, 22), pinkEar)
-    innerR.position.set(0.085, 0.3, 0.032)
-    innerR.rotation.z = -0.16
-    const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 14), glass)
-    helmet.position.set(0, 0.1, 0)
-    headGroup.add(head, earL, earR, innerL, innerR, helmet)
-    addCuteEyes(headGroup, 0.075, 0.02, 0.165, 0.024)
-    bodyGroup.add(headGroup)
-
-    for (const side of [-1, 1]) {
-      const footPivot = new THREE.Group()
-      footPivot.position.set(side * 0.11, 0.16, 0.02)
-      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.055, 0.12, 10, 22), fur)
-      foot.rotation.x = Math.PI / 2
-      foot.position.y = -0.08
-      footPivot.add(foot)
-      limbs.push(footPivot)
-      bodyGroup.add(footPivot)
-    }
-    growFur(bodyGroup, [{ material: fur, length: 0.028, density: 220 }])
-  }
-
-  root.add(bodyGroup)
-
-  // Forgiving invisible hit sphere so clicking/tapping moving animals feels effortless on desktop & mobile
-  const hitSphere = new THREE.Mesh(
-    new THREE.SphereGeometry(0.95, 20, 14),
-    // Hit-testing ignores this flag; the GPU doesn't
-    new THREE.MeshBasicMaterial({ visible: false })
-  )
-  hitSphere.position.y = 0.65
-  hitSphere.name = 'visitor_hitbox'
-  root.add(hitSphere)
-
-  // Subtle floating warm beacon diamond above visitor
-  const marker = new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.095, 0),
-    new THREE.MeshBasicMaterial({ color: '#ffe699', transparent: true, opacity: 0.82 })
-  )
-  marker.name = 'visitor_marker'
-  marker.position.y = 1.56
-  root.add(marker)
-
-  root.traverse((obj) => {
-    obj.userData.visitorId = biomeId
-  })
-
-  return {
-    root,
-    bodyGroup,
-    headGroup,
-    tailGroup,
-    wings,
-    halo,
-    limbs,
-    marker,
-    isHopper,
-    baseBodyY,
-  }
 }
 
 function buildSnackMesh(snackId: SnackId): THREE.Group {
@@ -1130,7 +497,7 @@ interface TossedSnackState {
 
 type AnimalAIState =
   | 'patrol'
-  | 'patrol_pause'
+  | 'visit'
   | 'chasing_food'
   | 'eating'
   | 'celebrating'
@@ -1175,24 +542,56 @@ export interface VisitorUpdateParams {
   onStatusChange: (label: string) => void
 }
 
+type Errand = 'sniff' | 'warm' | 'nap' | 'gaze'
+
+/** Somewhere worth going, what to look at there, and what to do about it. */
+interface Interest {
+  x: number
+  z: number
+  face: { x: number; z: number }
+  errand: Errand
+  label: string
+}
+
+const GEAR_ERRANDS: Partial<Record<GearId, [Errand, string]>> = {
+  tent: ['nap', '텐트 앞에서 꾸벅꾸벅 조는 중 💤'],
+  firepit: ['warm', '모닥불을 쬐는 중 🔥'],
+  chair: ['sniff', '의자 냄새를 맡아보는 중 🐾'],
+  table: ['sniff', '식탁 위를 궁금해하는 중 👀'],
+  lantern: ['gaze', '랜턴 불빛을 바라보는 중 ✨'],
+  tarp: ['nap', '타프 그늘에서 쉬는 중 ⛱️'],
+  garland: ['gaze', '반짝이는 알전구를 올려다보는 중 ✨'],
+  guitar: ['sniff', '기타를 톡 건드려 보는 중 🎸'],
+  telescope: ['sniff', '망원경을 들여다보려는 중 🔭'],
+  hammock: ['sniff', '흔들리는 해먹이 신기한 중 👀'],
+}
+
+const PACE: Record<string, number> = { beach: 0.5, antarctica: 0.62, space: 1.7, 'cloud-sea': 1.0, sakura: 1.15, canyon: 1.2 }
+
 export class BiomeVisitorSystem {
   private readonly scene: THREE.Scene
   private readonly raycaster = new THREE.Raycaster()
-  private rig: AnimalRig | null = null
+  private readonly field = new PathField()
+  private body: AnimalBody | null = null
   private currentBiomeId = ''
   private aiState: AnimalAIState = 'patrol'
   private arrivedNotified = false
   private arrivalTimer = 0
-
-  private patrolIndex = 0
-  private pauseTimer = 0
   private stateTimer = 0
-  private walkCycle = 0
   private restEmoteTimer = 0
   private lastStatusLabel = ''
-  private currentSpeed = 0
+
+  private interests: Interest[] = []
+  private errand: Interest | null = null
+  private lastErrand: Interest | null = null
+  private route: Array<{ x: number; z: number }> = []
+  private routeGoal = { x: 1e6, z: 0 }
+  private routeAge = 0
+  private speed = 0
+  private stuckFor = 0
 
   private readonly currentPos = new THREE.Vector3(5.2, 0, -3.4)
+  private yaw = 0
   private activeSnack: TossedSnackState | null = null
   private readonly emotes: FloatingEmote[] = []
 
@@ -1200,122 +599,119 @@ export class BiomeVisitorSystem {
     this.scene = scene
   }
 
-  public loadForBiome(biomeId: string, getTerrainHeight: (x: number, z: number) => number): void {
+  public loadForBiome(
+    biomeId: string,
+    getTerrainHeight: (x: number, z: number) => number,
+    canWalk: (x: number, z: number) => boolean = () => true
+  ): void {
     this.clear()
     this.currentBiomeId = biomeId
     this.aiState = 'patrol'
     this.arrivedNotified = false
     this.arrivalTimer = 0
-    this.patrolIndex = 1
-    this.pauseTimer = 0
     this.stateTimer = 0
-    this.walkCycle = 0
     this.restEmoteTimer = 0
     this.lastStatusLabel = ''
+    this.errand = null
+    this.route = []
+    this.routeGoal.x = 1e6
 
-    const path = BIOME_PATROL_PATHS[biomeId] ?? BIOME_PATROL_PATHS.mountain
-    const [sx, sz] = path[0]
-    this.currentPos.set(sx, getTerrainHeight(sx, sz), sz)
+    const rig = buildAnimal(biomeId)
+    this.body = new AnimalBody(rig)
+    this.field.setLand(canWalk, rig.girth)
+    this.syncSurroundings([])
+    const at = this.field.nearestOpen(5.4, -3.2) ?? { x: 5.4, z: -3.2 }
+    this.currentPos.set(at.x, getTerrainHeight(at.x, at.z), at.z)
+    rig.root.position.copy(this.currentPos)
+    this.scene.add(rig.root)
+  }
 
-    this.rig = buildVisitorRig(biomeId)
-    this.rig.root.position.copy(this.currentPos)
-    this.scene.add(this.rig.root)
+  /** Tells the animal what now stands in its way, and what there is to be curious about. */
+  public syncSurroundings(items: PlacedGearItem[], extra: Solid[] = []): void {
+    const solids = [...sceneSolids(), ...items.flatMap((i) => gearSolids(i)), ...extra]
+    this.field.setSolids(solids)
+    this.route = []
+    this.routeGoal.x = 1e6
+    this.interests = []
+    for (const it of items) {
+      const spec = GEAR_ERRANDS[it.itemId]
+      if (!spec) continue
+      const reach = Math.max(0, ...gearSolids(it).map((s) => s.r)) + (it.itemId === 'firepit' ? 0.75 : 0.5)
+      // In front of the prop if there is room, else wherever there is
+      const front = it.rotY + (it.itemId === 'tent' ? 0.35 : 0)
+      const at = this.field.nearestOpen(it.x + Math.sin(front) * reach, it.z + Math.cos(front) * reach)
+      if (at && Math.hypot(at.x - it.x, at.z - it.z) < reach + 1.6) this.interests.push({ ...at, face: it, errand: spec[0], label: spec[1] })
+    }
+    // A few quiet places around the edge of camp
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.4
+      const r = 5.6 + (i % 2) * 2.4
+      const at = this.field.nearestOpen(Math.cos(a) * r, Math.sin(a) * r)
+      if (at) this.interests.push({ ...at, face: { x: at.x * 3, z: at.z * 3 }, errand: i % 3 ? 'gaze' : 'sniff', label: i % 3 ? '먼 풍경을 바라보는 중 🌿' : '땅 냄새를 맡는 중 🐾' })
+    }
+    if (this.errand && !this.field.isOpen(this.errand.x, this.errand.z)) this.errand = null
   }
 
   public spawnEmoteBurst(symbol: string, count = 3): void {
     const tex = getEmoteTexture(symbol)
+    const top = (this.body?.rig.headHeight ?? 0.9) + 0.25
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.SpriteMaterial({
-        map: tex,
-        transparent: true,
-        opacity: 1,
-        depthWrite: false,
-      })
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, opacity: 1, depthWrite: false })
       const sprite = new THREE.Sprite(mat)
       const angle = (i / Math.max(1, count)) * Math.PI * 2 + Math.random() * 0.8
       const r = count === 1 ? 0 : 0.26 + Math.random() * 0.16
-      sprite.position.set(
-        this.currentPos.x + Math.cos(angle) * r,
-        this.currentPos.y + 1.15 + Math.random() * 0.25,
-        this.currentPos.z + Math.sin(angle) * r
-      )
+      sprite.position.set(this.currentPos.x + Math.cos(angle) * r, this.currentPos.y + top + Math.random() * 0.25, this.currentPos.z + Math.sin(angle) * r)
       sprite.scale.setScalar(0.42)
       this.scene.add(sprite)
-      this.emotes.push({
-        sprite,
-        velY: 0.65 + Math.random() * 0.35,
-        phase: Math.random() * Math.PI * 2,
-        age: 0,
-        maxAge: 1.55 + Math.random() * 0.45,
-      })
+      this.emotes.push({ sprite, velY: 0.65 + Math.random() * 0.35, phase: Math.random() * Math.PI * 2, age: 0, maxAge: 1.55 + Math.random() * 0.45 })
     }
   }
 
-  public tossSnack(
-    fromPos: THREE.Vector3,
-    snackId: SnackId,
-    getTerrainHeight: (x: number, z: number) => number
-  ): void {
-    if (!this.rig) return
+  public tossSnack(fromPos: THREE.Vector3, snackId: SnackId, getTerrainHeight: (x: number, z: number) => number): void {
+    if (!this.body) return
     this.clearActiveSnack()
-
-    // Land the 3D snack cleanly in front of the animal (between player & animal) so it runs eagerly to eat!
-    const toPlayer = new THREE.Vector3(fromPos.x - this.currentPos.x, 0, fromPos.z - this.currentPos.z)
-    const dist = toPlayer.length()
-    const landX =
-      dist > 2.4
-        ? this.currentPos.x + (toPlayer.x / dist) * 2.1
-        : this.currentPos.x + (Math.random() - 0.5) * 1.4
-    const landZ =
-      dist > 2.4
-        ? this.currentPos.z + (toPlayer.z / dist) * 2.1
-        : this.currentPos.z + (Math.random() - 0.5) * 1.4
-    const landY = getTerrainHeight(landX, landZ)
+    // Falls short of the animal, on ground it can actually reach
+    const dx = fromPos.x - this.currentPos.x
+    const dz = fromPos.z - this.currentPos.z
+    const dist = Math.hypot(dx, dz)
+    const near = dist > 2.4 ? { x: this.currentPos.x + (dx / dist) * 2.1, z: this.currentPos.z + (dz / dist) * 2.1 } : { x: this.currentPos.x + (Math.random() - 0.5) * 1.4, z: this.currentPos.z + (Math.random() - 0.5) * 1.4 }
+    const at = this.field.nearestOpen(near.x, near.z) ?? near
+    const landPos = new THREE.Vector3(at.x, getTerrainHeight(at.x, at.z), at.z)
 
     const mesh = buildSnackMesh(snackId)
     const startPos = new THREE.Vector3(fromPos.x, fromPos.y + 1.15, fromPos.z)
     mesh.position.copy(startPos)
     this.scene.add(mesh)
-
-    this.activeSnack = {
-      mesh,
-      snackId,
-      startPos,
-      landPos: new THREE.Vector3(landX, landY, landZ),
-      flightTime: 0,
-      flightDuration: 0.58,
-      landed: false,
-    }
-
+    this.activeSnack = { mesh, snackId, startPos, landPos, flightTime: 0, flightDuration: 0.58, landed: false }
     this.aiState = 'chasing_food'
     this.stateTimer = 0
     this.spawnEmoteBurst('✨', 2)
   }
 
+  private react(state: 'petted' | 'celebrating', seconds: number): void {
+    if (this.aiState === 'chasing_food' || this.aiState === 'eating') return
+    this.aiState = state
+    this.stateTimer = seconds
+  }
+
   public triggerPetReaction(): void {
-    if (!this.rig) return
-    if (this.aiState !== 'chasing_food' && this.aiState !== 'eating') {
-      this.aiState = 'petted'
-      this.stateTimer = 1.45
-    }
+    if (!this.body) return
+    this.react('petted', 1.6)
     this.spawnEmoteBurst('❤️', 4)
   }
 
   public triggerHappyJump(): void {
-    if (!this.rig) return
-    if (this.aiState !== 'chasing_food' && this.aiState !== 'eating') {
-      this.aiState = 'celebrating'
-      this.stateTimer = 1.4
-    }
+    if (!this.body) return
+    this.react('celebrating', 1.4)
     this.spawnEmoteBurst('✨', 3)
   }
 
   public getPosition(): THREE.Vector3 | null {
-    return this.rig ? this.currentPos.clone() : null
+    return this.body ? this.currentPos.clone() : null
   }
 
   public getFacingYaw(): number {
-    return this.rig ? this.rig.root.rotation.y : 0
+    return this.yaw
   }
 
   public getProfile(): VisitorProfile {
@@ -1323,151 +719,116 @@ export class BiomeVisitorSystem {
   }
 
   public pickVisitorAt(ndc: THREE.Vector2, camera: THREE.Camera): VisitorProfile | null {
-    if (!this.rig) return null
+    if (!this.body) return null
     this.raycaster.setFromCamera(ndc, camera)
-    const hits = this.raycaster.intersectObject(this.rig.root, true)
-    if (hits.length > 0) {
-      return this.getProfile()
-    }
-    return null
+    const box = this.body.rig.root.getObjectByName('visitor_hitbox')
+    return box && this.raycaster.intersectObject(box, false).length ? this.getProfile() : null
   }
 
-  private turnToward(targetX: number, targetZ: number, dt: number, rate = 6.5): void {
-    if (!this.rig) return
-    const targetYaw = Math.atan2(targetX - this.currentPos.x, targetZ - this.currentPos.z)
-    let diff = targetYaw - this.rig.root.rotation.y
-    while (diff > Math.PI) diff -= Math.PI * 2
-    while (diff < -Math.PI) diff += Math.PI * 2
-    this.rig.root.rotation.y += diff * Math.min(1, dt * rate)
+  private face(x: number, z: number, dt: number, rate = 4.5): void {
+    let diff = Math.atan2(x - this.currentPos.x, z - this.currentPos.z) - this.yaw
+    diff = Math.atan2(Math.sin(diff), Math.cos(diff))
+    this.yaw += THREE.MathUtils.clamp(diff * Math.min(1, dt * rate), -dt * 3.6, dt * 3.6)
   }
 
-  private moveToward(
-    targetX: number,
-    targetZ: number,
-    speed: number,
-    dt: number,
-    firePos: THREE.Vector3 | null
-  ): number {
-    const dx = targetX - this.currentPos.x
-    const dz = targetZ - this.currentPos.z
-    const dist = Math.hypot(dx, dz)
-    if (dist < 0.08) return dist
-
-    let dirX = dx / dist
-    let dirZ = dz / dist
-
-    // Gentle firepit obstacle avoidance so animals never walk through burning coals
-    if (firePos) {
-      const fx = this.currentPos.x - firePos.x
-      const fz = this.currentPos.z - firePos.z
-      const fDist = Math.hypot(fx, fz)
-      if (fDist < 1.65 && fDist > 0.01) {
-        const push = (1.65 - fDist) * 1.4
-        dirX += (fx / fDist) * push
-        dirZ += (fz / fDist) * push
-        const n = Math.hypot(dirX, dirZ)
-        if (n > 0.01) {
-          dirX /= n
-          dirZ /= n
-        }
-      }
+  /** Walks a planned way around everything solid. @returns metres still to go, or 0 when there is no way */
+  private walk(to: { x: number; z: number }, pace: number, dt: number, player: THREE.Vector3): number {
+    const p = this.currentPos
+    this.routeAge += dt
+    if (Math.hypot(to.x - this.routeGoal.x, to.z - this.routeGoal.z) > 0.6 || (!this.route.length && this.routeAge > 0.5) || this.routeAge > 4) {
+      this.route = this.field.find(p, to)
+      this.routeGoal = { x: to.x, z: to.z }
+      this.routeAge = 0
+      if (!this.route.length) return 0
     }
-
-    const step = Math.min(dist, speed * dt)
-    this.currentPos.x += dirX * step
-    this.currentPos.z += dirZ * step
-    this.currentSpeed = speed
-    this.turnToward(this.currentPos.x + dirX, this.currentPos.z + dirZ, dt, 7.5)
-    return dist
+    while (this.route.length > 1 && Math.hypot(this.route[0].x - p.x, this.route[0].z - p.z) < 0.32) this.route.shift()
+    const next = this.route[0]
+    if (!next) return 0
+    const left = this.route.reduce((sum, w, i) => sum + Math.hypot(w.x - (i ? this.route[i - 1].x : p.x), w.z - (i ? this.route[i - 1].z : p.z)), 0)
+    let dx = next.x - p.x
+    let dz = next.z - p.z
+    const d = Math.hypot(dx, dz) || 1
+    dx /= d
+    dz /= d
+    // Gives people room, stepping aside rather than through them
+    const px = p.x - player.x
+    const pz = p.z - player.z
+    const pd = Math.hypot(px, pz)
+    if (pd < 1.25 && pd > 0.01) {
+      const away = (1.25 - pd) * 1.6
+      const turn = Math.sign(px * dz - pz * dx) || 1
+      dx += (px / pd) * away + (-pz / pd) * turn * -away * 0.8
+      dz += (pz / pd) * away + (px / pd) * turn * -away * 0.8
+      const n = Math.hypot(dx, dz) || 1
+      dx /= n
+      dz /= n
+    }
+    this.face(p.x + dx, p.z + dz, dt, 6)
+    // Turns toward the way first; the more it still has to turn, the slower it goes
+    const ahead = Math.max(0.12, Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz)
+    const want = pace * ahead * Math.min(1, 0.25 + left * 0.9)
+    this.speed += THREE.MathUtils.clamp(want - this.speed, -dt * 5, dt * 2.8)
+    const step = Math.min(left, this.speed * (this.body?.drive ?? 1) * dt)
+    const before = { x: p.x, z: p.z }
+    const nx = p.x + (dx * 0.65 + Math.sin(this.yaw) * 0.35) * step
+    const nz = p.z + (dz * 0.65 + Math.cos(this.yaw) * 0.35) * step
+    if (this.field.isOpen(nx, nz) || !this.field.isOpen(p.x, p.z)) {
+      p.x = nx
+      p.z = nz
+    } else if (this.field.isOpen(p.x + dx * step, p.z + dz * step)) {
+      p.x += dx * step
+      p.z += dz * step
+    }
+    this.stuckFor = Math.hypot(p.x - before.x, p.z - before.z) < step * 0.2 ? this.stuckFor + dt : 0
+    if (this.stuckFor > 0.8) {
+      this.stuckFor = 0
+      this.routeGoal.x = 1e6
+    }
+    return left
   }
 
   private emitStatus(label: string, onStatusChange: (label: string) => void): void {
-    if (label !== this.lastStatusLabel) {
-      this.lastStatusLabel = label
-      onStatusChange(label)
-    }
+    if (label === this.lastStatusLabel) return
+    this.lastStatusLabel = label
+    onStatusChange(label)
+  }
+
+  private pickErrand(night: boolean): Interest | null {
+    const pool = this.interests.filter((i) => i !== this.lastErrand && (night || i.errand !== 'nap' || Math.random() < 0.4))
+    // Things people brought are more interesting than the edge of the woods
+    const weighted = pool.flatMap((i) => (i.errand === 'gaze' ? [i] : [i, i]))
+    return weighted[Math.floor(Math.random() * weighted.length)] ?? null
   }
 
   public update(params: VisitorUpdateParams): void {
-    const {
-      dt,
-      elapsed,
-      hasEnteredWorld,
-      playerPos,
-      firePos,
-      behaviorMode,
-      getTerrainHeight,
-      onArrive,
-      onEatStart,
-      onEatComplete,
-      onStatusChange,
-    } = params
-
-    // Always animate floating 3D emotion particles
+    const { dt, elapsed, hasEnteredWorld, playerPos, firePos, behaviorMode, getTerrainHeight, onArrive, onEatStart, onEatComplete, onStatusChange } = params
     this.updateEmotes(dt, elapsed)
-
-    if (!this.rig || !hasEnteredWorld) return
+    const { body } = this
+    if (!body) return
+    if (!hasEnteredWorld) {
+      this.settle(body, dt, elapsed, calm(), getTerrainHeight)
+      return
+    }
 
     this.arrivalTimer += dt
     if (!this.arrivedNotified && this.arrivalTimer > 3.5) {
       this.arrivedNotified = true
       onArrive(this.getProfile())
     }
+    this.flySnack(dt)
 
-    // Update flying 3D snack arc
-    if (this.activeSnack && !this.activeSnack.landed) {
-      const s = this.activeSnack
-      s.flightTime += dt
-      const t = Math.min(1, s.flightTime / s.flightDuration)
-      const arcY = Math.sin(t * Math.PI) * 1.65
-      s.mesh.position.lerpVectors(s.startPos, s.landPos, t)
-      s.mesh.position.y += arcY
-      s.mesh.rotation.x += dt * 7
-      s.mesh.rotation.y += dt * 5
-      if (t >= 1) {
-        s.landed = true
-        s.mesh.position.copy(s.landPos)
-        s.mesh.rotation.set(0, 0, 0)
-      }
+    const busy = this.aiState === 'chasing_food' || this.aiState === 'eating' || this.aiState === 'celebrating' || this.aiState === 'petted'
+    if (!busy) {
+      if (behaviorMode !== 'patrol') this.aiState = behaviorMode
+      else if (this.aiState === 'follow' || this.aiState === 'rest') this.aiState = 'patrol'
     }
 
-    // Sync behavior mode changes cleanly when not mid-reaction
-    const isBusyReaction =
-      this.aiState === 'chasing_food' ||
-      this.aiState === 'eating' ||
-      this.aiState === 'celebrating' ||
-      this.aiState === 'petted'
-
-    if (!isBusyReaction) {
-      if (behaviorMode === 'follow' && this.aiState !== 'follow') {
-        this.aiState = 'follow'
-      } else if (behaviorMode === 'rest' && this.aiState !== 'rest') {
-        this.aiState = 'rest'
-      } else if (behaviorMode === 'patrol' && (this.aiState === 'follow' || this.aiState === 'rest')) {
-        this.aiState = 'patrol'
-      }
-    }
-
-    this.currentSpeed = 0
-    const path = BIOME_PATROL_PATHS[this.currentBiomeId] ?? BIOME_PATROL_PATHS.mountain
-    const profile = this.getProfile()
-
-    // Base biome walking speed (sea turtle leisurely, fox & moon rabbit nimble!)
-    const baseSpeed =
-      this.currentBiomeId === 'beach'
-        ? 1.15
-        : this.currentBiomeId === 'antarctica'
-          ? 1.45
-          : this.currentBiomeId === 'space'
-            ? 2.05
-            : 1.75
-
-    // Reset body local transforms before applying state animation
-    let hopY = 0
-    let bodyPitch = 0
-    let bodySpinY = 0
-    let bodyCrouchY = 0
-    let headPitch = 0
+    const mood: Mood = calm()
+    const p = this.currentPos
+    const pace = PACE[this.currentBiomeId] ?? 1.25
+    const toPlayer = Math.hypot(playerPos.x - p.x, playerPos.z - p.z)
+    const eyes = new THREE.Vector3(playerPos.x, playerPos.y + 1.35, playerPos.z)
+    let walked = false
 
     switch (this.aiState) {
       case 'chasing_food': {
@@ -1476,95 +837,94 @@ export class BiomeVisitorSystem {
           this.aiState = behaviorMode
           break
         }
-        const target = this.activeSnack.landPos
-        const dist = this.moveToward(target.x, target.z, baseSpeed * 1.75, dt, firePos)
-        if (dist < 0.45 && this.activeSnack.landed) {
+        const { landPos, landed, snackId } = this.activeSnack
+        mood.gaze = this.activeSnack.mesh.position
+        mood.joy = 0.7
+        const direct = Math.hypot(landPos.x - p.x, landPos.z - p.z)
+        if (direct > 0.5) {
+          this.walk(landPos, pace * 2, dt, playerPos)
+          walked = true
+          // Never leaves a snack that can't be reached: it simply noses closer
+          this.stateTimer += dt
+        }
+        if (landed && (direct <= 0.52 || this.stateTimer > 9)) {
           this.aiState = 'eating'
-          this.stateTimer = 1.65
-          const isFav = this.activeSnack.snackId === profile.favoriteSnack
-          onEatStart(this.activeSnack.snackId, isFav)
+          this.stateTimer = 1.9
+          onEatStart(snackId, snackId === this.getProfile().favoriteSnack)
         }
         break
       }
-
       case 'eating': {
         this.emitStatus('맛있게 먹는 중 🍽️', onStatusChange)
         this.stateTimer -= dt
         if (this.activeSnack) {
-          this.turnToward(this.activeSnack.landPos.x, this.activeSnack.landPos.z, dt, 8)
-          const shrink = Math.max(0.05, this.stateTimer / 1.65)
-          this.activeSnack.mesh.scale.setScalar(shrink)
+          this.face(this.activeSnack.landPos.x, this.activeSnack.landPos.z, dt, 8)
+          this.activeSnack.mesh.scale.setScalar(Math.max(0.05, Math.min(1, this.stateTimer / 1.5)))
         }
-        // Cute rhythmic munching head nod
-        headPitch = 0.42 + Math.sin(elapsed * 16) * 0.16
-        bodyPitch = 0.12
+        mood.sniff = 1
+        mood.chew = 1
         if (this.stateTimer <= 0) {
-          const eatenId = this.activeSnack?.snackId ?? profile.favoriteSnack
-          const isFav = eatenId === profile.favoriteSnack
+          const favorite = this.getProfile().favoriteSnack
+          const eaten = this.activeSnack?.snackId ?? favorite
+          const isFav = eaten === favorite
           this.clearActiveSnack()
           this.aiState = 'celebrating'
           this.stateTimer = isFav ? 1.75 : 1.15
           this.spawnEmoteBurst(isFav ? '⭐' : '❤️', isFav ? 5 : 3)
           if (isFav) this.spawnEmoteBurst('❤️', 3)
-          onEatComplete(eatenId, isFav)
+          onEatComplete(eaten, isFav)
         }
         break
       }
-
       case 'celebrating': {
         this.emitStatus('행복해서 폴짝! ✨', onStatusChange)
         this.stateTimer -= dt
-        const progress = Math.max(0, this.stateTimer)
-        hopY = Math.abs(Math.sin(progress * Math.PI * 2.6)) * 0.62
-        bodySpinY = progress * Math.PI * 2.8
-        this.turnToward(playerPos.x, playerPos.z, dt, 6)
-        if (this.stateTimer <= 0) {
-          this.aiState = behaviorMode
-        }
+        // Real leaps: up and down under gravity, not a sine
+        const t = (Math.max(0, this.stateTimer) % 0.58) / 0.58
+        mood.leap = 4 * t * (1 - t) * (this.currentBiomeId === 'beach' ? 0.08 : this.currentBiomeId === 'space' ? 0.5 : 0.3)
+        mood.joy = 1
+        mood.gaze = eyes
+        this.face(playerPos.x, playerPos.z, dt, 6)
+        if (this.stateTimer <= 0) this.aiState = behaviorMode
         break
       }
-
       case 'petted': {
         this.emitStatus('쓰다듬기 즐기는 중 💛', onStatusChange)
         this.stateTimer -= dt
-        this.turnToward(playerPos.x, playerPos.z, dt, 7)
-        hopY = Math.abs(Math.sin(elapsed * 9)) * 0.12
-        headPitch = -0.14 + Math.sin(elapsed * 10) * 0.08
-        if (this.stateTimer <= 0) {
-          this.aiState = behaviorMode
-        }
+        this.face(playerPos.x, playerPos.z, dt, 5)
+        mood.joy = 0.85
+        mood.sit = 0.6
+        mood.gaze = eyes
+        if (this.stateTimer <= 0) this.aiState = behaviorMode
         break
       }
-
       case 'follow': {
-        const dx = playerPos.x - this.currentPos.x
-        const dz = playerPos.z - this.currentPos.z
-        const dist = Math.hypot(dx, dz)
-        if (dist > 2.35) {
+        if (toPlayer > 2.35) {
           this.emitStatus('나란히 산책 동행 중 🐾', onStatusChange)
-          const catchup = dist > 6 ? baseSpeed * 1.65 : baseSpeed * 1.18
-          this.moveToward(playerPos.x, playerPos.z, catchup, dt, firePos)
+          // Walks beside you, not onto your heels
+          const s = Math.sin(this.yaw)
+          const c = Math.cos(this.yaw)
+          this.walk({ x: playerPos.x + c * 0.9 - s * 0.7, z: playerPos.z - s * 0.9 - c * 0.7 }, toPlayer > 6 ? pace * 2.4 : pace * 1.7, dt, playerPos)
+          walked = true
         } else {
           this.emitStatus('네 곁에서 함께 쉬는 중 💛', onStatusChange)
-          this.turnToward(playerPos.x, playerPos.z, dt, 5)
+          if (toPlayer > 0.4) this.face(playerPos.x, playerPos.z, dt, 3)
+          mood.gaze = eyes
+          mood.sit = 0.8
+          mood.joy = 0.25
         }
         break
       }
-
       case 'rest': {
-        const restTargetX = firePos ? firePos.x + 1.95 : 2.2
-        const restTargetZ = firePos ? firePos.z + 1.15 : 1.6
-        const dist = Math.hypot(restTargetX - this.currentPos.x, restTargetZ - this.currentPos.z)
-        if (dist > 0.45) {
-          this.emitStatus('화로대 옆으로 가는 중 🔥', onStatusChange)
-          this.moveToward(restTargetX, restTargetZ, baseSpeed, dt, firePos)
+        const by = this.interests.find((i) => i.errand === 'warm') ?? this.interests.find((i) => i.errand === 'nap') ?? this.interests[0]
+        if (by && Math.hypot(by.x - p.x, by.z - p.z) > 0.45) {
+          this.emitStatus(firePos ? '화로대 옆으로 가는 중 🔥' : '쉴 곳을 찾아가는 중 🌿', onStatusChange)
+          this.walk(by, pace, dt, playerPos)
+          walked = true
         } else {
-          this.emitStatus('모닥불 옆에서 포근히 휴식 중 💤', onStatusChange)
-          if (firePos) {
-            this.turnToward(firePos.x, firePos.z, dt, 4)
-          }
-          bodyCrouchY = -0.1
-          headPitch = 0.12 + Math.sin(elapsed * 1.5) * 0.05
+          this.emitStatus(firePos ? '모닥불 옆에서 포근히 휴식 중 💤' : '편안하게 엎드려 쉬는 중 💤', onStatusChange)
+          if (by) this.face(by.face.x, by.face.z, dt, 2.4)
+          mood.lie = 1
           this.restEmoteTimer += dt
           if (this.restEmoteTimer > 3.6) {
             this.restEmoteTimer = 0
@@ -1573,104 +933,87 @@ export class BiomeVisitorSystem {
         }
         break
       }
-
-      case 'patrol_pause': {
-        this.emitStatus('캠핑장 풍경 구경 중 🌿', onStatusChange)
-        this.pauseTimer -= dt
-        // Look gently around or toward player if nearby
-        const distToPlayer = Math.hypot(playerPos.x - this.currentPos.x, playerPos.z - this.currentPos.z)
-        if (distToPlayer < 4.5) {
-          this.turnToward(playerPos.x, playerPos.z, dt, 3.5)
-        }
-        headPitch = Math.sin(elapsed * 2.2) * 0.1
-        if (this.pauseTimer <= 0) {
-          this.patrolIndex = (this.patrolIndex + 1) % path.length
+      case 'visit': {
+        const e = this.errand
+        this.stateTimer -= dt
+        if (!e || this.stateTimer <= 0) {
+          this.lastErrand = e
+          this.errand = null
           this.aiState = 'patrol'
+          break
         }
+        this.emitStatus(e.label, onStatusChange)
+        this.face(e.face.x, e.face.z, dt, 2.6)
+        if (toPlayer < 2.6) mood.gaze = eyes
+        else if (e.errand === 'sniff') mood.sniff = 0.55 + 0.45 * Math.sin(elapsed * 0.9)
+        else if (e.errand === 'gaze') mood.gaze = new THREE.Vector3(e.face.x, p.y + 2, e.face.z)
+        if (e.errand === 'warm') mood.sit = 1
+        if (e.errand === 'nap') mood.lie = 1
         break
       }
-
-      case 'patrol':
       default: {
-        this.emitStatus('자율 산책 경로 순회 중 🐾', onStatusChange)
-        const [wx, wz] = path[this.patrolIndex]
-        const dist = this.moveToward(wx, wz, baseSpeed, dt, firePos)
-        if (dist < 0.35) {
-          this.aiState = 'patrol_pause'
-          this.pauseTimer = 2.0 + Math.random() * 2.2
+        this.emitStatus('캠핑장을 둘러보는 중 🐾', onStatusChange)
+        this.errand ??= this.pickErrand(!!firePos)
+        const e = this.errand
+        if (!e) break
+        const left = this.walk(e, pace, dt, playerPos)
+        walked = true
+        if (left < 0.3 || Math.hypot(e.x - p.x, e.z - p.z) < 0.35) {
+          this.aiState = 'visit'
+          this.stateTimer = e.errand === 'nap' || e.errand === 'warm' ? 9 + Math.random() * 7 : 3 + Math.random() * 3.5
         }
-        break
       }
     }
+    if (!walked) this.speed = Math.max(0, this.speed - dt * 5)
+    this.settle(body, dt, elapsed, mood, getTerrainHeight, playerPos)
 
-    // Walking limb stride & species-specific bounce
-    if (this.currentSpeed > 0.1) {
-      this.walkCycle += dt * (4.5 + this.currentSpeed * 2.6)
-      const stride = Math.sin(this.walkCycle) * 0.55
-      this.rig.limbs.forEach((limb, idx) => {
-        limb.rotation.x = idx % 2 === 0 ? stride : -stride
-      })
-      if (this.rig.isHopper) {
-        hopY += Math.abs(Math.sin(this.walkCycle * 0.85)) * (this.currentBiomeId === 'space' ? 0.34 : 0.22)
-      } else if (this.currentBiomeId === 'antarctica') {
-        // Adorable penguin waddle roll!
-        this.rig.bodyGroup.rotation.z = Math.sin(this.walkCycle) * 0.14
-      } else {
-        hopY += Math.abs(Math.sin(this.walkCycle)) * 0.04
-      }
-    } else {
-      this.rig.limbs.forEach((limb) => {
-        limb.rotation.x = THREE.MathUtils.lerp(limb.rotation.x, 0, Math.min(1, dt * 8))
-      })
-      this.rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(
-        this.rig.bodyGroup.rotation.z,
-        0,
-        Math.min(1, dt * 8)
-      )
-      if (this.rig.isHopper && this.aiState !== 'rest') {
-        hopY += Math.sin(elapsed * 2.2) * 0.07 + 0.07
-      }
-    }
-
-    const groundY = getTerrainHeight(this.currentPos.x, this.currentPos.z)
-    this.currentPos.y = groundY
-    this.rig.root.position.copy(this.currentPos)
-
-    this.rig.bodyGroup.position.y = this.rig.baseBodyY + hopY + bodyCrouchY
-    this.rig.bodyGroup.rotation.x = THREE.MathUtils.lerp(this.rig.bodyGroup.rotation.x, bodyPitch, Math.min(1, dt * 10))
-    this.rig.bodyGroup.rotation.y = bodySpinY
-    this.rig.headGroup.rotation.x = THREE.MathUtils.lerp(this.rig.headGroup.rotation.x, headPitch, Math.min(1, dt * 10))
-
-    // Expressive tail wag (faster when happy/petted/chasing food)
-    if (this.rig.tailGroup) {
-      const wagSpeed = this.aiState === 'petted' || this.aiState === 'celebrating' ? 14 : 6.2
-      const wagAmp = this.aiState === 'petted' || this.aiState === 'celebrating' ? 0.52 : 0.28
-      this.rig.tailGroup.rotation.y = Math.sin(elapsed * wagSpeed) * wagAmp
-    }
-
-    // Graceful articulated 3D Angel Wing flapping & floating golden Halo (Cloud Sheep Mungge!)
-    if (this.rig.wings) {
-      const [wingL, wingR] = this.rig.wings
-      const excited =
-        this.aiState === 'celebrating' || this.aiState === 'petted' || this.aiState === 'chasing_food'
-      const flapFreq = excited ? 11.5 : this.currentSpeed > 0.1 ? 5.6 : 3.2
-      const flapAmp = excited ? 0.44 : this.currentSpeed > 0.1 ? 0.28 : 0.16
-      const flap = Math.sin(elapsed * flapFreq) * flapAmp + 0.14
-      wingL.rotation.z = -flap
-      wingR.rotation.z = flap
-      wingL.rotation.y = Math.cos(elapsed * flapFreq) * 0.12 + 0.12
-      wingR.rotation.y = -Math.cos(elapsed * flapFreq) * 0.12 - 0.12
-    }
-    if (this.rig.halo) {
-      this.rig.halo.position.y = 0.36 + Math.sin(elapsed * 2.8) * 0.032
-      this.rig.halo.rotation.z = Math.sin(elapsed * 1.4) * 0.08
-    }
-
-    // Subtle floating marker above animal
-    this.rig.marker.position.y = 1.56 + hopY * 0.5 + Math.sin(elapsed * 3.1) * 0.08
-    this.rig.marker.rotation.y = elapsed * 1.6
+    const { marker, headHeight } = body.rig
+    marker.position.y = headHeight + 0.62 + mood.leap * 0.5 + Math.sin(elapsed * 3.1) * 0.06
+    marker.rotation.y = elapsed * 1.6
     // At arm's length the marker would only be in the way
-    this.rig.marker.visible = !params.engaged && this.currentPos.distanceTo(params.playerPos) > 2.6
+    marker.visible = !params.engaged && p.distanceTo(playerPos) > 2.6
+  }
+
+  /** Puts the body where it belongs: outside of anything solid, clear of people, feet on the ground. */
+  private settle(body: AnimalBody, dt: number, elapsed: number, mood: Mood, ground: (x: number, z: number) => number, player?: THREE.Vector3): void {
+    const p = this.currentPos
+    if (player) {
+      const dx = p.x - player.x
+      const dz = p.z - player.z
+      const d = Math.hypot(dx, dz)
+      const room = body.rig.girth + 0.3
+      if (d < room && d > 0.001) {
+        const k = Math.min(1, dt * 6) * (room - d)
+        const nx = p.x + (dx / d) * k
+        const nz = p.z + (dz / d) * k
+        if (this.field.isOpen(nx, nz)) {
+          p.x = nx
+          p.z = nz
+        }
+      }
+    }
+    this.field.resolve(p)
+    p.y = ground(p.x, p.z)
+    const { root } = body.rig
+    root.position.copy(p)
+    root.rotation.y = this.yaw
+    body.update(dt, elapsed, mood, ground)
+  }
+
+  private flySnack(dt: number): void {
+    const s = this.activeSnack
+    if (!s || s.landed) return
+    s.flightTime += dt
+    const t = Math.min(1, s.flightTime / s.flightDuration)
+    s.mesh.position.lerpVectors(s.startPos, s.landPos, t)
+    s.mesh.position.y += Math.sin(t * Math.PI) * 1.65
+    s.mesh.rotation.x += dt * 7
+    s.mesh.rotation.y += dt * 5
+    if (t >= 1) {
+      s.landed = true
+      s.mesh.position.copy(s.landPos)
+      s.mesh.rotation.set(0, 0, 0)
+    }
   }
 
   private updateEmotes(dt: number, elapsed: number): void {
@@ -1707,10 +1050,10 @@ export class BiomeVisitorSystem {
       ;(e.sprite.material as THREE.SpriteMaterial).dispose()
     }
     this.emotes.length = 0
-    if (this.rig) {
-      this.scene.remove(this.rig.root)
-      disposeObjectTree(this.rig.root)
-      this.rig = null
+    if (this.body) {
+      this.scene.remove(this.body.rig.root)
+      disposeObjectTree(this.body.rig.root)
+      this.body = null
     }
   }
 

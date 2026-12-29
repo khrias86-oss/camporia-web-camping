@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Lamp } from '../render/lamps'
 import type { FireColorMode } from '../../store/gameStore'
 import { bindWorldUniforms, worldUniforms } from '../render/worldUniforms'
 
@@ -72,7 +73,7 @@ const BILLBOARD_VERTEX = /* glsl */ `
 /** Flames, embers, smoke and flickering light as one self-contained effect. */
 export class CampfireFx {
   public readonly group = new THREE.Group()
-  public readonly light: THREE.PointLight
+  public readonly light: Lamp
   /** Current blended flame colour, reused by coals and charred logs. */
   public readonly glow = new THREE.Color('#ff8a1f')
   public readonly flicker = { value: 1 }
@@ -91,7 +92,6 @@ export class CampfireFx {
   private readonly lightColor = new THREE.Color(FIRE_PALETTES.natural.light)
   private readonly target = new THREE.Color()
   private burst = 0
-  private shadowFrame = 0
   private lastSeq = -1
   private power = 0
 
@@ -131,16 +131,9 @@ export class CampfireFx {
     this.sparkMat = this.buildSparks()
     this.smokeMat = this.buildSmoke()
 
-    this.light = new THREE.PointLight('#ff8f3c', 0, 17, 1.7)
+    this.light = new Lamp('#ff8f3c', 0, 17, 1.7)
     this.light.position.set(0, 0.78, 0)
-    this.light.castShadow = true
-    // A point light redraws the scene six times for its shadow, so refresh it on every fourth frame only
-    this.light.shadow.autoUpdate = false
-    this.light.shadow.needsUpdate = true
-    this.light.shadow.mapSize.set(512, 512)
-    this.light.shadow.bias = -0.004
-    this.light.shadow.normalBias = 0.05
-    this.light.shadow.radius = 3
+    this.light.hero = true
     this.group.add(this.light)
   }
 
@@ -262,7 +255,6 @@ export class CampfireFx {
     elapsed: number,
     s: { level: number; mode: FireColorMode; burstSeq: number; nightFactor: number }
   ): void {
-    if (this.shadowFrame++ % 4 === 0 && this.power > 0.02) this.light.shadow.needsUpdate = true
     if (this.lastSeq < 0) this.lastSeq = s.burstSeq
     if (s.burstSeq !== this.lastSeq) {
       this.lastSeq = s.burstSeq

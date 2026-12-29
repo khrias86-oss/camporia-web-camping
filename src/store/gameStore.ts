@@ -212,6 +212,8 @@ interface PersistedData {
   audioVolumes: AudioVolumes
   /** Absent until the player has chosen one. */
   quality?: GraphicsQuality
+  /** Absent until the player has chosen. */
+  motionBlur?: boolean
   discoveredConstellations: string[]
   biomeBestScores: Record<string, number>
   animalBonds: Record<string, number>
@@ -278,6 +280,7 @@ function loadPersisted(): Partial<PersistedData> {
     journal: sanitizeJournal(d.journal),
     audioVolumes: sanitizeVolumes(d.audioVolumes),
     quality: sanitizeQuality(d.quality),
+    motionBlur: typeof d.motionBlur === 'boolean' ? d.motionBlur : undefined,
     discoveredConstellations: strings(d.discoveredConstellations),
     biomeBestScores: numberMap(d.biomeBestScores, 0),
     animalBonds: numberMap(d.animalBonds, 0, 100),
@@ -341,6 +344,7 @@ export interface GameState {
   seatedChairId: string | null
   restingTentId: string | null
   headBobEnabled: boolean
+  motionBlurEnabled: boolean
   zenAutoOrbit: boolean
 
   hour: number
@@ -505,6 +509,7 @@ export interface GameState {
   toggleDockCollapsed: () => void
   setQuality: (quality: GraphicsQuality) => void
   setHeadBobEnabled: (enabled: boolean) => void
+  setMotionBlurEnabled: (enabled: boolean) => void
   setFps: (fps: number) => void
   setGraphicsNotice: (notice: GameState['graphicsNotice']) => void
   showToast: (message: string) => void
@@ -520,6 +525,7 @@ function persistSnapshot(state: GameState): void {
     journal: state.journal.slice(0, 24),
     audioVolumes: state.audioVolumes,
     quality: state.chosenQuality,
+    motionBlur: state.motionBlurEnabled,
     discoveredConstellations: state.discoveredConstellations,
     biomeBestScores: state.biomeBestScores,
     animalBonds: state.animalBonds,
@@ -572,6 +578,8 @@ export const useGameStore = create<GameState>((set, get) => ({
   seatedChairId: null,
   restingTentId: null,
   headBobEnabled: false,
+  // Anyone who asked their device for less motion gets none of this either
+  motionBlurEnabled: initialPersisted.motionBlur ?? !(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches),
   zenAutoOrbit: false,
 
   hour: TUNING.time.defaultHour,
@@ -1258,6 +1266,11 @@ export const useGameStore = create<GameState>((set, get) => ({
     })
   },
   setHeadBobEnabled: (headBobEnabled) => set({ headBobEnabled }),
+  setMotionBlurEnabled: (motionBlurEnabled) =>
+    set((s) => {
+      persistSnapshot({ ...s, motionBlurEnabled })
+      return { motionBlurEnabled }
+    }),
   setFps: (fps) => set({ fps }),
   setGraphicsNotice: (graphicsNotice) => set({ graphicsNotice }),
 

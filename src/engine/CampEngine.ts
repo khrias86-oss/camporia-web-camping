@@ -21,6 +21,7 @@ import { emitCampEvent } from '../game/campEvents'
 import { levelForWarmth } from '../game/levels'
 import { useProgressStore } from '../store/progressStore'
 import { gearBlocksStep, planRoute } from './navigation'
+import { blocksStep, clearSolids, sceneBlocksStep, type Solid } from './solids'
 import { SkyEventDirector } from './SkyEventDirector'
 import { Footprints } from './fx/Footprints'
 import { PlayerController } from './PlayerController'
@@ -33,6 +34,8 @@ import { recordError, setDiagnosticFact } from '../diagnostics/errorLog'
 import { ActivityDirector, type DirectorFrame } from './play/ActivityDirector'
 import { setFurDetail } from './render/fur'
 import { splitInstances } from './render/splitInstances'
+import { LampPool } from './render/lamps'
+import { NO_MIRROR_LAYER, PlanarReflector } from './render/PlanarReflector'
 import { QualityGovernor } from './render/QualityGovernor'
 
 /** Activities that own the whole screen: tapping the world must not walk away from them. */
@@ -52,6 +55,10 @@ export class CampEngine {
   private readonly atmosphere: AtmosphereSystem
   private readonly player: PlayerController
   private readonly footprints = new Footprints()
+  private readonly lampPool: LampPool
+  private readonly mirror = new PlanarReflector()
+  private gearReady = false
+  private souvenirs: Solid[] = []
   private readonly skyEvents = new SkyEventDirector((kind) => {
     useProgressStore.getState().setSkyEvent(kind)
     if (kind === 'rainbow') {
@@ -132,6 +139,7 @@ export class CampEngine {
     this.cameraRig = new CameraRig(container.clientWidth / Math.max(1, container.clientHeight))
     // Add camera to scene so 1st-person handheld viewmodel props render cleanly
     this.scene.add(this.cameraRig.camera)
+    this.cameraRig.camera.layers.enable(NO_MIRROR_LAYER)
 
     this.post = new PostPipeline(
       this.renderer,
@@ -143,6 +151,7 @@ export class CampEngine {
     this.scene.add(this.footprints.mesh)
 
     this.atmosphere = new AtmosphereSystem(this.scene)
+    this.lampPool = new LampPool(this.scene)
     this.player = new PlayerController(this.scene)
     this.unpack = new UnpackSystem(this.scene)
     this.visitor = new BiomeVisitorSystem(this.scene)
@@ -161,7 +170,7 @@ export class CampEngine {
       games: this.worldGames,
       audio: this.audio,
       petAnimal: () => void this.petAnimal(),
-      throwPebble: (accuracy, aim) => this.worldGames.launchPebbleSkip(accuracy, this.worldCallbacks, aim),
+      throwPebble: (accuracy, aim) => this.throwPebble(accuracy, aim),
     })
     this.light = {
       sunDirection: this.atmosphere.sunDirection,
@@ -169,6 +178,14 @@ export class CampEngine {
       nightFactor: 0,
       elapsed: 0,
       sunClarity: 1,
+      sunShadow: this.atmosphere.sunShadow,
+      skyColor: worldUniforms.uSkyHorizon.value,
+      mist: 0,
+      floorY: 0,
+      lamps: [],
+      motionBlur: 0,
+      followed: null,
+      dt: 0.016,
       firePos: new THREE.Vector3(0, -50, 0),
       fireHeat: 0,
       focus: 0,
@@ -239,6 +256,7 @@ export class CampEngine {
       minDpr: preset.minDpr,
       samples: preset.msaa,
       enabled: preset.postProcessing,
+      depth: preset.air,
     })
     this.governor.reset()
     this.settledAt = performance.now() + 3000
@@ -252,6 +270,7 @@ export class CampEngine {
   private applyStep(): void {
     const { scale, detail } = this.governor.step
     this.post.setScale(scale)
+    this.post.setAiry(this.governor.step.air)
     setFurDetail(detail)
     this.scaleVegetation()
     setDiagnosticFact('자동 조절 단계', this.governor.level)
@@ -278,6 +297,7 @@ export class CampEngine {
 
     this.activeBiome = BiomeRegistry.get(biomeId)
     this.activeBiomeId = this.activeBiome.id
+    clearSolids()
     this.activeBiomeHandle = this.activeBiome.buildEnvironment(this.scene)
     for (const o of this.scene.children) if (o.name.startsWith('biome_')) splitInstances(o)
 
@@ -288,9 +308,10 @@ export class CampEngine {
     this.atmosphere.loadBiome(this.activeBiome, TUNING.graphics[useGameStore.getState().quality].particleScale)
     this.footprints.setEnabled(this.activeBiome.softGround ?? false)
     this.scaleVegetation()
-    this.visitor.loadForBiome(this.activeBiome.id, heightFn)
+    this.visitor.loadForBiome(this.activeBiome.id, heightFn, (x, z) => this.isOpenGround(x, z))
     this.worldGames.loadForBiome(this.activeBiome.id, heightFn)
 
+    this.post.cut()
     this.settledAt = performance.now() + 3000
     setDiagnosticFact('캠핑장', this.activeBiome.id)
 
@@ -299,11 +320,16 @@ export class CampEngine {
     this.syncGear(existingItems)
     this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
     this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+    this.mirror.adopt(this.scene)
   }
 
   private syncGear(items: PlacedGearItem[]): void {
     this.director.beforeGearSync()
     this.unpack.syncFromStore(items)
+    this.lampPool.gearChanged()
+    this.mirror.sort(this.scene)
+    this.souvenirs = this.worldGames.solids()
+    this.visitor.syncSurroundings(items, this.souvenirs)
     setGearOccluders(items.map((i) => ({ x: i.x, z: i.z, r: GEAR_BY_ID[i.itemId].pressRadius || -1 })))
     if (!items.some((i) => i.itemId === 'firepit')) worldUniforms.uFirePos.value.set(0, -50, 0)
     this.director.afterGearSync()
@@ -357,13 +383,30 @@ export class CampEngine {
     const store = useGameStore.getState()
     this.audio.unlock()
     if (action === 'pebble' && this.worldGames.getPebblePosition()) return
-    if (action === 'pebble') this.worldGames.launchPebbleSkip(value, cb)
+    if ((action === 'pebble' || action === 'cast') && !this.readyToPlay()) return
+    if (action === 'pebble') this.throwPebble(value)
     else if (action === 'cast') this.worldGames.castFishingLine(cb)
     else if (action === 'reel') this.worldGames.reelFishingLine(cb)
     else if (action === 'aurora') this.worldGames.pulseAuroraCrystal(value, cb)
     else if (action === 'snowman') this.worldGames.advanceSnowmanBuild(store.snowmanStep, cb)
     else if (action === 'catch') this.worldGames.catchNextTarget(this.player.position, cb)
     else if (action === 'note') this.worldGames.ringNoteTarget(value, cb)
+  }
+
+  /** Nothing leaves a hand that isn't there: whoever is elsewhere walks over first. */
+  private readyToPlay(): boolean {
+    const mode = useGameStore.getState().activeWorldGame
+    if (!mode || this.worldGames.isAtStage(mode, this.player.position)) return true
+    this.approachWorldGame(mode)
+    useGameStore.getState().showToast(mode === 'fishing' ? '🎣 낚시 자리로 걸어가고 있어요 · 도착하면 던져 보세요' : '🪨 물가로 걸어가고 있어요 · 도착하면 던져 보세요')
+    return false
+  }
+
+  private throwPebble(accuracy: number, aim = 0): void {
+    if (!this.readyToPlay()) return
+    const { position, headingYaw } = this.player
+    const hand = new THREE.Vector3(position.x + Math.cos(headingYaw) * -0.3, position.y + 0.95, position.z + Math.sin(headingYaw) * 0.3)
+    this.worldGames.launchPebbleSkip(accuracy, hand, this.worldCallbacks, aim)
   }
 
   public chooseScenarioOption(choiceId: string): void {
@@ -672,12 +715,19 @@ export class CampEngine {
   private readonly walkHeight = (x: number, z: number): number =>
     this.activeBiome.getWalkHeight ? this.activeBiome.getWalkHeight(x, z) : this.activeBiome.getTerrainHeight(x, z)
 
+  private isOpenGround(x: number, z: number): boolean {
+    const biome = this.activeBiome
+    return biome.canWalkAt ? biome.canWalkAt(x, z) : biome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
+  }
+
   private readonly canStandAt = (x: number, z: number): boolean => {
-    const open = this.activeBiome.canWalkAt
-      ? this.activeBiome.canWalkAt(x, z)
-      : this.activeBiome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16
     const store = useGameStore.getState()
-    return open && !gearBlocksStep(store.biomeGearMap[store.biomeId] ?? [], this.player.position, x, z)
+    return (
+      this.isOpenGround(x, z) &&
+      !sceneBlocksStep(this.player.position, x, z, 0.2) &&
+      !blocksStep(this.souvenirs, this.player.position, x, z) &&
+      !gearBlocksStep(store.biomeGearMap[store.biomeId] ?? [], this.player.position, x, z)
+    )
   }
 
   /** Click-to-move that takes the bridge when water lies in the way. */
@@ -1282,6 +1332,7 @@ export class CampEngine {
     this.measure(real)
     this.advanceClock(dt)
     this.simulate(dt)
+    this.guard('ready', () => this.prepareGear())
     this.guard('story', () => this.offerScenario())
     this.guard('render', () => this.draw())
   }
@@ -1343,7 +1394,7 @@ export class CampEngine {
     const isSeated = store.cameraMode === 'seated' && !!store.seatedChairId
     const seatTransform = isSeated && store.seatedChairId ? this.unpack.getGearWorldTransform(store.seatedChairId) : null
     // The hammock's cloth hangs higher than a chair's sling
-    if (seatTransform && items.find((i) => i.instanceId === store.seatedChairId)?.itemId === 'hammock') seatTransform.pos.y += 0.27
+    if (seatTransform && items.find((i) => i.instanceId === store.seatedChairId)?.itemId === 'hammock') seatTransform.pos.y += 0.2
     const tentTransform =
       store.cameraMode === 'tent_rest' && store.restingTentId ? this.unpack.getGearWorldTransform(store.restingTentId) : null
     const firePos = this.unpack.getFirstFirepitPosition()
@@ -1398,6 +1449,10 @@ export class CampEngine {
       this.worldGames.syncActiveMode(store.activeWorldGame)
       this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
       this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+      if (this.worldGames.solids().length !== this.souvenirs.length) {
+        this.souvenirs = this.worldGames.solids()
+        this.visitor.syncSurroundings(items, this.souvenirs)
+      }
       this.worldGames.update(dt, elapsed, store.kiteHoldActive, this.worldCallbacks)
     })
 
@@ -1482,7 +1537,7 @@ export class CampEngine {
         coffeeReady: store.coffeeReady,
         tentLight: store.tentLight,
         tentRoofOpen: store.tentRoofOpen,
-        tentSettled: store.cameraMode === 'tent_rest' && store.tentPose !== 'door',
+        tentSettled: store.cameraMode === 'tent_rest',
       })
       this.syncNearby(items, animalPos)
     })
@@ -1504,10 +1559,19 @@ export class CampEngine {
       })
     })
 
+    this.guard('lamps', () => this.lampPool.update(dt, this.player.position, [this.player.position, animalPos]))
+
     const { light } = this
     light.nightFactor = this.atmosphere.nightFactor
     light.sunClarity = this.atmosphere.sunClarity
     light.elapsed = elapsed
+    light.dt = dt
+    light.mist = this.atmosphere.mistiness
+    light.floorY = this.player.position.y
+    light.lamps = this.lampPool.shining()
+    // Close-up work deserves a steady picture
+    light.motionBlur = store.motionBlurEnabled && !shot && store.cameraMode !== 'photo' ? 1 : 0
+    light.followed = firstPerson || store.animalFocusMode ? null : this.player.position
     light.focus = THREE.MathUtils.lerp(light.focus, ActivityDirector.focusOf(store), Math.min(1, dt * 2))
     light.fireHeat = firePos ? store.fireLevel / 3 : 0
     if (firePos) light.firePos.set(firePos.x, firePos.y + 0.5, firePos.z)
@@ -1569,6 +1633,13 @@ export class CampEngine {
     }
   }
 
+  /** Fills the bag bit by bit: quickly behind the title, unhurriedly once the camper has arrived. */
+  private prepareGear(): void {
+    if (this.gearReady || this.frameIndex < 20) return
+    if (this.frameIndex % (useGameStore.getState().hasEnteredWorld ? 24 : 5) !== 0) return
+    this.gearReady = !this.unpack.prepareNext((root) => this.post.compile(root))
+  }
+
   private draw(): void {
     // The baked sky already carries the time of day; just keep night interiors cosy
     this.scene.environmentIntensity = 0.62 + this.atmosphere.nightFactor * 0.25
@@ -1580,6 +1651,8 @@ export class CampEngine {
 
     const every = Math.max(TUNING.graphics[useGameStore.getState().quality].shadowEvery, this.governor.step.shadowEvery)
     if (this.frameIndex % every === 0) this.renderer.shadowMap.needsUpdate = true
+    const { mirrorEvery } = TUNING.graphics[useGameStore.getState().quality]
+    this.mirror.update(this.renderer, this.scene, this.cameraRig.camera, mirrorEvery && this.governor.step.mirrorEvery && Math.max(mirrorEvery, this.governor.step.mirrorEvery))
     this.post.render(this.light)
   }
 
@@ -1639,6 +1712,8 @@ export class CampEngine {
     this.atmosphere.dispose()
     this.audio.dispose()
     this.footprints.dispose()
+    this.lampPool.dispose()
+    this.mirror.dispose()
     this.pmrem.dispose()
     this.post.dispose()
     this.renderer.dispose()

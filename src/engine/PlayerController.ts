@@ -31,6 +31,9 @@ export class PlayerController {
   private walkTarget: THREE.Vector3 | null = null
   private waypoints: Array<{ x: number; z: number }> = []
   private bobTimer = 0
+  /** Speed the legs have worked up to: nobody starts or stops in an instant. */
+  private pace = 0
+  private readonly heading = { x: 0, z: 1 }
   private bestDistance = Infinity
   private stalled = 0
 
@@ -145,6 +148,7 @@ export class PlayerController {
       this.avatar.root.position.copy(this.position)
       this.avatar.root.rotation.y = this.headingYaw
       this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome, nightFactor)
+      this.pace = 0
       return
     }
 
@@ -213,9 +217,13 @@ export class PlayerController {
       const canStep = (x: number, z: number) => Math.hypot(x, z) < TUNING.player.worldRadiusLimit && canWalkAt(x, z)
       const way = steer(this.position, worldDirX, worldDirZ, Math.max(0.06, speed * dt), canStep)
       if (way) {
-        this.position.x += way.x * speed * way.ease * dt
-        this.position.z += way.z * speed * way.ease * dt
-        this.currentSpeed = speed * way.ease
+        const want = speed * way.ease
+        this.pace += THREE.MathUtils.clamp(want - this.pace, -dt * 24, dt * 17)
+        this.position.x += way.x * this.pace * dt
+        this.position.z += way.z * this.pace * dt
+        this.currentSpeed = this.pace
+        this.heading.x = way.x
+        this.heading.z = way.z
         worldDirX = way.x
         worldDirZ = way.z
         // Give up politely if a tapped destination turns out to be unreachable
@@ -230,7 +238,7 @@ export class PlayerController {
           }
         }
       } else {
-        this.currentSpeed = 0
+        this.currentSpeed = this.pace = 0
         if (this.walkTarget) this.clearWalkTarget()
       }
 
@@ -247,7 +255,15 @@ export class PlayerController {
         this.headBobOffset = THREE.MathUtils.lerp(this.headBobOffset, 0, Math.min(1, dt * 8))
       }
     } else {
-      this.currentSpeed = 0
+      // Momentum carries on for the last half step
+      this.pace = Math.max(0, this.pace - dt * 22)
+      const x = this.position.x + this.heading.x * this.pace * dt
+      const z = this.position.z + this.heading.z * this.pace * dt
+      if (this.pace > 0.2 && Math.hypot(x, z) < TUNING.player.worldRadiusLimit && canWalkAt(x, z)) {
+        this.position.x = x
+        this.position.z = z
+      } else this.pace = 0
+      this.currentSpeed = this.pace
       this.headBobOffset = THREE.MathUtils.lerp(this.headBobOffset, 0, Math.min(1, dt * 8))
     }
 
@@ -265,7 +281,8 @@ export class PlayerController {
       wearingRaincoat,
       isSpaceBiome,
       nightFactor,
-      emote
+      emote,
+      getTerrainHeight
     )
   }
 

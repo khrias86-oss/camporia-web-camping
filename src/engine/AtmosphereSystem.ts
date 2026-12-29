@@ -83,6 +83,7 @@ export class AtmosphereSystem {
   private layers: Array<{ layer: ParticleLayer; field: ParticleField }> = []
   private mistAffinity = 0.5
   private cover = 0.34
+  private airMist = 0
   private rainbow = 0
   private fill = 0
   private homeRainbow = false
@@ -162,6 +163,15 @@ export class AtmosphereSystem {
     this.envCooldown = 0
   }
 
+  public get sunShadow(): THREE.LightShadow {
+    return this.sunLight.shadow
+  }
+
+  /** 0..1 how misty the air is. */
+  public get mistiness(): number {
+    return this.airMist
+  }
+
   public setShadowMapSize(size: number): void {
     const { shadow } = this.sunLight
     if (shadow.mapSize.x === size) return
@@ -222,6 +232,7 @@ export class AtmosphereSystem {
     const dawn = Math.exp(-Math.pow((f.hour - 6.2) / 1.1, 2))
     const mistTarget =
       weather === 'mist' ? 1 : (weather === 'rain' ? 0.35 : 0) + dawn * 0.4 + this.nightFactor * 0.16
+    this.airMist += (Math.min(1, mistTarget) * this.mistAffinity - this.airMist) * Math.min(1, dt)
     this.mist.update(dt, Math.min(1, mistTarget) * this.mistAffinity * 1.4)
     for (const { layer, field } of this.layers) {
       field.setOpacity(layer.opacity({ nightFactor: this.nightFactor, weather, hour: f.hour }))

@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { createTerrain, valueNoise } from '../render/landscape'
 import { createTerrainMaterial } from '../render/surfaceMaterials'
 import { createSeededRandom } from '../vegetation/random'
@@ -296,6 +297,7 @@ export const cloudSeaBiome: BiomePlugin = {
     starOrn.position.y = 3.18
     archGroup.add(arch, starOrn)
     group.add(archGroup)
+    for (const s of [-3.4, 3.4]) addSolid(s, -11.8, 0.2)
 
     return {
       update(_dt: number, elapsed: number, _env: EnvironmentContext) {

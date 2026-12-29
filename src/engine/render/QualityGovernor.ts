@@ -12,14 +12,18 @@ export interface QualityStep {
   shadowEvery: number
   /** Share of grass and fur drawn. */
   detail: number
+  /** Sunbeams, lamp glow and motion blur. */
+  air: boolean
+  /** Redraw reflections every n-th frame at least; 0 = sky only. */
+  mirrorEvery: number
 }
 
 export const QUALITY_STEPS: readonly QualityStep[] = [
-  { scale: 1, shadowEvery: 1, detail: 1 },
-  { scale: 1, shadowEvery: 2, detail: 0.85 },
-  { scale: 0.9, shadowEvery: 2, detail: 0.75 },
-  { scale: 0.8, shadowEvery: 3, detail: 0.65 },
-  { scale: 0.7, shadowEvery: 3, detail: 0.55 },
+  { scale: 1, shadowEvery: 1, detail: 1, air: true, mirrorEvery: 1 },
+  { scale: 1, shadowEvery: 2, detail: 0.85, air: true, mirrorEvery: 2 },
+  { scale: 0.9, shadowEvery: 2, detail: 0.75, air: true, mirrorEvery: 3 },
+  { scale: 0.8, shadowEvery: 3, detail: 0.65, air: false, mirrorEvery: 4 },
+  { scale: 0.7, shadowEvery: 3, detail: 0.55, air: false, mirrorEvery: 0 },
 ]
 
 const SMOOTH = 50

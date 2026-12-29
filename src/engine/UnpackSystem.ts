@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { GEAR_BY_ID, type GearId } from '../config/gearCatalog'
 import { TUNING } from '../config/tuning'
 import type { NearbyInteraction, PlacedGearItem } from '../store/gameStore'
-import { createGearMesh, type GearRuntimeNode } from './gear'
+import { createGearMesh, tagGear, type GearRuntimeNode } from './gear'
 import { intersectGround } from './navigation'
 import { createHoverRing, createPlacementGhost } from './gear/markers'
 import { disposeObjectTree } from './biomes/paletteHelper'
@@ -42,6 +42,10 @@ export function validateGearPlacement(
   return { valid: true }
 }
 
+/** What the bag holds ready-made: a full camp. Building a tent from scratch takes tens of milliseconds. */
+const READY: readonly GearId[] = ['tent', 'firepit', 'chair', 'table', 'lantern', 'tarp', 'garland', 'chair', 'guitar', 'telescope', 'hammock']
+const SHELF_PER_KIND = 2
+
 /** Tall gear that can hide the camper from a third-person camera. */
 const SEE_THROUGH = new Set<GearId>(['tent', 'tarp', 'garland'])
 
@@ -77,6 +81,9 @@ export class UnpackSystem {
   private readonly veil = new Map<string, number>()
   private readonly blocking = new Set<string>()
   private revealFrame = 0
+  /** Packed gear waits here and is unfolded again as it was, instead of being thrown away and rebuilt. */
+  private readonly shelf = new Map<GearId, GearRuntimeNode[]>()
+  private readied = 0
 
   private ghostGroup: THREE.Group | null = null
   private ghostGearId: GearId | null = null
@@ -97,8 +104,7 @@ export class UnpackSystem {
 
     for (const [id, node] of this.nodes.entries()) {
       if (!keepIds.has(id)) {
-        this.group.remove(node.root)
-        disposeObjectTree(node.root)
+        this.store(node)
         this.nodes.delete(id)
         this.veil.delete(id)
         this.blocking.delete(id)
@@ -108,7 +114,8 @@ export class UnpackSystem {
     for (const item of items) {
       let node = this.nodes.get(item.instanceId)
       if (!node) {
-        node = createGearMesh(item.itemId, item.instanceId)
+        node = this.shelf.get(item.itemId)?.pop() ?? createGearMesh(item.itemId, item.instanceId)
+        tagGear(node, item.instanceId)
         node.root.position.set(item.x, item.y, item.z)
         node.root.rotation.y = item.rotY
         node.root.scale.setScalar(0.01)
@@ -120,6 +127,37 @@ export class UnpackSystem {
         node.root.rotation.y = item.rotY
       }
     }
+  }
+
+  private store(node: GearRuntimeNode): void {
+    this.group.remove(node.root)
+    const spare = this.shelf.get(node.itemId) ?? []
+    if (spare.length >= SHELF_PER_KIND) {
+      disposeObjectTree(node.root)
+      return
+    }
+    if (SEE_THROUGH.has(node.itemId)) setGearOpacity(node.root, 1)
+    node.root.visible = true
+    this.shelf.set(node.itemId, [...spare, node])
+  }
+
+  /**
+   * Gets one more piece of gear ready, shaders included, so unfolding a whole camp later costs nothing.
+   * @returns false once everything is ready
+   */
+  public prepareNext(compile: (root: THREE.Object3D) => void): boolean {
+    const kind = READY[this.readied]
+    if (!kind) return false
+    this.readied++
+    const node = createGearMesh(kind, `ready_${this.readied}`)
+    compile(node.root)
+    if (SEE_THROUGH.has(kind)) {
+      // The see-through version is a shader of its own; without this the first tent to block the view would stutter
+      setGearOpacity(node.root, 0.5)
+      compile(node.root)
+    }
+    this.store(node)
+    return true
   }
 
   /** Raycasts directly against placed 3D camping gears for intuitive click/hover/right-click interaction */
@@ -356,5 +394,7 @@ export class UnpackSystem {
     this.scene.remove(this.group)
     disposeObjectTree(this.group)
     this.nodes.clear()
+    for (const list of this.shelf.values()) for (const n of list) disposeObjectTree(n.root)
+    this.shelf.clear()
   }
 }

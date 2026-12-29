@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { Lamp } from '../render/lamps'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { contactShadow, createGearMaterials, lathe, PartBatcher, roundedBox } from './modelKit'
 import type { GearBuild } from './types'
@@ -55,7 +56,7 @@ export function buildLantern(): GearBuild {
   const halo = new THREE.Sprite(haloMat)
   halo.position.set(lx, 1.54, 0)
   halo.raycast = () => {}
-  const light = new THREE.PointLight('#ffb45c', 0, 11, 1.7)
+  const light = new Lamp('#ffb45c', 0, 11, 1.7)
   light.position.set(lx, 1.52, 0)
   root.add(flame, halo, light, contactShadow(0.3, 0.3, 0.45))
 
@@ -182,7 +183,7 @@ export function buildGarland(): GearBuild {
   const dial = new THREE.Mesh(new THREE.CircleGeometry(0.019, 18), dialMat)
   dial.position.set(...place(0.108, 0.437 + 0.012, 0.078))
   dial.rotation.y = 0.35
-  const light = new THREE.PointLight('#ffb860', 0, 9, 1.8)
+  const light = new Lamp('#ffb860', 0, 9, 1.8)
   light.position.set(0, 1.62, 0.1)
   root.add(dial, light, contactShadow(0.42, 0.32, 0.4))
   ;(root.children[root.children.length - 1] as THREE.Mesh).position.set(rx, 0.022, rz)

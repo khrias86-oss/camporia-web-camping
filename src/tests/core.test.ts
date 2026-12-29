@@ -3,11 +3,11 @@ import { describe, expect, it } from 'vitest'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import type { BiomePlugin } from '../engine/biomes/types'
 import {
-  BIOME_PATROL_PATHS,
   generateVisitorDialogue,
   SNACK_CATALOG,
   VISITOR_BY_BIOME,
 } from '../engine/BiomeVisitorSystem'
+import { PathField } from '../engine/animals/PathField'
 import { computeCameraTarget } from '../engine/CameraRig'
 import { validateGearPlacement } from '../engine/UnpackSystem'
 import {
@@ -45,14 +45,25 @@ describe('BiomeRegistry extensibility & 6 playable biomes (including Sakura Hill
     expect(VISITOR_BY_BIOME['cloud-sea'].species).toContain('천사 날개')
   })
 
-  it('validates that all 6 biome animal patrol waypoints stay strictly inside safe walkable terrain', () => {
+  it('gives every camp a resident and open ground around the middle for it to roam', () => {
     for (const biome of BiomeRegistry.listAll()) {
-      const path = BIOME_PATROL_PATHS[biome.id]
-      expect(path).toBeDefined()
-      expect(path.length).toBeGreaterThanOrEqual(5)
-      for (const [x, z] of path) {
-        expect(biome.canPlaceGear(x, z, 0.25)).toBe(true)
-        expect(Number.isFinite(biome.getTerrainHeight(x, z))).toBe(true)
+      expect(VISITOR_BY_BIOME[biome.id]).toBeDefined()
+      const field = new PathField()
+      field.setLand((x, z) => (biome.canWalkAt ? biome.canWalkAt(x, z) : biome.canPlaceGear(x, z, 0.25) || Math.hypot(x, z) < 16), 0.4)
+      expect(field.nearestOpen(5.4, -3.2)).not.toBeNull()
+      const tent = { x: 0, z: 0, r: 1.95 }
+      field.setSolids([tent])
+      const from = { x: 4, z: 0.2 }
+      const way = field.find(from, { x: -4, z: 0.2 })
+      expect(way.length).toBeGreaterThan(1)
+      let at = from
+      for (const p of way) {
+        for (let k = 0; k <= 20; k++) {
+          const x = at.x + ((p.x - at.x) * k) / 20
+          const z = at.z + ((p.z - at.z) * k) / 20
+          expect(Math.hypot(x - tent.x, z - tent.z)).toBeGreaterThan(tent.r + 0.1)
+        }
+        at = p
       }
     }
   })

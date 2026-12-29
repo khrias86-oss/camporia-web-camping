@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { createTerrain } from '../render/landscape'
 import { bakeWaterAttributes, createWaterMaterial } from '../render/WaterMaterial'
@@ -228,7 +229,7 @@ export const beachBiome: BiomePlugin = {
 
     // 2. Ocean: rolling swell, surf lines and a glittering sun path
     const seaY = 0.02
-    const oceanGeo = new THREE.PlaneGeometry(420, 226, 150, 150)
+    const oceanGeo = new THREE.PlaneGeometry(420, 226, 180, 260)
     oceanGeo.rotateX(-Math.PI / 2)
     const oPos = oceanGeo.attributes.position as THREE.BufferAttribute
     // Pack vertices toward the shore, where the detail is
@@ -238,19 +239,12 @@ export const beachBiome: BiomePlugin = {
       const u = oPos.getX(i) / 210
       oPos.setX(i, Math.sign(u) * Math.pow(Math.abs(u), 1.5) * 210)
     }
-    bakeWaterAttributes(oceanGeo, seaY, getBeachHeight, () => [0, 1])
+    bakeWaterAttributes(oceanGeo, seaY, getBeachHeight, (x, z) => ({ dir: [0, 1], s: z, v: x, pace: 1 }))
     const ocean = new THREE.Mesh(
       oceanGeo,
-      createWaterMaterial({
-        shallow: '#4fb5a6',
-        deep: '#0c4a66',
-        clarity: 0.85,
-        flow: [0.12, 0.3],
-        swell: 0.16,
-        surf: true,
-        rippleScale: 0.9,
-      })
+      createWaterMaterial({ body: 'sea', shallow: '#4fb5a6', deep: '#0c4a66', clarity: 0.95, speed: 0.55, swell: 0.2, toShore: [0, 1] })
     )
+    ocean.name = 'mirror_water'
     ocean.position.y = seaY
     ocean.frustumCulled = false
     group.add(ocean)
@@ -272,6 +266,7 @@ export const beachBiome: BiomePlugin = {
       palm.rotation.y = p.rot
       palm.scale.setScalar(p.s)
       group.add(palm)
+      addSolid(p.x, p.z, 0.32)
     })
 
     // Marram grass on the dunes and a few tufts creeping onto the beach
@@ -323,17 +318,30 @@ export const beachBiome: BiomePlugin = {
     // Sweeping volumetric lighthouse searchlight beam cone
     const beamPivot = new THREE.Group()
     beamPivot.position.y = 11.4
-    const beamMat = new THREE.MeshBasicMaterial({
-      color: '#ffebb0',
+    const beamMat = new THREE.ShaderMaterial({
       transparent: true,
-      opacity: 0.16,
-      blending: THREE.AdditiveBlending,
       depthWrite: false,
       side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      uniforms: { uGlow: { value: 0 } },
+      vertexShader: /* glsl */ `
+        varying float vAlong; varying vec3 vN; varying vec3 vV;
+        void main() {
+          vAlong = uv.y; vN = normalize(normalMatrix * normal);
+          vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz);
+          gl_Position = projectionMatrix * mv;
+        }`,
+      // Dense at the lamp and through the middle, melting into the night at the rim and the far end
+      fragmentShader: /* glsl */ `
+        uniform float uGlow; varying float vAlong; varying vec3 vN; varying vec3 vV;
+        void main() {
+          float core = pow(abs(dot(normalize(vN), normalize(vV))), 2.2);
+          gl_FragColor = vec4(vec3(1.0, 0.9, 0.68) * uGlow * core * pow(clamp(vAlong, 0.0, 1.0), 2.6), 1.0);
+        }`,
     })
-    const beamCone = new THREE.Mesh(new THREE.ConeGeometry(5.5, 36, 16, 1, true), beamMat)
+    const beamCone = new THREE.Mesh(new THREE.ConeGeometry(4.2, 60, 32, 1, true), beamMat)
     beamCone.rotation.z = Math.PI / 2
-    beamCone.position.x = 18.5
+    beamCone.position.x = 30.4
     beamPivot.add(beamCone)
 
     island.add(tower, stripe, roof, beaconBulb, beamPivot)
@@ -347,6 +355,7 @@ export const beachBiome: BiomePlugin = {
     drift.rotation.set(0.05, 0.5, Math.PI / 2)
     drift.castShadow = true
     group.add(drift)
+    for (const k of [-1.7, -0.85, 0, 0.85, 1.7]) addSolid(-8.2 + k * Math.cos(0.5), -5.2 - k * Math.sin(0.5), 0.3)
 
     // Weathered mooring pier post with coiled hemp rope
     const pierPost = new THREE.Group()
@@ -365,6 +374,7 @@ export const beachBiome: BiomePlugin = {
     }
     pierPost.add(postCyl)
     group.add(pierPost)
+    addSolid(ppX, ppZ, 0.26)
 
     // Scattered pastel seashells & bright coral starfish on the sand
     const shellColors = ['#ffe5ec', '#fff0d4', '#ffd8c2', '#e0f4ff']
@@ -429,7 +439,7 @@ export const beachBiome: BiomePlugin = {
         beaconBulb.scale.setScalar(0.85 + env.nightFactor * 0.45 * pulse)
         beamPivot.rotation.y = elapsed * 0.52
         beamPivot.visible = env.nightFactor > 0.05
-        beamMat.opacity = env.nightFactor * 0.16
+        beamMat.uniforms.uGlow.value = env.nightFactor * 0.55
 
         // Seagulls circle peacefully during daylight
         gullGroup.visible = env.nightFactor < 0.72

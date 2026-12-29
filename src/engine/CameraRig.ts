@@ -115,16 +115,16 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
   }
 
   if (mode === 'tent_rest' && tentTransform) {
-    // Cozy view seated right inside the open A-frame tent entrance looking out at campfire & sky
+    // Sitting on the bedroll at the back of the tent: canvas all around, the doorway framing fire and sky
     const outX = Math.sin(tentTransform.rotY)
     const outZ = Math.cos(tentTransform.rotY)
     const insidePos = new THREE.Vector3(
-      tentTransform.pos.x + outX * 1.68,
-      tentTransform.pos.y + 0.92,
-      tentTransform.pos.z + outZ * 1.68
+      tentTransform.pos.x - outX * 0.55,
+      tentTransform.pos.y + 1.0,
+      tentTransform.pos.z - outZ * 0.55
     )
     const lookAt = insidePos.clone().addScaledVector(forward, 10)
-    return { position: insidePos, lookAt, fov: 66 }
+    return { position: insidePos, lookAt, fov: aspect < 0.95 ? 78 : 70 }
   }
 
   if (mode === 'first_person') {

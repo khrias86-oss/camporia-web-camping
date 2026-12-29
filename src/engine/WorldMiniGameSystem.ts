@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import type { Solid } from './solids'
+import { Lamp } from './render/lamps'
 import type { ActiveScenario, SnowmanStyle, WorldGameMode, WorldRewardId } from '../store/gameStore'
 import { BurstFx } from './fx/BurstFx'
 import { createCampSnowman } from './assets/AvatarFactory'
@@ -71,6 +73,9 @@ interface ActivePebble {
   mesh: THREE.Mesh
   pos: THREE.Vector3
   vel: THREE.Vector3
+  /** Speed along the water after the first touch. */
+  run: THREE.Vector3
+  wet: boolean
   bouncesLeft: number
   totalSkips: number
   waterY: number
@@ -184,6 +189,13 @@ export class WorldMiniGameSystem {
     this.auroraCrystal = null
     this.score = 0
     this.kiteSweetSeconds = 0
+  }
+
+  /** Souvenirs standing around camp, which nobody should walk through. */
+  public solids(): Solid[] {
+    const out = this.rewardsGroup.children.filter((o) => o.position.x || o.position.z).map((o) => ({ x: o.position.x, z: o.position.z, r: 0.38 }))
+    if (this.snowmanMesh) out.push({ x: this.snowmanMesh.position.x, z: this.snowmanMesh.position.z, r: 0.62 })
+    return out
   }
 
   private clearRewards(): void {
@@ -975,7 +987,7 @@ export class WorldMiniGameSystem {
       )
       lid.position.y = 0.74
       // High enough to clear the stump: close up, a point light burns hard patches into the bark
-      const light = new THREE.PointLight('#cfff86', 0.42, 4.2, 1.6)
+      const light = new Lamp('#cfff86', 0.42, 4.2, 1.6)
       light.position.y = 1.15
       g.add(stump, jar, lid, light)
       for (let i = 0; i < 6; i++) {
@@ -1107,7 +1119,7 @@ export class WorldMiniGameSystem {
       )
       scroll.position.y = 0.24
       scroll.rotation.z = 0.18
-      const light = new THREE.PointLight('#ffcf78', 1.3, 4.8, 1.8)
+      const light = new Lamp('#ffcf78', 1.3, 4.8, 1.8)
       light.position.y = 0.34
       g.add(bottle, neck, cork, scroll, light)
       this.addHitSphere(g, 0.55, 'reward', id, '')
@@ -1252,7 +1264,7 @@ export class WorldMiniGameSystem {
       )
       prism.scale.set(0.68, 1.55, 0.68)
       prism.position.y = 0.65
-      const light = new THREE.PointLight('#66ffdd', 1.6, 6.0, 1.8)
+      const light = new Lamp('#66ffdd', 1.6, 6.0, 1.8)
       light.position.y = 0.7
       g.add(base, prism, light)
       this.addHitSphere(g, 0.65, 'reward', id, '')
@@ -1329,7 +1341,7 @@ export class WorldMiniGameSystem {
         new THREE.MeshBasicMaterial({ color: '#ffcf66' })
       )
       flame.position.y = 0.2
-      const light = new THREE.PointLight('#ffc46b', 1.5, 5.5, 1.8)
+      const light = new Lamp('#ffc46b', 1.5, 5.5, 1.8)
       light.position.y = 0.26
       g.add(ice, flame, light)
       this.addHitSphere(g, 0.55, 'reward', id, '')
@@ -1699,31 +1711,44 @@ export class WorldMiniGameSystem {
     return this.activePebble && !this.activePebble.done ? this.activePebble.pos : null
   }
 
-  /** @param aim −1..1 sideways lean of the throw */
-  public launchPebbleSkip(accuracy01: number, cb: WorldMiniGameCallbacks, aim = 0): void {
+  /** True when the camper stands where this game is played. Games that move with the camper can be played anywhere. */
+  public isAtStage(mode: NonNullable<WorldGameMode>, from: THREE.Vector3): boolean {
+    const stage = this.getStage(mode)
+    return !stage || Math.hypot(from.x - stage.stand.x, from.z - stage.stand.z) < (mode === 'pebble' ? 1.9 : 2.6)
+  }
+
+  /** @param hand where the stone leaves the hand; @param aim −1..1 sideways lean of the throw */
+  public launchPebbleSkip(accuracy01: number, hand: THREE.Vector3, cb: WorldMiniGameCallbacks, aim = 0): void {
     if (this.activePebble) {
       this.activeGameGroup.remove(this.activePebble.mesh)
       disposeObjectTree(this.activePebble.mesh)
       this.activePebble = null
     }
     const skips = Math.max(2, Math.min(8, Math.round(2 + accuracy01 * 6.2)))
-    const startZ = SKIP_START_Z
-    const startX = streamCenterX(startZ) - 1.6
     const waterY = CREEK_SURFACE_Y + 0.02
+    // First touch: out over the water, a few metres downstream of whoever threw it
+    const speed = 5.6 + accuracy01 * 3.2
+    const touch = new THREE.Vector3(0, waterY, hand.z - 3.4 - accuracy01 * 1.1)
+    touch.x = streamCenterX(touch.z) + aim * 0.8
+    const flight = touch.distanceTo(hand) / (speed * 1.35)
+    const vel = touch.clone().sub(hand).divideScalar(flight)
+    vel.y = (waterY - hand.y) / flight + 0.5 * 9.5 * flight
 
     const mesh = new THREE.Mesh(
       new THREE.DodecahedronGeometry(0.11, 0),
       new THREE.MeshStandardMaterial({ color: '#cfd8de', roughness: 0.55 })
     )
     mesh.scale.set(1.2, 0.45, 1.1)
-    mesh.position.set(startX, waterY + 0.72, startZ)
+    mesh.position.copy(hand)
     mesh.castShadow = true
     this.activeGameGroup.add(mesh)
 
     this.activePebble = {
       mesh,
       pos: mesh.position.clone(),
-      vel: new THREE.Vector3(aim * 0.9, 1.1, -5.6 - accuracy01 * 3.2),
+      vel,
+      run: new THREE.Vector3(aim * 0.9, 0, -speed),
+      wet: false,
       bouncesLeft: skips,
       totalSkips: skips,
       waterY,
@@ -2026,12 +2051,14 @@ export class WorldMiniGameSystem {
       const p = this.activePebble
       p.vel.y -= 9.5 * dt
       p.pos.addScaledVector(p.vel, dt)
-      // The stone rides the bend of the creek
-      p.pos.x += (streamCenterX(p.pos.z) - p.pos.x) * Math.min(1, dt * 2.2)
+      // Once it is skipping, the stone rides the bend of the creek
+      if (p.wet) p.pos.x += (streamCenterX(p.pos.z) - p.pos.x) * Math.min(1, dt * 2.2)
       p.mesh.position.copy(p.pos)
       p.mesh.rotation.y += dt * 14
       if (p.pos.y <= p.waterY) {
         p.pos.y = p.waterY
+        if (!p.wet) p.vel.set(p.run.x, 0, p.run.z)
+        p.wet = true
         this.burst.splash(p.pos, 0.35 + p.bouncesLeft * 0.08)
         if (p.bouncesLeft > 1) {
           p.bouncesLeft -= 1

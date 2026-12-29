@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { createMountainRange, createTerrain } from '../render/landscape'
 import { bakeWaterAttributes, createWaterMaterial } from '../render/WaterMaterial'
@@ -304,24 +305,6 @@ export const mountainBiome: BiomePlugin = {
       })
     )
 
-    // 2. Living creek
-    const creekY = -0.35
-    const creekGeo = new THREE.PlaneGeometry(8, 130, 22, 150)
-    creekGeo.rotateX(-Math.PI / 2)
-    const cPos = creekGeo.attributes.position as THREE.BufferAttribute
-    for (let i = 0; i < cPos.count; i++) cPos.setX(i, cPos.getX(i) + streamCenterX(cPos.getZ(i)))
-    bakeWaterAttributes(creekGeo, creekY, getMountainHeight, (_x, z) => {
-      const dx = streamCenterX(z + 0.5) - streamCenterX(z - 0.5)
-      const l = Math.hypot(dx, 1)
-      return [dx / l, 1 / l]
-    })
-    const creek = new THREE.Mesh(
-      creekGeo,
-      createWaterMaterial({ shallow: '#5f7a58', deep: '#1a5558', clarity: 0.42, flow: [0, 1.25], rippleScale: 1.7 })
-    )
-    creek.position.y = creekY
-    group.add(creek)
-
     // 3. Eroded alpine range, opening where the creek leaves the valley
     group.add(
       createMountainRange({
@@ -489,6 +472,8 @@ export const mountainBiome: BiomePlugin = {
       benchGroup.add(leg, backPost)
     }
     bridgeGroup.add(benchGroup)
+    for (const dz of [-0.6, 0, 0.6]) addSolid(benchX, benchZ + dz, 0.34)
+    for (const s of [-1, 1]) for (const dz of [-1.14, 1.14]) addSolid(bx + s * (MOUNTAIN_BRIDGE_HALF_SPAN - 0.25), bz + dz, 0.1)
     group.add(bridgeGroup)
 
     // 6. Mossy boulders in the meadow, water-worn stones along the creek
@@ -511,6 +496,32 @@ export const mountainBiome: BiomePlugin = {
       rocks.push({ x, y: getMountainHeight(x, z) + s * 0.22, z, sx: s * 1.25, sy: s * 0.66, sz: s, rot: rand() * 6.28 })
     }
     group.add(createRockField(rocks, { color: '#9a9b94', moss: 0.75, seed: 7, detail: 5 }))
+
+    // 6a. Living creek, running toward the gap in the mountains and breaking around every stone that stands in it
+    const creekY = -0.35
+    const creekGeo = new THREE.PlaneGeometry(8, 130, 44, 420)
+    creekGeo.rotateX(-Math.PI / 2)
+    const cPos = creekGeo.attributes.position as THREE.BufferAttribute
+    for (let i = 0; i < cPos.count; i++) cPos.setX(i, cPos.getX(i) + streamCenterX(cPos.getZ(i)))
+    bakeWaterAttributes(
+      creekGeo,
+      creekY,
+      getMountainHeight,
+      (x, z) => {
+        const dx = streamCenterX(z - 0.5) - streamCenterX(z + 0.5)
+        const l = Math.hypot(dx, 1)
+        const v = x - streamCenterX(z)
+        return { dir: [dx / l, -1 / l], s: -z, v, pace: 1 - THREE.MathUtils.smoothstep(Math.abs(v), 0.6, 3.6) * 0.72 }
+      },
+      { stones: rocks.filter((r) => Math.abs(r.x - streamCenterX(r.z)) < 3.3 && r.y + r.sy > creekY).map((r) => ({ x: r.x, z: r.z, r: Math.max(r.sx, r.sz) * 0.85 })) }
+    )
+    const creek = new THREE.Mesh(
+      creekGeo,
+      createWaterMaterial({ body: 'stream', shallow: '#5d7c60', deep: '#164a4d', clarity: 0.46, speed: 1.15, rippleScale: 1.25 })
+    )
+    creek.name = 'mirror_water'
+    creek.position.y = creekY
+    group.add(creek)
 
     // Fallen mossy log + firewood chopping stump with camp hatchet near clearing edge
     const barkMat = new THREE.MeshStandardMaterial({ map: textures.barkMap, roughness: 0.92 })
@@ -547,6 +558,8 @@ export const mountainBiome: BiomePlugin = {
     axeHead.rotation.z = -0.3
     fallenLog.add(logCyl, mossCap, stump, axeHandle, axeHead)
     group.add(fallenLog)
+    for (const [lx, r] of [[-1.2, 0.34], [-0.6, 0.34], [0, 0.34], [0.6, 0.34], [1.2, 0.34]] as const) addSolid(logX + lx * Math.cos(-0.45), logZ - lx * Math.sin(-0.45), r)
+    addSolid(logX + 1.65 * Math.cos(-0.45) + 0.55 * Math.sin(-0.45), logZ - 1.65 * Math.sin(-0.45) + 0.55 * Math.cos(-0.45), 0.4)
 
     // 6b. Tall meadow and drifts of wildflowers, thinning out where feet have worn the ground
     const growth = (x: number, z: number) => {

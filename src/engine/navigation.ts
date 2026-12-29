@@ -1,33 +1,13 @@
 import * as THREE from 'three'
-import type { GearId } from '../config/gearCatalog'
+import { blocksStep, gearSolids } from './solids'
 import type { PlacedGearItem } from '../store/gameStore'
-
-/** Solid radius of each prop. Tarps and garlands are walk-under. */
-const SOLID_RADIUS: Record<GearId, number> = {
-  tent: 1.95,
-  firepit: 1.0,
-  chair: 0.38,
-  table: 0.68,
-  lantern: 0.14,
-  tarp: 0,
-  garland: 0,
-  guitar: 0.28,
-  telescope: 0.36,
-  hammock: 0.75,
-}
 
 /**
  * True when gear blocks a step. A camper who already stands inside something (a chair they just left,
  * a tent pitched on top of them) may always walk outward, so nobody can get stuck.
  */
 export function gearBlocksStep(items: PlacedGearItem[], from: { x: number; z: number }, toX: number, toZ: number): boolean {
-  for (const it of items) {
-    const r = SOLID_RADIUS[it.itemId]
-    if (r === 0) continue
-    const next = Math.hypot(toX - it.x, toZ - it.z)
-    if (next < r && next <= Math.hypot(from.x - it.x, from.z - it.z)) return true
-  }
-  return false
+  return items.some((it) => blocksStep(gearSolids(it), from, toX, toZ))
 }
 
 const DETOURS = [0, 0.5, -0.5, 1.0, -1.0, 1.45, -1.45]

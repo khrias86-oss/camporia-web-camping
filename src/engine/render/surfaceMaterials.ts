@@ -96,8 +96,8 @@ const TERRAIN_BODY: Record<TerrainKind, string> = {
     float wetLine = 0.2 + swash * 0.16;
     float wetSand = smoothstep(wetLine + 0.1, wetLine - 0.06, vWPos.y);
     col = mix(col, col * vec3(0.56, 0.52, 0.5), wetSand);
-    surfRough = mix(0.96, 0.16, wetSand);
-    surfGrad *= 1.0 - wetSand * 0.9;
+    surfRough = mix(0.96, 0.34, wetSand);
+    surfGrad *= 1.0 - wetSand * 0.55;
     // Broken shells and tiny grains catching the sun
     float speck = smoothstep(0.13, 0.05, texture2D(uNoise, p * 0.43).b) * step(0.7, texture2D(uNoise, mat2(0.8, 0.6, -0.6, 0.8) * p * 0.31).g);
     col = mix(col, vec3(0.95, 0.9, 0.84), speck * 0.7 * dry);

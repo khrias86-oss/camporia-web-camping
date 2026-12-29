@@ -43,6 +43,7 @@ export function Modals() {
   const weather = useGameStore((s) => s.weather)
   const quality = useGameStore((s) => s.quality)
   const headBobEnabled = useGameStore((s) => s.headBobEnabled)
+  const motionBlurEnabled = useGameStore((s) => s.motionBlurEnabled)
   const autoTimeCycle = useGameStore((s) => s.autoTimeCycle)
   const fps = useGameStore((s) => s.fps)
 
@@ -54,6 +55,7 @@ export function Modals() {
   const deleteJournalEntry = useGameStore((s) => s.deleteJournalEntry)
   const setQuality = useGameStore((s) => s.setQuality)
   const setHeadBobEnabled = useGameStore((s) => s.setHeadBobEnabled)
+  const setMotionBlurEnabled = useGameStore((s) => s.setMotionBlurEnabled)
   const toggleAutoTimeCycle = useGameStore((s) => s.toggleAutoTimeCycle)
   const resetAllProgress = useGameStore((s) => s.resetAllProgress)
 
@@ -441,6 +443,11 @@ export function Modals() {
             <button type="button" className="act-btn" onClick={() => setHeadBobEnabled(!headBobEnabled)}>
               <span>1인칭 걸음 흔들림 (멀미 민감 시 끄기 권장)</span>
               <span>{headBobEnabled ? '켜짐' : '꺼짐'}</span>
+            </button>
+
+            <button type="button" className="act-btn" onClick={() => setMotionBlurEnabled(!motionBlurEnabled)}>
+              <span>모션 블러 (시점을 빠르게 돌릴 때 잔상)</span>
+              <span>{motionBlurEnabled ? '켜짐' : '꺼짐'}</span>
             </button>
           </div>
 

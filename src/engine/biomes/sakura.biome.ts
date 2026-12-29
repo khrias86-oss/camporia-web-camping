@@ -1,4 +1,6 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
+import { Lamp } from '../render/lamps'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { createMountainRange, createTerrain } from '../render/landscape'
 import { createRockMaterial } from '../render/surfaceMaterials'
@@ -262,11 +264,12 @@ export const sakuraBiome: BiomePlugin = {
     const pondY = -0.27
     const pondGeo = new THREE.RingGeometry(0.01, 6.3, 56, 18)
     pondGeo.rotateX(-Math.PI / 2)
-    bakeWaterAttributes(pondGeo, pondY, getSakuraHeight, () => [0, 0.3], { x: -12.5, z: -2.5 })
+    bakeWaterAttributes(pondGeo, pondY, getSakuraHeight, (x, z) => ({ dir: [0.7, 0.7], s: z, v: x, pace: 1 }), { offset: { x: -12.5, z: -2.5 } })
     const pond = new THREE.Mesh(
       pondGeo,
-      createWaterMaterial({ shallow: '#6f8f74', deep: '#24504f', clarity: 0.5, flow: [0.04, 0.06], rippleScale: 0.8, foam: 0.25 })
+      createWaterMaterial({ body: 'pond', shallow: '#6f8f74', deep: '#1c4543', clarity: 0.5, speed: 0.16 })
     )
+    pond.name = 'mirror_water'
     pond.position.set(-12.5, pondY, -2.5)
     group.add(pond)
 
@@ -326,11 +329,12 @@ export const sakuraBiome: BiomePlugin = {
     subBeam.position.set(0, 3.55, 0)
     archGroup.add(topBeam, topRoof, subBeam)
     group.add(archGroup)
+    for (const s of [-1.8, 1.8]) addSolid(-1.2 + s, -13.5, 0.32)
 
     // Granite Stone Lanterns (석등) that glow warmly at dusk/night!
     const stoneMat = createRockMaterial({ color: '#b3b1aa', moss: 0.45 })
     const stoneLampMats: THREE.MeshStandardMaterial[] = []
-    const stoneLights: THREE.PointLight[] = []
+    const stoneLights: Lamp[] = []
     const lanternSpots: Array<[number, number]> = [
       [-6.5, -3.5],
       [6.2, -3.2],
@@ -358,11 +362,12 @@ export const sakuraBiome: BiomePlugin = {
       cap.castShadow = true
       const finial = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 6), stoneMat)
       finial.position.y = 1.54
-      const pt = new THREE.PointLight('#ffb766', 1.2, 10, 1.8)
+      const pt = new Lamp('#ffb766', 1.2, 10, 1.8)
       pt.position.y = 1.05
       stoneLights.push(pt)
       sl.add(ped, box, fireChamber, cap, finial, pt)
       group.add(sl)
+      addSolid(lx, lz, 0.38)
     }
 
     // 5. Spring meadow

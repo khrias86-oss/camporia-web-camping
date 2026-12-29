@@ -1,5 +1,11 @@
 import * as THREE from 'three'
+import { Lamp } from '../render/lamps'
+import { addEyes } from '../animals/rig'
+import { limb, loft } from '../body/loft'
+import { reach, SpringBone, SpringClock, Stepper, type Leg } from '../body/motion'
 import { contactShadow } from '../gear/modelKit'
+import { growFur } from '../render/fur'
+import { worldUniforms } from '../render/worldUniforms'
 import { DEFAULT_CAMPER_OUTFIT, type CamperOutfit } from '../../config/wardrobeCatalog'
 import type { SnowmanStyle, EmoteId } from '../../store/gameStore'
 import { disposeObjectTree } from '../biomes/paletteHelper'
@@ -18,10 +24,41 @@ export interface CamperAvatarHandle {
     wearingRaincoat?: boolean,
     isSpaceBiome?: boolean,
     nightFactor?: number,
-    emote?: EmoteId | null
+    emote?: EmoteId | null,
+    ground?: (x: number, z: number) => number
   ): void
   dispose(): void
 }
+
+/** Two turns of chunky knit, with ribs you can count. */
+function scarfWrap(): THREE.BufferGeometry {
+  const rings = Array.from({ length: 49 }, (_, i) => {
+    const t = i / 48
+    const a = t * Math.PI * 4 + 0.6
+    const r = 0.158 + Math.sin(t * Math.PI * 2) * 0.012
+    const ends = Math.min(1, Math.min(t, 1 - t) * 14)
+    return { at: [Math.sin(a) * r, (t - 0.5) * 0.062, Math.cos(a) * r * 0.94] as [number, number, number], rx: Math.max(0.004, 0.034 * ends), ry: Math.max(0.004, 0.04 * ends) }
+  })
+  const g = loft(rings, { segs: 260, sides: 16 })
+  const p = g.attributes.position as THREE.BufferAttribute
+  const n = g.attributes.normal as THREE.BufferAttribute
+  for (let i = 0; i < p.count; i++) {
+    const rib = Math.abs(Math.sin(((i / 17) | 0) * 0.85)) * 0.0045
+    p.setXYZ(i, p.getX(i) + n.getX(i) * rib, p.getY(i) + n.getY(i) * rib, p.getZ(i) + n.getZ(i) * rib)
+  }
+  g.computeVertexNormals()
+  return g
+}
+
+/** Hip height standing. The old clothes were cut for shorter legs, so everything above the waist rides on `trunk`. */
+const HIP = 0.74
+const THIGH = 0.355
+const SHIN = 0.325
+const ANKLE = 0.085
+const UPPER_ARM = 0.235
+const FOREARM = 0.215
+/** How the camper settles into the camp chair, measured from the middle of its feet. */
+const SEAT = { hip: 0.425, back: 0.4 }
 
 export function createCamperAvatar(): CamperAvatarHandle {
   const root = new THREE.Group()
@@ -98,7 +135,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
     roughness: 0.84,
   })
   const leatherMat = new THREE.MeshStandardMaterial({ color: '#4d321f', roughness: 0.65 })
-  const brassMat = new THREE.MeshStandardMaterial({ color: '#e2b857', roughness: 0.28, metalness: 0.85 })
+  const brassMat = new THREE.MeshStandardMaterial({ color: '#c9a04c', roughness: 0.5, metalness: 0.7 })
   const bootMat = new THREE.MeshStandardMaterial({ color: currentOutfit.bootColor, roughness: 0.84 })
   const soleMat = new THREE.MeshStandardMaterial({ color: '#241e1a', roughness: 0.94 })
   const steelMat = new THREE.MeshStandardMaterial({ color: '#d4dce2', roughness: 0.25, metalness: 0.82 })
@@ -122,51 +159,69 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const bodyPivot = new THREE.Group()
   root.add(bodyPivot)
 
-  // ================== LEGS, SKIRT OPTION & LACED HIKING BOOTS ==================
-  const makeLeg = (side: number) => {
-    const pivot = new THREE.Group()
-    pivot.position.set(side * 0.135, 0.58, 0)
+  /** Bends at the waist. Clothes keep the coordinates they were drawn in: `trunk` shifts them up onto longer legs. */
+  const spine = new THREE.Group()
+  spine.position.y = HIP
+  const trunk = new THREE.Group()
+  trunk.position.y = -0.58
+  spine.add(trunk)
+  bodyPivot.add(spine)
 
-    const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.086, 0.32, 6, 12), pantsMat)
-    thigh.position.y = -0.2
-    thigh.castShadow = true
-
-    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.082, 0.06, 12), cuffMat)
-    cuff.position.y = -0.39
-
-    const bootGroup = new THREE.Group()
-    bootGroup.position.set(0, -0.49, 0.03)
-
-    const bootUpper = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.105, 0.22), bootMat)
-    bootUpper.position.y = 0.02
-    bootUpper.castShadow = true
-
-    const bootToe = new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 8), bootMat)
-    bootToe.scale.set(0.98, 0.72, 1.08)
-    bootToe.position.set(0, 0.005, 0.095)
-    bootToe.castShadow = true
-
-    const bootCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.078, 0.055, 10), jacketTrimMat)
-    bootCollar.position.set(0, 0.075, -0.02)
-
-    const sole = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.032, 0.265), soleMat)
-    sole.position.set(0, -0.04, 0.015)
-
-    // Tiny golden shoelace crossbar accents
-    const lace1 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.016), brassMat)
-    lace1.position.set(0, 0.055, 0.082)
-    const lace2 = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.012, 0.016), brassMat)
-    lace2.position.set(0, 0.032, 0.095)
-
-    bootGroup.add(bootUpper, bootToe, bootCollar, sole, lace1, lace2)
-    pivot.add(thigh, cuff, bootGroup)
-
-    return { pivot, thigh, cuff, bootUpper, bootToe }
+  const mesh = (parent: THREE.Object3D, geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0): THREE.Mesh => {
+    const m = new THREE.Mesh(geo, mat)
+    m.position.set(x, y, z)
+    m.castShadow = m.receiveShadow = true
+    parent.add(m)
+    return m
+  }
+  const jointAt = (parent: THREE.Object3D, x: number, y: number, z: number): THREE.Group => {
+    const g = new THREE.Group()
+    g.position.set(x, y, z)
+    parent.add(g)
+    return g
   }
 
-  const leftLegObj = makeLeg(-1)
-  const rightLegObj = makeLeg(1)
-  bodyPivot.add(leftLegObj.pivot, rightLegObj.pivot)
+  // ================== LEGS: HIP, KNEE, ANKLE, LACED HIKING BOOTS ==================
+  mesh(bodyPivot, loft([{ at: [0, HIP - 0.13, 0], rx: 0.05 }, { at: [0, HIP - 0.09, 0], rx: 0.17, ry: 0.125 }, { at: [0, HIP, 0], rx: 0.205, ry: 0.15 }, { at: [0, HIP + 0.09, 0], rx: 0.2, ry: 0.15 }, { at: [0, HIP + 0.13, 0], rx: 0.12, ry: 0.1 }], { segs: 18, sides: 28, up: [0, 0, 1] }), pantsMat)
+  const legCloth: THREE.Mesh[] = []
+  const bootParts: THREE.Mesh[] = []
+  const cuffs: THREE.Mesh[] = []
+  const makeLeg = (side: number, phase: number): Leg => {
+    const hip = jointAt(bodyPivot, side * 0.1, HIP - 0.02, 0)
+    legCloth.push(mesh(hip, limb(THIGH, 0.105, 0.075, { belly: 1.04 }), pantsMat))
+    const knee = jointAt(hip, 0, -THIGH, 0)
+    // Calf behind, shin in front, and cloth that gathers over the boot
+    legCloth.push(
+      mesh(knee, loft([{ at: [0, 0.045, 0], rx: 0.045 }, { at: [0, 0, 0.004], rx: 0.076, ry: 0.078 }, { at: [0, -0.1, -0.012], rx: 0.073, ry: 0.081 }, { at: [0, -0.2, -0.006], rx: 0.064, ry: 0.066 }, { at: [0, -0.265, 0], rx: 0.071 }, { at: [0, -0.285, 0], rx: 0.05 }], { segs: 22, sides: 22, up: [0, 0, 1] }), pantsMat)
+    )
+    const cuff = mesh(knee, new THREE.TorusGeometry(0.066, 0.017, 12, 28), cuffMat, 0, -0.268, 0)
+    cuff.rotation.x = Math.PI / 2
+    cuffs.push(cuff)
+    const foot = jointAt(knee, 0, -SHIN, 0)
+    const y0 = -ANKLE
+    bootParts.push(
+      mesh(foot, loft([{ at: [0, 0.055, -0.012], rx: 0.05 }, { at: [0, 0.045, -0.012], rx: 0.064, ry: 0.066 }, { at: [0, 0, -0.012], rx: 0.058, ry: 0.066 }, { at: [0, y0 + 0.05, 0.0], rx: 0.06, ry: 0.078 }, { at: [0, y0 + 0.022, 0.006], rx: 0.05, ry: 0.07 }], { segs: 18, sides: 24, up: [0, 0, 1] }), bootMat),
+      mesh(foot, loft([{ at: [0, y0 + 0.045, -0.085], rx: 0.03 }, { at: [0, y0 + 0.054, -0.06], rx: 0.056, ry: 0.044 }, { at: [0, y0 + 0.056, 0.03], rx: 0.06, ry: 0.046 }, { at: [0, y0 + 0.046, 0.11], rx: 0.066, ry: 0.036 }, { at: [0, y0 + 0.038, 0.16], rx: 0.045, ry: 0.026 }, { at: [0, y0 + 0.034, 0.178], rx: 0.015 }], { segs: 26, sides: 24 }), bootMat)
+    )
+    // Lugged sole, padded collar, crossed laces through brass eyelets
+    const sole = mesh(foot, loft([{ at: [0, y0 + 0.014, -0.096], rx: 0.03, ry: 0.012 }, { at: [0, y0 + 0.014, -0.07], rx: 0.062, ry: 0.014 }, { at: [0, y0 + 0.014, 0.03], rx: 0.06, ry: 0.014 }, { at: [0, y0 + 0.014, 0.12], rx: 0.071, ry: 0.014 }, { at: [0, y0 + 0.016, 0.185], rx: 0.03, ry: 0.011 }], { segs: 20, sides: 18 }), soleMat)
+    sole.castShadow = false
+    const pad = mesh(foot, new THREE.TorusGeometry(0.057, 0.016, 10, 26), jacketTrimMat, 0, 0.05, -0.012)
+    pad.rotation.x = Math.PI / 2
+    for (let i = 0; i < 4; i++) {
+      const z = 0.058 - i * 0.004 + (i < 2 ? (1 - i) * 0.03 : 0)
+      const y = y0 + 0.092 + i * 0.016 - (i < 2 ? (1 - i) * 0.006 : 0)
+      for (const s of [-1, 1]) {
+        const lace = mesh(foot, new THREE.CapsuleGeometry(0.0038, 0.052, 4, 8), jacketTrimMat, 0, y, z)
+        lace.rotation.set(0.5, 0, Math.PI / 2 + s * 0.24)
+        lace.castShadow = false
+        mesh(foot, new THREE.TorusGeometry(0.0045, 0.002, 6, 10), brassMat, s * 0.029, y + s * 0.004, z - 0.004).castShadow = false
+      }
+    }
+    return { hip, knee, foot, upper: THIGH, lower: SHIN, bend: 1, rest: new THREE.Vector3(side * 0.1, ANKLE, 0.0), phase }
+  }
+  const legs = [makeLeg(-1, 0), makeLeg(1, 0.5)]
+  const stepper = new Stepper(legs)
 
   // Flared Midi Camp Skirt (shown when bottomStyle === 'skirt')
   const skirtGroup = new THREE.Group()
@@ -178,19 +233,27 @@ export function createCamperAvatar(): CamperAvatarHandle {
   skirtHem.position.y = 0.26
   skirtGroup.add(skirtBody, skirtHem)
   skirtGroup.visible = false
-  bodyPivot.add(skirtGroup)
+  trunk.add(skirtGroup)
 
   // ================== BASE TORSO & 5 DISTINCT 3D OUTERWEAR SILHOUETTES ==================
-  const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.255, 0.56, 16), jacketMat)
-  torso.position.y = 0.87
-  torso.castShadow = true
-  bodyPivot.add(torso)
-
-  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(0.225, 16, 10), jacketMat)
-  shoulders.scale.set(1.06, 0.62, 0.92)
-  shoulders.position.y = 1.12
-  shoulders.castShadow = true
-  bodyPivot.add(shoulders)
+  // Ribcage, waist and sloping shoulders under the cloth
+  mesh(
+    trunk,
+    loft(
+      [
+        { at: [0, 0.575, 0], rx: 0.18, ry: 0.15 },
+        { at: [0, 0.592, 0], rx: 0.238, ry: 0.212 },
+        { at: [0, 0.7, 0.002], rx: 0.234, ry: 0.214 },
+        { at: [0, 0.86, 0.004], rx: 0.232, ry: 0.216 },
+        { at: [0, 1.0, 0.0], rx: 0.25, ry: 0.208 },
+        { at: [0, 1.1, -0.008], rx: 0.236, ry: 0.176 },
+        { at: [0, 1.165, -0.01], rx: 0.14, ry: 0.128 },
+        { at: [0, 1.2, -0.01], rx: 0.085 },
+      ],
+      { segs: 34, sides: 40, up: [0, 0, 1] }
+    ),
+    jacketMat
+  )
 
   // 1) Classic Outdoor Parka Details
   const parkaGroup = new THREE.Group()
@@ -215,7 +278,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   const chestLampLens = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), chestLampMat)
   chestLampLens.position.set(-0.115, 1.01, 0.228)
   parkaGroup.add(jacketHem, fleeceCollar, zipper, chestLampBody, chestLampLens)
-  bodyPivot.add(parkaGroup)
+  trunk.add(parkaGroup)
 
   // 2) Flared Nordic Wool Long Duffle Coat
   const coatGroup = new THREE.Group()
@@ -242,7 +305,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   }
   coatGroup.add(coatSkirt, coatCollar, coatLapelL, coatLapelR, coatTrimHem)
   coatGroup.visible = false
-  bodyPivot.add(coatGroup)
+  trunk.add(coatGroup)
 
   // 3) Cozy Camp Hoodie (draped rear hood + kangaroo pocket + drawstrings)
   const hoodieGroup = new THREE.Group()
@@ -266,7 +329,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   }
   hoodieGroup.add(hoodieHem, kangaroo, drapedHood, hoodRim)
   hoodieGroup.visible = false
-  bodyPivot.add(hoodieGroup)
+  trunk.add(hoodieGroup)
 
   // 4) Bohemian Nordic Camp Poncho / Cape
   const ponchoGroup = new THREE.Group()
@@ -284,7 +347,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   ponchoBand.position.y = 0.72
   ponchoGroup.add(ponchoCape, ponchoStripe, ponchoCollar, ponchoBand)
   ponchoGroup.visible = false
-  bodyPivot.add(ponchoGroup)
+  trunk.add(ponchoGroup)
 
   // 5) Layered Open Knit Cardigan over Soft Inner Turtleneck
   const cardiganGroup = new THREE.Group()
@@ -307,28 +370,25 @@ export function createCamperAvatar(): CamperAvatarHandle {
   cardiHem.position.y = 0.59
   cardiganGroup.add(innerShirt, turtleneck, cardiHem)
   cardiganGroup.visible = false
-  bodyPivot.add(cardiganGroup)
+  trunk.add(cardiganGroup)
 
   // ================== COZY KNITTED SCARF + SWAYING TAILS ==================
-  const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.062, 10, 18), scarfMat)
-  scarf.rotation.x = Math.PI / 2
-  scarf.position.y = 1.185
+  const scarf = new THREE.Mesh(scarfWrap(), scarfMat)
+  scarf.position.y = 1.18
   scarf.castShadow = true
-  bodyPivot.add(scarf)
+  trunk.add(scarf)
 
   const scarfTailPivot = new THREE.Group()
   scarfTailPivot.position.set(0.11, 1.15, -0.13)
-  const tail1 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.28, 0.032), scarfMat)
-  tail1.position.set(0, -0.14, -0.02)
-  tail1.rotation.z = 0.16
-  tail1.castShadow = true
-  const tail2 = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.21, 0.028), scarfMat)
-  tail2.position.set(-0.06, -0.11, -0.04)
-  tail2.rotation.z = -0.12
-  const fringe1 = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.032, 0.022), jacketTrimMat)
-  fringe1.position.set(0.02, -0.29, -0.02)
-  scarfTailPivot.add(tail1, tail2, fringe1)
-  bodyPivot.add(scarfTailPivot)
+  const scarfTip = new THREE.Group()
+  scarfTip.position.set(0, -0.16, -0.02)
+  const cloth = (parent: THREE.Object3D, w: number, len: number, tip: boolean) =>
+    mesh(parent, loft([{ at: [0, 0.02, 0], rx: w * 0.8, ry: 0.012 }, { at: [0, -len * 0.4, 0], rx: w, ry: 0.013 }, { at: [0, -len, 0], rx: w * (tip ? 1.02 : 0.98), ry: 0.012 }, { at: [0, -len - 0.004, 0], rx: 0.01, ry: 0.004 }], { segs: 14, sides: 16, up: [0, 0, 1] }), scarfMat)
+  cloth(scarfTailPivot, 0.042, 0.17, false)
+  cloth(scarfTip, 0.043, 0.13, true)
+  for (let i = 0; i < 7; i++) mesh(scarfTip, new THREE.CapsuleGeometry(0.0035, 0.03, 4, 6), jacketTrimMat, -0.036 + i * 0.012, -0.15, 0).castShadow = false
+  scarfTailPivot.add(scarfTip)
+  trunk.add(scarfTailPivot)
 
   // ================== YELLOW RAINCOAT PONCHO & HOOD ==================
   const raincoatGroup = new THREE.Group()
@@ -347,12 +407,13 @@ export function createCamperAvatar(): CamperAvatarHandle {
     new THREE.SphereGeometry(0.258, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.66),
     raincoatMat
   )
-  hood.position.set(0, 1.42, -0.02)
+  hood.position.set(0, 0, -0.03)
   hood.rotation.x = -0.22
   hood.castShadow = true
-  raincoatGroup.add(poncho, ponchoTrim, hood)
+  raincoatGroup.add(poncho, ponchoTrim)
+  hood.visible = false
   raincoatGroup.visible = false
-  bodyPivot.add(raincoatGroup)
+  trunk.add(raincoatGroup)
 
   // ================== BACKPACKS: EXPEDITION CANVAS + COMPACT MINI DAYPACK ==================
   const backpackGroup = new THREE.Group()
@@ -403,7 +464,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   mugPivot.add(mugCup, mugRim)
 
   backpackGroup.add(packBody, packLid, frontPocket, bedroll, thermos, thermosCap, mugPivot)
-  bodyPivot.add(backpackGroup)
+  trunk.add(backpackGroup)
 
   // Compact Mini Daypack
   const miniPackGroup = new THREE.Group()
@@ -419,43 +480,48 @@ export function createCamperAvatar(): CamperAvatarHandle {
   miniZip.position.set(0, -0.01, -0.105)
   miniPackGroup.add(miniBody, miniTop, miniPocket, miniZip)
   miniPackGroup.visible = false
-  bodyPivot.add(miniPackGroup)
+  trunk.add(miniPackGroup)
 
   // ================== SCULPTED EXPRESSIVE HEAD, HAIR, GLASSES & 4 3D HEADWEAR MODELS ==================
+  const neck = jointAt(trunk, 0, 1.17, -0.008)
+  mesh(neck, loft([{ at: [0, -0.06, 0], rx: 0.07 }, { at: [0, 0, 0], rx: 0.064 }, { at: [0, 0.07, 0.008], rx: 0.058 }, { at: [0, 0.14, 0.014], rx: 0.062 }], { segs: 14, sides: 22, up: [0, 0, 1] }), skinMat)
   const headGroup = new THREE.Group()
-  headGroup.position.set(0, 1.42, 0.01)
+  headGroup.position.set(0, 0.25, 0.014)
+  headGroup.scale.setScalar(0.92)
 
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 16), skinMat)
-  head.scale.set(1.0, 1.02, 0.98)
+  // Cranium, cheeks tapering to a soft chin, brow and jaw
+  const head = new THREE.Mesh(
+    loft(
+      [
+        { at: [0, -0.2, 0.03], rx: 0.01 },
+        { at: [0, -0.194, 0.034], rx: 0.07, ry: 0.066 },
+        { at: [0, -0.15, 0.024], rx: 0.142, ry: 0.138 },
+        { at: [0, -0.06, 0.008], rx: 0.194, ry: 0.19 },
+        { at: [0, 0.06, 0.0], rx: 0.212, ry: 0.206 },
+        { at: [0, 0.16, -0.006], rx: 0.165, ry: 0.164 },
+        { at: [0, 0.212, -0.01], rx: 0.06 },
+        { at: [0, 0.217, -0.01], rx: 0.01 },
+      ],
+      { segs: 44, sides: 48, up: [0, 0, 1] }
+    ),
+    skinMat
+  )
   head.castShadow = true
 
   for (const sx of [-1, 1]) {
-    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), skinMat)
+    const ear = new THREE.Mesh(new THREE.SphereGeometry(0.042, 20, 16), skinMat)
     ear.scale.set(0.55, 1.0, 0.78)
-    ear.position.set(sx * 0.208, -0.01, -0.01)
+    ear.position.set(sx * 0.206, -0.01, -0.012)
+    ear.rotation.set(0, sx * 0.35, sx * -0.1)
+    const helix = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.0065, 8, 18, 4.4), skinMat)
+    helix.position.set(sx * 0.022, 0.004, 0.004)
+    helix.rotation.set(0, Math.PI / 2, 1.2)
+    ear.add(helix)
     headGroup.add(ear)
   }
 
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.022, 8, 8), skinMat)
-  nose.scale.set(0.95, 0.85, 1.1)
-  nose.position.set(0, -0.015, 0.212)
-
-  const irisMat = new THREE.MeshStandardMaterial({ color: '#241a15', roughness: 0.18, metalness: 0.15 })
-  const whiteMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-  const eyeGroupL = new THREE.Group()
-  eyeGroupL.position.set(-0.072, 0.024, 0.186)
-  const eyeGroupR = new THREE.Group()
-  eyeGroupR.position.set(0.072, 0.024, 0.186)
-
-  for (const eg of [eyeGroupL, eyeGroupR]) {
-    const iris = new THREE.Mesh(new THREE.SphereGeometry(0.028, 12, 10), irisMat)
-    iris.scale.set(0.95, 1.15, 0.65)
-    const gleamMain = new THREE.Mesh(new THREE.SphereGeometry(0.009, 8, 8), whiteMat)
-    gleamMain.position.set(0.009, 0.012, 0.018)
-    const gleamMini = new THREE.Mesh(new THREE.SphereGeometry(0.0045, 6, 6), whiteMat)
-    gleamMini.position.set(-0.007, -0.009, 0.018)
-    eg.add(iris, gleamMain, gleamMini)
-  }
+  const nose = new THREE.Mesh(loft([{ at: [0, 0.04, 0.186], rx: 0.006 }, { at: [0, 0.01, 0.204], rx: 0.011, ry: 0.01 }, { at: [0, -0.022, 0.214], rx: 0.02, ry: 0.016 }, { at: [0, -0.036, 0.206], rx: 0.012, ry: 0.01 }], { segs: 14, sides: 16, up: [0, 0, 1] }), skinMat)
+  const eyelids = addEyes(headGroup, { x: 0.076, y: 0.016, z: 0.172, r: 0.032, iris: '#4a2c1b', lid: skinMat, turn: 0.3 })
 
   for (const sx of [-1, 1]) {
     const brow = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.012, 0.012), hairMat)
@@ -472,10 +538,10 @@ export function createCamperAvatar(): CamperAvatarHandle {
   }
 
   const smile = new THREE.Mesh(
-    new THREE.TorusGeometry(0.032, 0.007, 6, 12, Math.PI * 0.82),
-    new THREE.MeshBasicMaterial({ color: '#9c5244' })
+    new THREE.TorusGeometry(0.03, 0.0055, 10, 24, Math.PI * 0.82),
+    new THREE.MeshStandardMaterial({ color: '#b3594c', roughness: 0.4 })
   )
-  smile.position.set(0, -0.056, 0.194)
+  smile.position.set(0, -0.064, 0.192)
   smile.rotation.z = Math.PI + Math.PI * 0.09
   headGroup.add(smile)
 
@@ -528,6 +594,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
   // Headwear 1: Ribbed Knit Beanie + Stripe + Pom-Pom
   const beanieGroup = new THREE.Group()
+  const pomMat = hatMainMat.clone()
+  pomMat.color = hatMainMat.color
   const beanieDome = new THREE.Mesh(
     new THREE.SphereGeometry(0.232, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.56),
     hatMainMat
@@ -544,7 +612,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   beanieStripe.rotation.x = Math.PI / 2 - 0.18
   beanieStripe.position.set(0, 0.125, -0.012)
 
-  const pom = new THREE.Mesh(new THREE.IcosahedronGeometry(0.068, 1), hatMainMat)
+  const pom = new THREE.Mesh(new THREE.SphereGeometry(0.052, 20, 16), pomMat)
   pom.position.set(0, 0.275, -0.065)
   pom.castShadow = true
   beanieGroup.add(beanieDome, beanieCuff, beanieStripe, pom)
@@ -651,8 +719,7 @@ export function createCamperAvatar(): CamperAvatarHandle {
   headGroup.add(
     head,
     nose,
-    eyeGroupL,
-    eyeGroupR,
+    hood,
     glassesGroup,
     hairTopCap,
     hairBack,
@@ -663,45 +730,70 @@ export function createCamperAvatar(): CamperAvatarHandle {
     flowerCrownGroup,
     spaceHelmetGroup
   )
-  bodyPivot.add(headGroup)
+  neck.add(headGroup)
 
   // ================== ARTICULATED ARMS, CUFFS & HANDS ==================
-  const makeArm = (side: number) => {
-    const pivot = new THREE.Group()
-    pivot.position.set(side * 0.295, 1.08, 0)
-    const sleeve = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.3, 6, 10), jacketMat)
-    sleeve.position.y = -0.17
-    sleeve.castShadow = true
-    const wristCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.066, 0.068, 0.048, 10), jacketTrimMat)
-    wristCuff.position.y = -0.34
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), skinMat)
-    hand.position.y = -0.395
-    hand.castShadow = true
-    pivot.add(sleeve, wristCuff, hand)
-    return { pivot, sleeve }
+  const sleeves: THREE.Mesh[] = []
+  const makeArm = (side: number): Leg => {
+    const shoulder = jointAt(trunk, side * 0.238, 1.075, -0.008)
+    sleeves.push(mesh(shoulder, limb(UPPER_ARM, 0.083, 0.062, { belly: 1.02 }), jacketMat))
+    const elbow = jointAt(shoulder, 0, -UPPER_ARM, 0)
+    sleeves.push(mesh(elbow, loft([{ at: [0, 0.04, 0], rx: 0.036 }, { at: [0, 0, 0], rx: 0.063 }, { at: [0, -0.09, 0], rx: 0.059 }, { at: [0, -0.175, 0], rx: 0.053 }, { at: [0, -0.2, 0], rx: 0.045 }], { segs: 18, sides: 20, up: [0, 0, 1] }), jacketMat))
+    const cuff = mesh(elbow, new THREE.TorusGeometry(0.044, 0.014, 12, 26), jacketTrimMat, 0, -0.19, 0)
+    cuff.rotation.x = Math.PI / 2
+    const wrist = jointAt(elbow, 0, -FOREARM, 0)
+    // Palm, four relaxed fingers with two joints each, and a thumb
+    mesh(wrist, loft([{ at: [0, 0.03, 0], rx: 0.022 }, { at: [0, 0.01, 0], rx: 0.027, ry: 0.024 }, { at: [0, -0.03, 0.002], rx: 0.024, ry: 0.036 }, { at: [0, -0.062, 0.004], rx: 0.02, ry: 0.038 }, { at: [0, -0.07, 0.004], rx: 0.01, ry: 0.028 }], { segs: 16, sides: 20, up: [0, 0, 1] }), skinMat)
+    for (let i = 0; i < 4; i++) {
+      const len = [0.026, 0.03, 0.028, 0.022][i]
+      const k1 = jointAt(wrist, 0, -0.062, 0.031 - i * 0.0185)
+      k1.rotation.set((i - 1.5) * 0.05, 0, side * -0.32)
+      mesh(k1, new THREE.CapsuleGeometry(0.0096, len, 6, 12), skinMat, 0, -len * 0.5, 0)
+      const k2 = jointAt(k1, 0, -len, 0)
+      k2.rotation.z = side * -0.5
+      mesh(k2, new THREE.CapsuleGeometry(0.0086, len * 0.72, 6, 12), skinMat, 0, -len * 0.36, 0)
+    }
+    const thumb = jointAt(wrist, side * -0.006, -0.012, 0.03)
+    thumb.rotation.set(-0.75, 0, side * -0.25)
+    mesh(thumb, new THREE.CapsuleGeometry(0.0108, 0.036, 6, 12), skinMat, 0, -0.022, 0)
+    return { hip: shoulder, knee: elbow, foot: wrist, upper: UPPER_ARM, lower: FOREARM, bend: -1, rest: new THREE.Vector3(), phase: 0 }
   }
 
-  const leftArmObj = makeArm(-1)
-  const rightArmObj = makeArm(1)
+  const arms = [makeArm(-1), makeArm(1)]
 
   const skewerGroup = new THREE.Group()
   const stick = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.012, 0.015, 0.84, 6),
+    new THREE.CylinderGeometry(0.007, 0.01, 0.84, 10),
     new THREE.MeshStandardMaterial({ color: '#9c7853', roughness: 0.9 })
   )
   stick.rotation.x = Math.PI / 2
-  stick.position.set(0, -0.37, 0.42)
+  stick.position.set(0, -0.05, 0.36)
   const mallow = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.052, 0.052, 0.105, 12),
+    new THREE.CapsuleGeometry(0.036, 0.034, 8, 20),
     new THREE.MeshStandardMaterial({ color: '#fff7ea', roughness: 0.65 })
   )
   mallow.rotation.x = Math.PI / 2
-  mallow.position.set(0, -0.37, 0.83)
+  mallow.position.set(0, -0.05, 0.78)
   skewerGroup.add(stick, mallow)
   skewerGroup.visible = false
-  rightArmObj.pivot.add(skewerGroup)
+  arms[1].foot.add(skewerGroup)
 
-  bodyPivot.add(leftArmObj.pivot, rightArmObj.pivot)
+  // Hair by the strand, a real pom-pom and a fleece collar
+  growFur(headGroup, [
+    { material: hairMat, length: 0.026, density: 230, comb: [0, -0.95, 0.12], gloss: 1 },
+    { material: pomMat, length: 0.036, density: 130, comb: [0, 0, 0], gloss: 0.2 },
+  ])
+  const fleeceMat = jacketTrimMat.clone()
+  fleeceMat.color = jacketTrimMat.color
+  fleeceCollar.material = fleeceMat
+  growFur(parkaGroup, [{ material: fleeceMat, length: 0.02, density: 150, curl: 0.8, comb: [0, -0.3, 0], gloss: 0.2 }])
+
+  const springs = [
+    new SpringBone(scarfTailPivot, [0, -1, -0.12], 0.16, { stiffness: 9, drag: 0.1, gravity: 7 }),
+    new SpringBone(scarfTip, [0, -1, -0.12], 0.14, { stiffness: 6, drag: 0.08, gravity: 7 }),
+    new SpringBone(mugPivot, [0, -1, 0], 0.08, { stiffness: 2, drag: 0.04, gravity: 11 }),
+  ]
+  const springClock = new SpringClock()
 
   const syncOutfitMaterialsAndVisibility = (showRaincoat: boolean, isSpaceBiome: boolean) => {
     const o = currentOutfit
@@ -725,10 +817,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
     const isSkirt = o.bottomStyle === 'skirt'
     skirtGroup.visible = isSkirt && !showRaincoat
-    leftLegObj.thigh.material = isSkirt ? tightsMat : pantsMat
-    rightLegObj.thigh.material = isSkirt ? tightsMat : pantsMat
-    leftLegObj.cuff.visible = !isSkirt
-    rightLegObj.cuff.visible = !isSkirt
+    for (const m of legCloth) m.material = isSkirt ? tightsMat : pantsMat
+    for (const c of cuffs) c.visible = !isSkirt
 
     const showScarfNow = o.showScarf && !showRaincoat && o.outerwear !== 'poncho'
     scarf.visible = showScarfNow
@@ -745,13 +835,28 @@ export function createCamperAvatar(): CamperAvatarHandle {
     bucketGroup.visible = allowHat && o.headwear === 'bucket'
     beretGroup.visible = allowHat && o.headwear === 'beret'
     flowerCrownGroup.visible = allowHat && o.headwear === 'flower_crown'
+    // Hair tucks under anything that covers the crown
+    hairTopCap.visible = !(allowHat && ['beanie', 'bucket', 'beret'].includes(o.headwear))
+    bangsGroup.scale.y = hairTopCap.visible ? 1 : 0.8
   }
 
   syncOutfitMaterialsAndVisibility(false, false)
 
-  let walkPhase = 0
   let packOff = false
-  let blinkClock = 0
+  let blink = 2.4
+  let speed = 0
+  let settled = 0
+  let started = false
+  let yawBefore = 0
+  let turn = 0
+  let push = 0
+  const last = new THREE.Vector3()
+  const velocity = new THREE.Vector3()
+  const target = new THREE.Vector3()
+  const flat = () => root.position.y
+  /** Eased joint angles: shoulders (swing, spread, elbow) left and right, waist, neck. */
+  const pose = { l: [0, 0, 0.12], r: [0, 0, 0.12], waist: [0, 0, 0], neck: [0, 0, 0], y: 0 }
+  const ease = (now: number[], to: number[], k: number) => to.forEach((v, i) => (now[i] += (v - now[i]) * k))
 
   return {
     root,
@@ -771,119 +876,177 @@ export function createCamperAvatar(): CamperAvatarHandle {
       wearingRaincoat = false,
       isSpaceBiome = false,
       nightFactor = 0,
-      emote = null
+      emote = null,
+      ground
     ) {
       const showRaincoat = wearingRaincoat && !isSpaceBiome
       skewerGroup.visible = holdingMarshmallow
-      raincoatGroup.visible = showRaincoat
+      raincoatGroup.visible = hood.visible = showRaincoat
       spaceHelmetGroup.visible = isSpaceBiome
-      leftArmObj.sleeve.material = showRaincoat ? raincoatMat : jacketMat
-      rightArmObj.sleeve.material = showRaincoat ? raincoatMat : jacketMat
-      leftLegObj.bootUpper.material = showRaincoat ? rainBootMat : bootMat
-      leftLegObj.bootToe.material = showRaincoat ? rainBootMat : bootMat
-      rightLegObj.bootUpper.material = showRaincoat ? rainBootMat : bootMat
-      rightLegObj.bootToe.material = showRaincoat ? rainBootMat : bootMat
+      for (const m of sleeves) m.material = showRaincoat ? raincoatMat : jacketMat
+      for (const m of bootParts) m.material = showRaincoat ? rainBootMat : bootMat
+      // The pack comes off before sitting down, so it never pokes through a backrest
+      const down = isSeated || (emote === 'sit' && moveSpeed <= 0.15)
+      if (isSeated !== packOff) packOff = isSeated
       syncOutfitMaterialsAndVisibility(showRaincoat, isSpaceBiome)
+      if (packOff) backpackGroup.visible = miniPackGroup.visible = false
 
-      // Warm up miniature chest trail lamp softly at night
       chestLampMat.emissiveIntensity = 0.2 + nightFactor * 2.2
 
-      // Natural blinking every ~3.8 seconds
-      blinkClock = (blinkClock + dt) % 3.8
-      const blinkScaleY = blinkClock > 3.66 ? 0.14 : 1.0
-      eyeGroupL.scale.y = blinkScaleY
-      eyeGroupR.scale.y = blinkScaleY
+      if (!started) {
+        last.copy(root.position)
+        yawBefore = root.rotation.y
+        started = true
+      }
+      velocity.copy(root.position).sub(last).divideScalar(Math.max(dt, 0.001))
+      velocity.y = 0
+      if (velocity.length() > 14 || isSeated) velocity.set(0, 0, 0)
+      last.copy(root.position)
+      const before = speed
+      speed += (Math.min(velocity.length(), moveSpeed + 0.5) - speed) * (1 - Math.exp(-12 * dt))
+      push += (THREE.MathUtils.clamp((speed - before) / Math.max(dt, 0.001), -14, 14) - push) * (1 - Math.exp(-6 * dt))
+      let dy = root.rotation.y - yawBefore
+      dy = Math.atan2(Math.sin(dy), Math.cos(dy))
+      yawBefore = root.rotation.y
+      turn += (THREE.MathUtils.clamp(dy / Math.max(dt, 0.001), -5, 5) - turn) * (1 - Math.exp(-7 * dt))
+      settled += ((isSeated ? 1 : 0) - settled) * (1 - Math.exp(-9 * dt))
 
-      // Gentle scarf tail & dangling enamel mug physics
-      const swayAmp = moveSpeed > 0.15 ? 0.24 : 0.07
-      scarfTailPivot.rotation.x = 0.12 + Math.sin(elapsed * 2.8) * swayAmp + Math.min(0.42, moveSpeed * 0.08)
-      scarfTailPivot.rotation.z = Math.cos(elapsed * 2.1) * 0.08
-      mugPivot.rotation.z = Math.sin(elapsed * 3.4) * (moveSpeed > 0.15 ? 0.35 : 0.06)
-
-      // Set the pack down while seated so it never pokes through the backrest
-      if (isSeated !== packOff) {
-        packOff = isSeated
-        syncOutfitMaterialsAndVisibility(showRaincoat, isSpaceBiome)
-      }
-      if (packOff) {
-        backpackGroup.visible = false
-        miniPackGroup.visible = false
-      }
-      if (isSeated) {
-        bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, -0.26, Math.min(1, dt * 10))
-        leftLegObj.pivot.rotation.x = THREE.MathUtils.lerp(leftLegObj.pivot.rotation.x, -1.35, Math.min(1, dt * 10))
-        rightLegObj.pivot.rotation.x = THREE.MathUtils.lerp(rightLegObj.pivot.rotation.x, -1.35, Math.min(1, dt * 10))
-        leftArmObj.pivot.rotation.x = THREE.MathUtils.lerp(leftArmObj.pivot.rotation.x, -0.52, Math.min(1, dt * 10))
-        rightArmObj.pivot.rotation.x = THREE.MathUtils.lerp(
-          rightArmObj.pivot.rotation.x,
-          holdingMarshmallow ? -1.15 : -0.52,
-          Math.min(1, dt * 10)
-        )
-        headGroup.rotation.y = Math.sin(elapsed * 0.65) * 0.09
-        return
-      }
-
-      // Body language that needs no gear at all
-      const posing = emote !== null && moveSpeed <= 0.15
-      const pk = Math.min(1, dt * 8)
-      const pose = (o: THREE.Object3D, axis: 'x' | 'y' | 'z', v: number) => {
-        o.rotation[axis] = THREE.MathUtils.lerp(o.rotation[axis], v, pk)
-      }
+      const moving = moveSpeed > 0.15 && speed > 0.12
+      const run = THREE.MathUtils.smoothstep(speed, 2.6, 6.8)
+      const c = stepper.cycle * Math.PI * 2
+      const breath = Math.sin(elapsed * 1.7)
       const beat = elapsed * 6.4
-      pose(bodyPivot, 'y', posing && emote === 'dance' ? Math.sin(beat * 0.5) * 0.55 : 0)
-      pose(bodyPivot, 'x', posing && emote === 'stretch' ? -0.13 : 0)
-      pose(bodyPivot, 'z', posing && emote === 'dance' ? Math.sin(beat) * 0.07 : 0)
-      const spread = posing && emote === 'sit' ? 0.3 : 0
-      pose(leftLegObj.pivot, 'z', -spread)
-      pose(rightLegObj.pivot, 'z', spread)
-      const raise = posing && (emote === 'stretch' || emote === 'dance')
-      pose(leftArmObj.pivot, 'z', raise ? -0.32 + (emote === 'dance' ? Math.sin(beat) * 0.4 : 0) : 0)
-      pose(
-        rightArmObj.pivot,
-        'z',
-        posing && emote === 'wave' ? 0.35 + Math.sin(elapsed * 9) * 0.42 : raise ? 0.32 + (emote === 'dance' ? Math.sin(beat) * 0.4 : 0) : 0
-      )
-      if (posing) {
-        const sit = emote === 'sit'
-        const legs = sit ? -1.5 : 0
-        pose(leftLegObj.pivot, 'x', emote === 'dance' ? Math.max(0, Math.sin(beat)) * -0.5 : legs)
-        pose(rightLegObj.pivot, 'x', emote === 'dance' ? Math.max(0, -Math.sin(beat)) * -0.5 : legs)
-        pose(leftArmObj.pivot, 'x', raise ? (emote === 'dance' ? -2.2 + Math.sin(beat) * 0.5 : -2.95) : sit ? 0.42 : 0)
-        pose(rightArmObj.pivot, 'x', emote === 'wave' ? -2.7 : raise ? (emote === 'dance' ? -2.2 - Math.sin(beat) * 0.5 : -2.95) : sit ? 0.42 : 0)
-        const y = sit ? -0.47 : emote === 'dance' ? Math.abs(Math.sin(beat)) * 0.09 : emote === 'stretch' ? 0.03 : 0
-        bodyPivot.position.y = THREE.MathUtils.lerp(bodyPivot.position.y, y, pk)
-        pose(headGroup, 'x', emote === 'stretch' || sit ? -0.16 : 0)
-        pose(headGroup, 'z', emote === 'wave' ? 0.12 : 0)
-        return
-      }
-      pose(headGroup, 'x', 0)
+      const L = [0, -0.07, 0.16]
+      const R = [0, 0.07, 0.16]
+      const waist = [0.012 * breath, 0, 0]
+      const nk = [0, Math.sin(elapsed * 0.6) * 0.1, 0]
+      let y = breath * 0.004
+      let twist = 0
 
-      if (moveSpeed > 0.15) {
-        walkPhase += dt * (4.5 + moveSpeed * 1.15)
-        const swing = Math.sin(walkPhase) * 0.62
-        leftLegObj.pivot.rotation.x = swing
-        rightLegObj.pivot.rotation.x = -swing
-        leftArmObj.pivot.rotation.x = -swing * 0.78
-        rightArmObj.pivot.rotation.x = holdingMarshmallow ? -1.1 : swing * 0.78
-        bodyPivot.position.y = Math.abs(Math.sin(walkPhase)) * (isSpaceBiome ? 0.12 : 0.055)
-        headGroup.rotation.z = Math.sin(walkPhase) * 0.035
-      } else {
-        bodyPivot.position.y = THREE.MathUtils.lerp(
-          bodyPivot.position.y,
-          Math.sin(elapsed * 1.8) * 0.015,
-          Math.min(1, dt * 8)
-        )
-        leftLegObj.pivot.rotation.x = THREE.MathUtils.lerp(leftLegObj.pivot.rotation.x, 0, Math.min(1, dt * 8))
-        rightLegObj.pivot.rotation.x = THREE.MathUtils.lerp(rightLegObj.pivot.rotation.x, 0, Math.min(1, dt * 8))
-        leftArmObj.pivot.rotation.x = THREE.MathUtils.lerp(leftArmObj.pivot.rotation.x, 0, Math.min(1, dt * 8))
-        rightArmObj.pivot.rotation.x = THREE.MathUtils.lerp(
-          rightArmObj.pivot.rotation.x,
-          holdingMarshmallow ? -1.15 : 0,
-          Math.min(1, dt * 8)
-        )
-        headGroup.rotation.y = Math.sin(elapsed * 0.75) * 0.075
-        headGroup.rotation.z = THREE.MathUtils.lerp(headGroup.rotation.z, 0, Math.min(1, dt * 8))
+      if (isSeated) {
+        waist[0] = -SEAT.back + breath * 0.012
+        nk[0] = SEAT.back * 0.78
+      } else if (moving) {
+        const s1 = Math.sin(c)
+        const amp = 0.34 + Math.min(0.5, speed * 0.09)
+        const bend = 0.28 + run * 1.15
+        // Arms answer the opposite leg, a touch late
+        L.splice(0, 3, Math.sin(c - 0.25) * amp - 0.06, -0.09, bend + Math.max(0, -s1) * 0.25)
+        R.splice(0, 3, -Math.sin(c - 0.25) * amp - 0.06, 0.09, bend + Math.max(0, s1) * 0.25)
+        // Leans into a start, back into a stop, and into every turn
+        waist[0] = 0.03 + run * 0.13 + push * 0.012
+        waist[2] = -turn * Math.min(1, speed * 0.2) * 0.03
+        twist = s1 * (0.09 + run * 0.09)
+        waist[1] = -twist * 1.7
+        nk[0] = -waist[0] * 0.7
+        nk[1] = twist * 0.7 + turn * 0.05
+        y = (Math.cos(c * 2) * -0.5 - 0.5) * (0.026 + run * 0.012) + run * 0.012
+        if (isSpaceBiome) y += Math.abs(Math.sin(c)) * 0.16
       }
+      if (!isSeated && emote !== null && moveSpeed <= 0.15) {
+        const w = Math.sin(elapsed * 9)
+        if (emote === 'wave') {
+          R.splice(0, 3, -2.5, 0.5, 0.45 + w * 0.42)
+          nk[2] = 0.13
+          waist[2] = -0.05
+        } else if (emote === 'stretch') {
+          L.splice(0, 3, -2.95, -0.22, 0.12)
+          R.splice(0, 3, -2.95, 0.22, 0.12)
+          waist[0] = -0.17
+          nk[0] = -0.3
+          y = 0.02
+        } else if (emote === 'dance') {
+          const b = Math.sin(beat)
+          L.splice(0, 3, -1.5 + b * 0.7, -0.45, 1.3 + b * 0.4)
+          R.splice(0, 3, -1.5 - b * 0.7, 0.45, 1.3 - b * 0.4)
+          waist[1] = Math.sin(beat * 0.5) * 0.3
+          waist[2] = b * 0.14
+          nk[2] = -b * 0.12
+          twist = Math.sin(beat * 0.5) * 0.35
+          y = -0.03 - Math.abs(Math.cos(beat)) * 0.035
+        } else if (emote === 'sit') {
+          L.splice(0, 3, 0.62, -0.28, 0.08)
+          R.splice(0, 3, 0.62, 0.28, 0.08)
+          waist[0] = -0.2
+          nk[0] = -0.12
+        }
+      }
+      if (holdingMarshmallow) R.splice(0, 3, -0.95, 0.02, 0.5)
+
+      const k = 1 - Math.exp(-(moving ? 16 : 7) * dt)
+      ease(pose.l, L, k)
+      ease(pose.r, R, k)
+      ease(pose.waist, waist, 1 - Math.exp(-8 * dt))
+      ease(pose.neck, nk, 1 - Math.exp(-6 * dt))
+      const hipGoal = isSeated ? SEAT.hip - HIP + 0.02 : emote === 'sit' && !moving ? 0.155 - HIP : y
+      pose.y += (hipGoal - pose.y) * (1 - Math.exp(-(down ? 8 : 18) * dt))
+      bodyPivot.position.y = pose.y
+      bodyPivot.rotation.set(0, twist, 0)
+      spine.rotation.set(pose.waist[0], pose.waist[1], pose.waist[2])
+      neck.rotation.set(pose.neck[0] * 0.55, pose.neck[1] * 0.45, pose.neck[2] * 0.5)
+      headGroup.rotation.set(pose.neck[0] * 0.45, pose.neck[1] * 0.55, pose.neck[2] * 0.5)
+      // Coats and skirts fold into the lap
+      const lap = down ? 0.34 : 1
+      for (const g of [coatSkirt, skirtBody]) g.scale.y += (lap - g.scale.y) * k
+      coatSkirt.position.y = 0.7 - 0.22 * coatSkirt.scale.y
+      skirtBody.position.y = 0.645 - 0.195 * skirtBody.scale.y
+      coatTrimHem.position.y = coatSkirt.position.y - 0.215 * coatSkirt.scale.y
+      skirtHem.position.y = skirtBody.position.y - 0.19 * skirtBody.scale.y
+      for (const g of [ponchoGroup, raincoatGroup]) {
+        const squash = down ? 0.8 : 1
+        g.scale.y += (squash - g.scale.y) * k
+        g.position.y = (1 - g.scale.y) * 1.2
+      }
+
+      arms.forEach((arm, i) => {
+        const [swing, spread, elbow] = i ? pose.r : pose.l
+        arm.hip.rotation.set(swing, 0, spread, 'ZXY')
+        arm.knee.rotation.set(-elbow, 0, 0)
+        arm.foot.rotation.set(0, 0, 0)
+      })
+      root.updateMatrixWorld(true)
+
+      const plant = (i: number, x: number, h: number, z: number, tilt = 0) => {
+        target.set(x, h, z).applyMatrix4(root.matrixWorld)
+        bodyPivot.worldToLocal(target)
+        reach(legs[i], target, tilt)
+      }
+      if (down) {
+        stepper.reset()
+        for (const i of [0, 1]) {
+          const s1 = i ? 1 : -1
+          if (isSeated) plant(i, s1 * 0.125, ANKLE + 0.004, 0.43 + (i ? 0.045 : 0))
+          else plant(i, s1 * 0.17, ANKLE, 0.44 + i * 0.05)
+        }
+      } else {
+        stepper.update(dt, bodyPivot, velocity, {
+          rate: 1.25 + speed * 0.3,
+          stance: THREE.MathUtils.lerp(0.62, 0.34, THREE.MathUtils.smoothstep(speed, 1, 7)),
+          lift: 0.07 + run * 0.13,
+          ground: ground ?? flat,
+        })
+        if (emote === 'dance' && !moving) {
+          const b = Math.sin(beat)
+          plant(b > 0 ? 0 : 1, (b > 0 ? -1 : 1) * 0.13, ANKLE + Math.abs(b) * 0.13, 0.05, 0.25)
+        }
+      }
+      // Hands come to rest on the arms of the chair
+      if (settled > 0.03 && isSeated) {
+        for (const i of holdingMarshmallow ? [0] : [0, 1]) {
+          target.set((i ? 1 : -1) * 0.362, 0.548, 0.13).applyMatrix4(root.matrixWorld)
+          trunk.worldToLocal(target)
+          reach(arms[i], target)
+          arms[i].foot.rotation.set(arms[i].foot.rotation.x - Math.PI * 0.44, 0, (i ? -1 : 1) * 1.2)
+        }
+      }
+
+      blink -= dt
+      if (blink < -0.15) blink = 2 + Math.random() * 3.6
+      const shut = blink < 0 ? Math.sin((-blink / 0.15) * Math.PI) : emote === 'stretch' ? 0.9 : 0
+      for (const lid of eyelids) lid.rotation.x = THREE.MathUtils.lerp(-0.98, 0.75, shut)
+
+      const n = springClock.steps(dt)
+      if (n > 0 && root.visible) for (const b of springs) b.update(n, worldUniforms.uWind.value)
     },
     dispose() {
       disposeObjectTree(root)
@@ -1055,7 +1218,7 @@ export function createCampSnowman(step = 4, style: SnowmanStyle = 'classic'): TH
       cap.position.y = 0.085
       const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.07, 0.03, 10), brass)
       basePlate.position.y = -0.075
-      const light = new THREE.PointLight('#ffb75e', 1.6, 5.5, 1.8)
+      const light = new Lamp('#ffb75e', 1.6, 5.5, 1.8)
       lanternGroup.add(glass, cap, basePlate, light)
       g.add(band, lanternGroup)
     }

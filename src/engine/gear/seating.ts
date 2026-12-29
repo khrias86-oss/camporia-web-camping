@@ -40,8 +40,11 @@ export function buildChair(): GearBuild {
     const x = -0.022 + (i / 11) * 0.284
     parts.bar([x, 0.695, -0.549], [x + Math.sin(i * 3) * 0.008, 0.625, -0.552], 0.0055, m.rope, 0.003, 5)
   }
-  parts.build(root)
-  root.add(contactShadow(0.62, 0.62, 0.5))
+  // A low-slung camp chair: knees level with the hips, feet flat on the ground
+  const frame = new THREE.Group()
+  frame.scale.set(1, 0.74, 0.88)
+  parts.build(frame)
+  root.add(frame, contactShadow(0.62, 0.62, 0.5))
   return { root }
 }
 

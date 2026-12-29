@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { createFoliageMaterial } from './foliageMaterial'
@@ -151,6 +152,7 @@ function fillInstances(mesh: THREE.InstancedMesh, list: TreePlacement[], tint?: 
 
 /** Near trees get full boughs, far trees a lighter build of the same silhouette. */
 export function createConiferForest(placements: TreePlacement[], colors: string[]): THREE.Group {
+  for (const t of placements) addSolid(t.x, t.z, 0.3 * t.scale)
   const group = new THREE.Group()
   group.name = 'conifer_forest'
   const tex = getProceduralTextures()
@@ -283,6 +285,7 @@ function createCherryTree(seed: number): { wood: THREE.BufferGeometry; bloom: TH
 }
 
 export function createCherryGrove(placements: TreePlacement[]): THREE.Group {
+  for (const t of placements) addSolid(t.x, t.z, 0.42 * t.scale)
   const group = new THREE.Group()
   group.name = 'cherry_grove'
   const tex = getProceduralTextures()

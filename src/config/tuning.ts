@@ -8,7 +8,7 @@ export const TUNING = {
     sprintSpeed: 7.4,
     turnSmoothing: 10,
     eyeHeight: 1.62,
-    seatedEyeHeight: 1.08,
+    seatedEyeHeight: 1.14,
     worldRadiusLimit: 32,
   },
   camera: {
@@ -41,9 +41,9 @@ export const TUNING = {
   },
   graphics: {
     // pixelBudget caps cost on big tablets and 4K monitors; minDpr keeps the picture readable on dense phone screens
-    high: { pixelBudget: 5.2e6, maxDpr: 2, minDpr: 1, shadowMapSize: 2048, shadowEvery: 1, particleScale: 1.0, grassDensity: 1.0, msaa: 4, postProcessing: true },
-    standard: { pixelBudget: 2.3e6, maxDpr: 2, minDpr: 1.2, shadowMapSize: 1024, shadowEvery: 2, particleScale: 0.65, grassDensity: 0.6, msaa: 2, postProcessing: true },
-    low: { pixelBudget: 1.1e6, maxDpr: 1.25, minDpr: 1, shadowMapSize: 512, shadowEvery: 4, particleScale: 0.3, grassDensity: 0.25, msaa: 0, postProcessing: false },
+    high: { pixelBudget: 5.2e6, maxDpr: 2, minDpr: 1, shadowMapSize: 2048, shadowEvery: 1, particleScale: 1.0, grassDensity: 1.0, msaa: 4, postProcessing: true, air: true, mirrorEvery: 1 },
+    standard: { pixelBudget: 2.3e6, maxDpr: 2, minDpr: 1.2, shadowMapSize: 1024, shadowEvery: 2, particleScale: 0.65, grassDensity: 0.6, msaa: 2, postProcessing: true, air: true, mirrorEvery: 2 },
+    low: { pixelBudget: 1.1e6, maxDpr: 1.25, minDpr: 1, shadowMapSize: 512, shadowEvery: 4, particleScale: 0.3, grassDensity: 0.25, msaa: 0, postProcessing: false, air: false, mirrorEvery: 0 },
   },
 } as const
 

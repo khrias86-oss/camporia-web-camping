@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { addSolid } from '../solids'
 import { getProceduralTextures } from '../assets/TextureFactory'
 import { createTerrain, valueNoise } from '../render/landscape'
 import { createPlanetEarth } from '../render/PlanetEarth'
@@ -298,6 +299,7 @@ export const spaceBiome: BiomePlugin = {
       rock.position.set(c.x, cy + 0.45 * c.s, c.z)
       rock.castShadow = true
       group.add(rock)
+      addSolid(c.x, c.z, 1.15 * c.s)
 
       // Hexagonal quartz points fanned out of the rock
       for (let k = 0; k < 8; k++) {
@@ -361,6 +363,8 @@ export const spaceBiome: BiomePlugin = {
     flagCloth.position.set(2.08, 1.56, 0.4)
     rover.add(chassis, dishPole, dish, roverLed, flagPole, flagCloth)
     group.add(rover)
+    addSolid(rx, rz, 1.25)
+    addSolid(rx + 1.65 * Math.cos(0.72) + 0.4 * Math.sin(0.72), rz - 1.65 * Math.sin(0.72) + 0.4 * Math.cos(0.72), 0.1)
 
     // 6. Slowly Orbiting Floating Moon Asteroids & Soft-Glow Zero-G Stardust
     const asteroids: Array<{ mesh: THREE.Mesh; radius: number; speed: number; y: number; phase: number }> = []

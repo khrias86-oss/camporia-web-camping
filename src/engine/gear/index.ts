@@ -24,12 +24,19 @@ const BUILDERS: Record<GearId, () => GearBuild> = {
   hammock: buildHammock,
 }
 
+/** Points everything that can be tapped at the piece of gear it belongs to. */
+export function tagGear(node: GearRuntimeNode, instanceId: string): void {
+  node.instanceId = instanceId
+  node.root.name = `gear_${node.itemId}_${instanceId}`
+  node.root.traverse((o) => {
+    o.userData.gearInstanceId = instanceId
+    o.userData.gearItemId = node.itemId
+  })
+}
+
 export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeNode {
   const { root, update, brew } = BUILDERS[itemId]()
-  root.name = `gear_${itemId}_${instanceId}`
-  root.traverse((o) => {
-    o.userData.gearInstanceId = instanceId
-    o.userData.gearItemId = itemId
-  })
-  return { instanceId, itemId, root, springTime: 0, brew, update: update ?? (() => {}) }
+  const node: GearRuntimeNode = { instanceId, itemId, root, springTime: 0, brew, update: update ?? (() => {}) }
+  tagGear(node, instanceId)
+  return node
 }

@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { createRockMaterial } from '../render/surfaceMaterials'
+import { addSolid } from '../solids'
 import { createSeededRandom } from './random'
 
 /** A weathered boulder: a sphere sliced by random fracture planes, then roughened. Smooth where worn, crisp at breaks. */
@@ -49,6 +50,7 @@ export function createRockField(
   group.name = 'rock_field'
   const mat = createRockMaterial({ color: opts.color, moss: opts.moss })
   const d = new THREE.Object3D()
+  for (const p of placements) if (p.sy > 0.34) addSolid(p.x, p.z, Math.min(p.sx, p.sz) * 0.78)
   const variants = 3
   for (let v = 0; v < variants; v++) {
     const list = placements.filter((_, i) => i % variants === v)
