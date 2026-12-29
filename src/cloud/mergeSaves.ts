@@ -57,6 +57,7 @@ export function mergeSaves(a: CloudSave, b: CloudSave): CloudSave {
 
   const op = old.progress
   const np = now.progress
+  const days = [op, np].map((p) => numberMap(p.today))
   const further = finite(np.wishSetsDone, 0) >= finite(op.wishSetsDone, 0) ? np : op
   return {
     savedAt: now.savedAt,
@@ -86,6 +87,10 @@ export function mergeSaves(a: CloudSave, b: CloudSave): CloudSave {
       brewStars: best(op.brewStars, np.brewStars),
       booksRead: union(op.booksRead, np.booksRead),
       guide: best(op.guide, np.guide),
+      today: finite(days[0].day, 0) === finite(days[1].day, 0) ? best(days[0], days[1]) : finite(days[0].day, 0) > finite(days[1].day, 0) ? days[0] : days[1],
+      postcards: union(op.postcards, np.postcards),
+      postcardsOff: (np.postcardsOff ?? op.postcardsOff) === true,
+      stories: best(op.stories, np.stories),
     },
   }
 }

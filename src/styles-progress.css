@@ -393,3 +393,116 @@
   }
 }
 
+
+.postcard {
+  padding-bottom: 10px;
+}
+.postcard small,
+.postcard-note small {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--accent-amber);
+}
+.postcard-note {
+  margin-bottom: 8px;
+}
+.postcard-note p {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+.postcard-note > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+}
+.postcard-note em {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  color: hsl(41, 92%, 70%);
+}
+.camp-story {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  background: hsla(38, 30%, 88%, 0.07);
+}
+.camp-story small {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+.camp-story-pages button {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--accent-amber);
+}
+.camp-story-pages button:disabled {
+  color: var(--text-secondary);
+  opacity: 0.5;
+}
+.story-text {
+  margin-bottom: 14px;
+  font-size: 15px;
+  line-height: 1.75;
+  text-align: left;
+  word-break: keep-all;
+}
+.almanac-next {
+  display: grid;
+  gap: 5px;
+  margin-bottom: 12px;
+  padding: 11px 13px;
+  border-radius: 13px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  background: rgba(255, 224, 150, 0.12);
+}
+.almanac-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+.almanac-pages .mini-tab {
+  flex: 1 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+}
+.almanac-mark {
+  font-size: 22px;
+}
+.almanac-blank {
+  opacity: 1;
+}
+.almanac-blank .almanac-mark {
+  filter: grayscale(1) opacity(0.45);
+}
+.moment-badge strong,
+.moment-badge small {
+  display: block;
+  font-size: 13px;
+}
+.moment-badge small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}

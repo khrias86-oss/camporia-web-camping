@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
 import { ridgeNoise, valueNoise } from '../render/landscape'
+import { bakeWaterAttributes } from '../render/WaterMaterial'
 import { createSeededRandom } from '../vegetation/random'
 
 /*
@@ -225,7 +226,7 @@ function rings(): number[] {
 const columnAngle = (c: number) => (c / COLS) * Math.PI * 2 - Math.PI
 
 /** Everything below the rim, all the way round, in slices so that only those in view are drawn. */
-export function createValleys(material: THREE.Material): THREE.Group {
+function* bakeValleys(): Generator<void, THREE.BufferGeometry[]> {
   const runs = rings()
   const rows = runs.length
   const count = rows * COLS
@@ -235,6 +236,7 @@ export function createValleys(material: THREE.Material): THREE.Group {
   const horizon = new Float32Array(count * 3)
   const rims = new Float32Array(COLS)
   for (let c = 0; c < COLS; c++) {
+    if (c % 5 === 4) yield
     const a = columnAngle(c)
     const sin = Math.sin(a)
     const cos = -Math.cos(a)
@@ -280,7 +282,11 @@ export function createValleys(material: THREE.Material): THREE.Group {
       horizon[out * 3 + k] = top
     })
   }
-  for (let r = 0; r < rows; r += 2) for (let c = 0; c < COLS; c += 2) slopes(r * COLS + c, r * COLS + c)
+  for (let r = 0; r < rows; r += 2) {
+    for (let c = 0; c < COLS; c += 2) slopes(r * COLS + c, r * COLS + c)
+    if (r % 6 === 0) yield
+  }
+  yield
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < COLS; c++) {
       if (r % 2 === 0 && c % 2 === 0) continue
@@ -294,6 +300,7 @@ export function createValleys(material: THREE.Material): THREE.Group {
     }
   }
 
+  yield
   // Soften the steps between neighbours, or low light would draw the mesh itself on open ground
   const soft = horizon.slice()
   for (let r = 1; r < rows - 1; r++) {
@@ -307,6 +314,7 @@ export function createValleys(material: THREE.Material): THREE.Group {
     }
   }
 
+  yield
   const whole = new THREE.BufferGeometry()
   whole.setAttribute('position', new THREE.BufferAttribute(pos, 3))
   whole.setAttribute('color', new THREE.BufferAttribute(tint, 3))
@@ -327,8 +335,8 @@ export function createValleys(material: THREE.Material): THREE.Group {
   whole.setIndex(slice(0, COLS))
   whole.computeVertexNormals()
 
-  const group = new THREE.Group()
-  group.name = 'gorge'
+  yield
+  const slices: THREE.BufferGeometry[] = []
   const per = COLS / SECTORS
   for (let s = 0; s < SECTORS; s++) {
     const geo = new THREE.BufferGeometry()
@@ -340,19 +348,21 @@ export function createValleys(material: THREE.Material): THREE.Group {
     for (let c = s * per; c <= (s + 1) * per; c++) for (let r = 0; r < rows; r += 1) box.expandByPoint(v.fromArray(pos, (r * COLS + (c % COLS)) * 3))
     geo.boundingBox = box
     geo.boundingSphere = box.getBoundingSphere(new THREE.Sphere())
-    group.add(new THREE.Mesh(geo, material))
+    slices.push(geo)
+    yield
   }
-  return group
+  return slices
 }
 
 /** The top of the mesa, meshed out to the exact rim so the edge is sharp and meets the wall without a gap. */
-export function createMesaTop(material: THREE.Material, pale: THREE.Color, red: THREE.Color): THREE.Mesh {
+function* bakeMesaTop(pale: THREE.Color, red: THREE.Color): Generator<void, THREE.BufferGeometry> {
   const rows = 54
   const pos = new Float32Array(rows * COLS * 3)
   const col = new Float32Array(rows * COLS * 3)
   const splat = new Float32Array(rows * COLS * 2)
   const c = new THREE.Color()
   for (let k = 0; k < COLS; k++) {
+    if (k % 40 === 39) yield
     const a = columnAngle(k)
     const rim = rimRadius(a)
     for (let r = 0; r < rows; r++) {
@@ -381,10 +391,7 @@ export function createMesaTop(material: THREE.Material, pale: THREE.Color, red: 
   geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 2))
   geo.setIndex(idx)
   geo.computeVertexNormals()
-  const mesh = new THREE.Mesh(geo, material)
-  mesh.receiveShadow = true
-  mesh.name = 'terrain'
-  return mesh
+  return geo
 }
 
 type Profile = Array<[number, number]>
@@ -427,26 +434,25 @@ function standingRock(x: number, y: number, z: number, girth: number, tall: numb
   return g
 }
 
-function merged(parts: THREE.BufferGeometry[], material: THREE.Material, name: string): THREE.Mesh {
-  const mesh = new THREE.Mesh(mergeGeometries(parts), material)
+function merged(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const geo = mergeGeometries(parts)
   parts.forEach((g) => g.dispose())
-  mesh.name = name
-  return mesh
+  return geo
 }
 
 /** Buttes and needles of the desert basin: a skirt of rubble, then a sheer tower. */
-export function createButtes(material: THREE.Material): THREE.Mesh {
+function bakeButtes(): THREE.BufferGeometry {
   const butte: Profile = [[2.3, -0.12], [1.6, 0.14], [1.12, 0.36], [0.98, 0.4], [0.93, 0.7], [0.88, 0.74], [0.85, 0.95], [0.74, 1], [0.01, 1.01]]
   const needle: Profile = [[2.8, -0.12], [1.7, 0.16], [0.95, 0.36], [0.72, 0.4], [0.62, 0.78], [0.5, 0.84], [0.44, 0.98], [0.01, 1]]
   const at: Array<[number, number, number, number, Profile, number]> = [
     [-318, 62, 44, 138, butte, 0.7], [-372, 196, 20, 132, needle, 0.8], [-560, -170, 46, 142, butte, 0.55], [-560, 176, 62, 140, butte, 0.8], [-590, 268, 17, 124, needle, 0.9],
     [-700, -290, 58, 138, butte, 0.6], [-770, 118, 40, 140, butte, 0.9], [-860, 300, 80, 136, butte, 0.7], [-930, -30, 70, 142, butte, 0.6], [-250, 214, 13, 96, needle, 0.8],
   ]
-  return merged(at.map(([x, z, girth, tall, profile, squash], i) => standingRock(x, valleyHeight(x, z) - 4, z, girth, Math.min(tall, HIGHEST_NEIGHBOUR - 4 - valleyHeight(x, z)), profile, 56, 0.05, 61 + i, [0, 0, 1], squash)), material, 'buttes')
+  return merged(at.map(([x, z, girth, tall, profile, squash], i) => standingRock(x, valleyHeight(x, z) - 4, z, girth, Math.min(tall, HIGHEST_NEIGHBOUR - 4 - valleyHeight(x, z)), profile, 56, 0.05, 61 + i, [0, 0, 1], squash)))
 }
 
 /** Hundreds of banded pink spires, standing in ranks along the fins of the amphitheatre. */
-export function createSpires(material: THREE.Material): THREE.Mesh {
+function* bakeSpires(): Generator<void, THREE.BufferGeometry> {
   const rand = createSeededRandom(733)
   const parts: THREE.BufferGeometry[] = []
   for (let tries = 0; tries < 5200 && parts.length < 250; tries++) {
@@ -468,12 +474,19 @@ export function createSpires(material: THREE.Material): THREE.Mesh {
     }
     profile.push([w * 1.18, 0.9], [w * 0.9, 0.97], [0.01, 1])
     parts.push(standingRock(x, valleyHeight(x, z) - 2, z, 3.4 + rand() * 3.6, tall, profile, 9, 1, 300 + parts.length, [1, 0, 0], 0.7 + rand() * 0.3))
+    if (parts.length % 16 === 0) yield
   }
-  return merged(parts, material, 'spires')
+  return merged(parts)
 }
 
 /** Dark firs along the green valley: near enough to count, small enough to show how deep it is. */
-export function createValleyForest(): THREE.InstancedMesh {
+interface Forest {
+  geo: THREE.BufferGeometry
+  spots: THREE.Matrix4[]
+  colors: THREE.Color[]
+}
+
+function* bakeForest(): Generator<void, Forest> {
   const tiers = [0, 1, 2].map((i) => {
     const g = new THREE.ConeGeometry(0.3 - i * 0.075, 0.5, 6, 1, true)
     g.translate(0, 0.27 + i * 0.25, 0)
@@ -485,6 +498,7 @@ export function createValleyForest(): THREE.InstancedMesh {
   const spots: THREE.Matrix4[] = []
   const d = new THREE.Object3D()
   for (let tries = 0; tries < 9000 && spots.length < 1500; tries++) {
+    if (tries % 400 === 399) yield
     const a = Math.PI + (rand() - 0.5) * 2
     const r = 95 + rand() * 480
     const x = Math.sin(a) * r
@@ -501,18 +515,11 @@ export function createValleyForest(): THREE.InstancedMesh {
     d.updateMatrix()
     spots.push(d.matrix.clone())
   }
-  const mesh = new THREE.InstancedMesh(geo, new THREE.MeshStandardMaterial({ roughness: 0.95 }), spots.length)
-  const c = new THREE.Color()
-  spots.forEach((m, i) => {
-    mesh.setMatrixAt(i, m)
-    mesh.setColorAt(i, c.setHSL(0.27 + rand() * 0.06, 0.34, 0.13 + rand() * 0.07))
-  })
-  mesh.name = 'valley_forest'
-  return mesh
+  return { geo, spots, colors: spots.map(() => new THREE.Color().setHSL(0.27 + rand() * 0.06, 0.34, 0.13 + rand() * 0.07)) }
 }
 
 /** A strip of water along a course. */
-export function createCourseStrip(course: Course, y: number, half: (s: number) => number, long: number): THREE.BufferGeometry {
+function courseStrip(course: Course, y: number, half: (s: number) => number, long: number): THREE.BufferGeometry {
   const geo = new THREE.PlaneGeometry(1, 1, long, 14)
   geo.rotateX(-Math.PI / 2)
   const p = geo.attributes.position as THREE.BufferAttribute
@@ -522,4 +529,92 @@ export function createCourseStrip(course: Course, y: number, half: (s: number) =
     p.setXYZ(i, q.x, y, q.z)
   }
   return geo
+}
+
+const RIVER_SCALE = 7
+
+function* bakeWater(): Generator<void, { river: THREE.BufferGeometry; creek: THREE.BufferGeometry }> {
+  const rand = createSeededRandom(916)
+  const rapids = [0.36, 0.45, 0.52, 0.6, 0.68].flatMap((f) =>
+    Array.from({ length: 7 }, () => {
+      const q = RIVER.at(f * RIVER.length + (rand() - 0.5) * 34, (rand() - 0.5) * 28)
+      return { x: q.x, z: q.z, r: 4.5 + rand() * 3 }
+    })
+  )
+  const river = courseStrip(RIVER, 0, () => RIVER_HALF, 1100)
+  yield
+  bakeWaterAttributes(
+    river,
+    RIVER_Y,
+    (x, z) => RIVER_Y - 3.4 * (1 - (RIVER.near(x, z).v / (RIVER_HALF + 3)) ** 2),
+    (x, z) => {
+      const { s, v, dir } = RIVER.near(x, z)
+      return { dir, s: s / RIVER_SCALE, v: v / RIVER_SCALE, pace: 1 - smoothstep(Math.abs(v), 7, RIVER_HALF + 2) * 0.6 }
+    },
+    { stones: rapids }
+  )
+  yield
+  const creek = courseStrip(CREEK, 0, creekHalf, 300)
+  bakeWaterAttributes(
+    creek,
+    CREEK_Y,
+    (x, z) => {
+      const { s, v } = CREEK.near(x, z)
+      const half = creekHalf(s) + 3
+      return CREEK_Y - half * 0.16 * (1 - (v / half) ** 2)
+    },
+    (x, z) => {
+      const { s, v, dir } = CREEK.near(x, z)
+      return { dir, s: s / 5, v: v / 5, pace: smoothstep(s, 90, 170) * 0.8 + 0.12 }
+    }
+  )
+  return { river, creek }
+}
+
+export interface CanyonLand {
+  valleys: THREE.BufferGeometry[]
+  buttes: THREE.BufferGeometry
+  spires: THREE.BufferGeometry
+  top: THREE.BufferGeometry
+  forest: Forest
+  river: THREE.BufferGeometry
+  creek: THREE.BufferGeometry
+}
+
+function* bakeLand(): Generator<void, CanyonLand> {
+  const valleys = yield* bakeValleys()
+  const buttes = bakeButtes()
+  yield
+  const spires = yield* bakeSpires()
+  const top = yield* bakeMesaTop(new THREE.Color('#d3ab88'), new THREE.Color('#a9765c'))
+  const forest = yield* bakeForest()
+  return { valleys, buttes, spires, top, forest, ...(yield* bakeWater()) }
+}
+
+/*
+ * Half a second of arithmetic, the same every time. It is done a few milliseconds at a time while nobody is waiting,
+ * and kept: whoever travels here before it is finished waits only for the rest.
+ */
+let land: CanyonLand | null = null
+let work: Generator<void, CanyonLand> | null = null
+
+/** @returns true once the land is ready */
+export function prepareCanyon(milliseconds: number): boolean {
+  if (land) return true
+  work ??= bakeLand()
+  const until = performance.now() + milliseconds
+  do {
+    const step = work.next()
+    if (step.done) {
+      land = step.value
+      work = null
+      return true
+    }
+  } while (performance.now() < until)
+  return false
+}
+
+export function canyonLand(): CanyonLand {
+  while (!land) prepareCanyon(1000)
+  return land
 }

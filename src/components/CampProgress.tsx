@@ -6,7 +6,10 @@ import { computeCozyReport } from '../game/cozyScore'
 import { FISH } from '../game/fish'
 import { CAMPER_LEVELS, levelForWarmth, levelProgress } from '../game/levels'
 import { WISH_BY_ID } from '../game/wishes'
+import { CAMP_STORIES, honourOf } from '../game/campStories'
+import { guideStep } from '../game/firstCamp'
 import { FirstCampGuide } from './FirstCampGuide'
+import { PostcardNote, PostcardStrip } from './PostcardStrip'
 import { useGameStore } from '../store/gameStore'
 import { useProgressStore } from '../store/progressStore'
 
@@ -29,6 +32,9 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
   const fishLog = useProgressStore((s) => s.fishLog)
   const redraw = useProgressStore((s) => s.redrawWishes)
   const skyEvent = useProgressStore((s) => s.skyEvent)
+  const guiding = useProgressStore((s) => !!guideStep(s.guide))
+  const stories = useProgressStore((s) => s.stories)
+  const readStory = useProgressStore((s) => s.readStory)
   const items = useGameStore((s) => s.biomeGearMap[s.biomeId]) ?? EMPTY
   const activeActivity = useGameStore((s) => s.activeActivity)
   const canCall = useGameStore((s) => s.weather === 'clear' && (s.hour >= 20 || s.hour < 4.5))
@@ -56,7 +62,7 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
           <b>{level.level}</b>
         </span>
         <span className="camp-progress-text">
-          <strong>{level.title}</strong>
+          <strong>{honourOf(stories) ?? level.title}</strong>
           <small>
             {nextWish ? `${nextWish.emoji} ${nextWish.title}` : '📜 새 위시가 도착했어요'}
             <em>
@@ -67,7 +73,7 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
         <ChevronDown size={15} className="chev" />
       </button>
 
-      {!open && <FirstCampGuide />}
+      {!open && (guiding ? <FirstCampGuide /> : <PostcardStrip />)}
 
       {open && (
         <div className="camp-progress-card glass-strong" id="camp-progress-card">
@@ -87,7 +93,33 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
             </p>
           )}
 
-          <h4>오늘의 위시</h4>
+          {!next && (
+            <div id="camp-stories">
+              <h4>캠핑장 이야기</h4>
+              {CAMP_STORIES.map((story) => {
+                const at = stories[story.id] ?? 0
+                return (
+                  <div key={story.id} className="camp-story">
+                    <strong>
+                      {story.emoji} {story.title}
+                    </strong>
+                    <span className="camp-story-pages">
+                      {story.chapters.map((_, i) => (
+                        <button key={i} type="button" disabled={i >= at} onClick={() => readStory({ story, at: i })}>
+                          {i + 1}장
+                        </button>
+                      ))}
+                    </span>
+                    <small>{at < story.chapters.length ? `다음 장: ${story.chapters[at].hint}` : `끝까지 읽었어요 · ${story.honour}`}</small>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          <PostcardNote />
+
+          <h4>위시</h4>
           <ul className="wish-list">
             {wishes.map((w) => {
               const spec = WISH_BY_ID.get(w.id)
@@ -162,6 +194,9 @@ export function CampMoments() {
   const wished = useProgressStore((s) => s.wishedThisShower)
   const wish = useProgressStore((s) => s.makeMeteorWish)
   const scenario = useGameStore((s) => s.activeScenario)
+  const page = useProgressStore((s) => s.storyPage)
+  const readStory = useProgressStore((s) => s.readStory)
+  const occupied = useGameStore((s) => !!s.activeActivity || !!s.activeWorldGame || s.cameraMode === 'photo' || !!s.emote)
 
   return (
     <>
@@ -169,6 +204,23 @@ export function CampMoments() {
         <button id="btn-meteor-wish" type="button" className="sky-event-btn glass-strong" onClick={wish}>
           🌠 유성우가 쏟아져요 · <strong>소원 빌기</strong>
         </button>
+      )}
+      {page && !levelUp && !scenario && !occupied && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={page.story.title} style={{ zIndex: 44 }}>
+          <div className="scenario-card glass-strong level-card" id="story-page">
+            <div className="level-medal">{page.story.emoji}</div>
+            <h3 className="scenario-title">{page.story.title}</h3>
+            <p className="story-text">{page.story.chapters[page.at].page}</p>
+            {page.at === page.story.chapters.length - 1 && (
+              <p className="level-unlock">
+                이제 <strong>{page.story.honour}</strong>{josa(page.story.honour, '이라', '라').slice(page.story.honour.length)} 불려요
+              </p>
+            )}
+            <button id="btn-story-ok" type="button" className="act-btn primary" onClick={() => readStory(null)}>
+              <span>{page.at === page.story.chapters.length - 1 ? '이야기 덮기' : `${page.at + 1}장 덮기`}</span>
+            </button>
+          </div>
+        </div>
       )}
       {levelUp && !scenario && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label="레벨 상승" style={{ zIndex: 44 }}>

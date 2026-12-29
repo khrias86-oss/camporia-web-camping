@@ -9,9 +9,7 @@ import { createFlowerDrifts, createMeadow } from '../vegetation/meadow'
 import { createSeededRandom } from '../vegetation/random'
 import { createRockField, type RockPlacement } from '../vegetation/rocks'
 import { createJuniperGrove } from '../vegetation/trees'
-import {
-  CREEK, CREEK_Y, POOL, RIVER, RIVER_HALF, RIVER_Y, canyonEdge, canyonRimZ, createButtes, createCourseStrip, createMesaTop, createSpires, createValleyForest, createValleys, creekHalf, getCanyonHeight,
-} from './canyonLand'
+import { CREEK_Y, POOL, RIVER, RIVER_Y, canyonEdge, canyonLand, canyonRimZ, getCanyonHeight } from './canyonLand'
 import { disposeObjectTree, samplePaletteByHour, type TimeKeyframe } from './paletteHelper'
 import type {
   AtmospherePalette,
@@ -365,55 +363,28 @@ export const canyonBiome: BiomePlugin = {
     const rand = createSeededRandom(915)
 
     const rockMat = createStrataMaterial()
-    group.add(
-      createValleys(rockMat),
-      createButtes(rockMat),
-      createSpires(rockMat),
-      createValleyForest(),
-      createMesaTop(createTerrainMaterial('slickrock', { dirt: '#bf9775', gravel: '#6d4636' }), new THREE.Color('#d3ab88'), new THREE.Color('#a9765c'))
-    )
+    const land = canyonLand()
+    const place = (geo: THREE.BufferGeometry, mat: THREE.Material, name: string) => {
+      const mesh = new THREE.Mesh(geo, mat)
+      mesh.name = name
+      group.add(mesh)
+      return mesh
+    }
+    for (const slice of land.valleys) place(slice, rockMat, 'gorge')
+    place(land.buttes, rockMat, 'buttes')
+    place(land.spires, rockMat, 'spires')
+    place(land.top, createTerrainMaterial('slickrock', { dirt: '#bf9775', gravel: '#6d4636' }), 'terrain').receiveShadow = true
+    const forest = new THREE.InstancedMesh(land.forest.geo, new THREE.MeshStandardMaterial({ roughness: 0.95 }), land.forest.spots.length)
+    land.forest.spots.forEach((m, i) => {
+      forest.setMatrixAt(i, m)
+      forest.setColorAt(i, land.forest.colors[i])
+    })
+    forest.name = 'valley_forest'
+    group.add(forest)
 
     // The river, seen from so high that its waves are measured in tens of metres
-    const rapids = [0.36, 0.45, 0.52, 0.6, 0.68].flatMap((f) =>
-      Array.from({ length: 7 }, () => {
-        const q = RIVER.at(f * RIVER.length + (rand() - 0.5) * 34, (rand() - 0.5) * 28)
-        return { x: q.x, z: q.z, r: 4.5 + rand() * 3 }
-      })
-    )
-    const SCALE = 7
-    const riverGeo = createCourseStrip(RIVER, 0, () => RIVER_HALF, 1100)
-    bakeWaterAttributes(
-      riverGeo,
-      RIVER_Y,
-      (x, z) => RIVER_Y - 3.4 * (1 - (RIVER.near(x, z).v / (RIVER_HALF + 3)) ** 2),
-      (x, z) => {
-        const { s, v, dir } = RIVER.near(x, z)
-        return { dir, s: s / SCALE, v: v / SCALE, pace: 1 - smoothstep(Math.abs(v), 7, RIVER_HALF + 2) * 0.6 }
-      },
-      { stones: rapids }
-    )
-    const river = new THREE.Mesh(riverGeo, createWaterMaterial({ body: 'stream', shallow: '#8fa67c', deep: '#3b7a68', clarity: 1.7, speed: 0.75, foam: 1.15 }))
-    river.position.y = RIVER_Y
-    river.name = 'river'
-    const creekGeo = createCourseStrip(CREEK, 0, creekHalf, 300)
-    bakeWaterAttributes(
-      creekGeo,
-      CREEK_Y,
-      (x, z) => {
-        const { s, v } = CREEK.near(x, z)
-        const half = creekHalf(s) + 3
-        return CREEK_Y - half * 0.16 * (1 - (v / half) ** 2)
-      },
-      (x, z) => {
-        const { s, v, dir } = CREEK.near(x, z)
-        return { dir, s: s / 5, v: v / 5, pace: smoothstep(s, 90, 170) * 0.8 + 0.12 }
-      }
-    )
-    const creek = new THREE.Mesh(creekGeo, createWaterMaterial({ body: 'stream', shallow: '#7fc4b0', deep: '#1f6f78', clarity: 3, speed: 0.6, foam: 0.7 }))
-    creek.position.y = CREEK_Y
-    creek.name = 'creek'
-    group.add(river, creek)
-
+    place(land.river, createWaterMaterial({ body: 'stream', shallow: '#8fa67c', deep: '#3b7a68', clarity: 1.7, speed: 0.75, foam: 1.15 }), 'river').position.y = RIVER_Y
+    place(land.creek, createWaterMaterial({ body: 'stream', shallow: '#7fc4b0', deep: '#1f6f78', clarity: 3, speed: 0.6, foam: 0.7 }), 'creek').position.y = CREEK_Y
     // Rain that stayed: a pothole pool that holds the sky
     const poolGeo = new THREE.RingGeometry(0.01, POOL.r + 0.5, 48, 14)
     poolGeo.rotateX(-Math.PI / 2)

@@ -14,7 +14,7 @@ export const CAMPER_LEVELS: CamperLevel[] = [
   { level: 3, title: '숲의 단골손님', at: 190 },
   { level: 4, title: '별밤 지기', at: 380 },
   { level: 5, title: '아늑함 장인', at: 660, perk: '맑은 밤에 유성우를 직접 부를 수 있어요' },
-  { level: 6, title: '전설의 캠퍼', at: 1050, perk: '여섯 캠핑장의 이야기를 모두 품은 캠퍼' },
+  { level: 6, title: '전설의 캠퍼', at: 1050, perk: '캠핑장에 숨은 이야기 두 편이 열려요' },
 ]
 
 export function levelForWarmth(warmth: number): CamperLevel {

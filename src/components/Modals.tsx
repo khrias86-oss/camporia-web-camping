@@ -1,20 +1,20 @@
 import { readErrorLog } from '../diagnostics/errorLog'
 import { AccountPanel } from './AccountPanel'
 import { CopyReportButton } from './Notices'
+import { Almanac } from './Almanac'
+import { useAlmanac } from './useAlmanac'
+import { countAlmanac } from '../game/almanac'
 import { Plus, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { useState } from 'react'
-import { CONSTELLATIONS } from '../config/constellations'
 import type { GraphicsQuality } from '../config/tuning'
 import { BiomeRegistry, UPCOMING_BIOME_SLOTS } from '../engine/biomes/BiomeRegistry'
 import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
-import { WORLD_REWARD_META } from '../engine/WorldMiniGameSystem'
 import {
   COZY_MOMENTS_CATALOG,
   getAnimalBondLevel,
   getAnimalBondTitle,
   useGameStore,
   type AudioVolumes,
-  type WorldRewardId,
 } from '../store/gameStore'
 import { useProgressStore } from '../store/progressStore'
 
@@ -37,9 +37,7 @@ export function Modals() {
   const journal = useGameStore((s) => s.journal)
   const animalBonds = useGameStore((s) => s.animalBonds)
   const animalGiftsClaimed = useGameStore((s) => s.animalGiftsClaimed)
-  const discoveredConstellations = useGameStore((s) => s.discoveredConstellations)
   const cozyMoments = useGameStore((s) => s.cozyMoments)
-  const worldRewards = useGameStore((s) => s.worldRewards)
   const hour = useGameStore((s) => s.hour)
   const weather = useGameStore((s) => s.weather)
   const quality = useGameStore((s) => s.quality)
@@ -61,7 +59,10 @@ export function Modals() {
   const resetAllProgress = useGameStore((s) => s.resetAllProgress)
 
   const [newNote, setNewNote] = useState('')
-  const [journalTab, setJournalTab] = useState<'notes' | 'animals' | 'moments'>('notes')
+  const [journalTab, setJournalTab] = useState<'notes' | 'almanac' | 'animals' | 'moments'>('notes')
+  const almanac = countAlmanac(useAlmanac())
+  const postcardsOff = useProgressStore((s) => s.postcardsOff)
+  const setPostcardsOff = useProgressStore((s) => s.setPostcardsOff)
   const [confirmReset, setConfirmReset] = useState(false)
 
   if (!activeModal) return null
@@ -69,9 +70,6 @@ export function Modals() {
   const allBiomes = BiomeRegistry.listAll()
   const realBiomes = allBiomes.filter((b) => b.category === 'real')
   const fantasyBiomes = allBiomes.filter((b) => b.category === 'fantasy')
-  const unlockedSouvenirs = Array.from(
-    new Set(Object.values(worldRewards).flat())
-  ) as WorldRewardId[]
 
   return (
     <div
@@ -219,12 +217,20 @@ export function Modals() {
               📖 캠핑 일지 ({journal.length})
             </button>
             <button
+              id="tab-journal-almanac"
+              type="button"
+              className={`mini-tab ${journalTab === 'almanac' ? 'active' : ''}`}
+              onClick={() => setJournalTab('almanac')}
+            >
+              📚 도감 ({almanac.got}/{almanac.all})
+            </button>
+            <button
               id="tab-journal-animals"
               type="button"
               className={`mini-tab ${journalTab === 'animals' ? 'active' : ''}`}
               onClick={() => setJournalTab('animals')}
             >
-              🐾 동물 친구 & 선물 ({animalGiftsClaimed.length}/{allBiomes.length})
+              🐾 동물 친구 ({animalGiftsClaimed.length}/{allBiomes.length})
             </button>
             <button
               id="tab-journal-moments"
@@ -232,7 +238,7 @@ export function Modals() {
               className={`mini-tab ${journalTab === 'moments' ? 'active' : ''}`}
               onClick={() => setJournalTab('moments')}
             >
-              ✨ 모멘트 · 오브제 ({unlockedSouvenirs.length})
+              ✨ 모멘트 ({cozyMoments.length}/{COZY_MOMENTS_CATALOG.length})
             </button>
           </div>
 
@@ -300,6 +306,8 @@ export function Modals() {
             </>
           )}
 
+          {journalTab === 'almanac' && <Almanac />}
+
           {journalTab === 'animals' && (
             <div className="collection-grid">
               {allBiomes.map((b) => {
@@ -348,27 +356,6 @@ export function Modals() {
           {journalTab === 'moments' && (
             <>
               <div className="modal-section-label">
-                인터랙티브 캠핑 추억 오브제 ({unlockedSouvenirs.length}/{Object.keys(WORLD_REWARD_META).length})
-              </div>
-              <div className="collection-grid" style={{ marginBottom: 14 }}>
-                {(Object.keys(WORLD_REWARD_META) as WorldRewardId[]).map((rid) => {
-                  const meta = WORLD_REWARD_META[rid]
-                  const unlocked = unlockedSouvenirs.includes(rid)
-                  return (
-                    <div key={rid} className={`moment-badge ${unlocked ? 'unlocked' : ''}`}>
-                      <span style={{ fontSize: 20 }}>{unlocked ? meta.emoji : '🔒'}</span>
-                      <div>
-                        <div style={{ fontSize: 12.5, fontWeight: 700 }}>{meta.name}</div>
-                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          {unlocked ? meta.hint : '월드 놀이 완성 시 캠핑장에 배치'}
-                        </div>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-
-              <div className="modal-section-label">
                 감성 모멘트 스탬프 ({cozyMoments.length}/{COZY_MOMENTS_CATALOG.length})
               </div>
               <div className="collection-grid" style={{ marginBottom: 14 }}>
@@ -381,23 +368,6 @@ export function Modals() {
                         <div style={{ fontSize: 13, fontWeight: 700 }}>{m.title}</div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>{m.desc}</div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
-
-              <div className="modal-section-label">
-                발견한 밤하늘 별자리 ({discoveredConstellations.length}/{CONSTELLATIONS.length})
-              </div>
-              <div className="constellation-grid">
-                {CONSTELLATIONS.map((c) => {
-                  const found = discoveredConstellations.includes(c.id)
-                  return (
-                    <div key={c.id} className={`const-chip ${found ? 'found' : ''}`}>
-                      <span>{found ? '⭐' : '✦'}</span>
-                      <span>
-                        {c.name} ({c.latin})
-                      </span>
                     </div>
                   )
                 })}
@@ -451,6 +421,11 @@ export function Modals() {
             <button type="button" className="act-btn" onClick={() => setMotionBlurEnabled(!motionBlurEnabled)}>
               <span>모션 블러 (시점을 빠르게 돌릴 때 잔상)</span>
               <span>{motionBlurEnabled ? '켜짐' : '꺼짐'}</span>
+            </button>
+
+            <button id="btn-postcards-off" type="button" className="act-btn" onClick={() => setPostcardsOff(!postcardsOff)}>
+              <span>동물 친구가 보내는 오늘의 엽서</span>
+              <span>{postcardsOff ? '받지 않음' : '받기'}</span>
             </button>
           </div>
 

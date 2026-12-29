@@ -1960,8 +1960,8 @@ export class WorldMiniGameSystem {
           },
           {
             id: 'aurora_pingu_dance',
-            label: '🐧 황제펭귄 핑구와 설원 오로라 댄스',
-            desc: '핑구가 날개를 흔들며 기뻐하고 친밀도가 오릅니다 (+친밀도 16)',
+            label: '🐧 황제펭귄 포포와 설원 오로라 댄스',
+            desc: '포포가 날개를 흔들며 기뻐하고 친밀도가 오릅니다 (+친밀도 16)',
           },
         ],
       })

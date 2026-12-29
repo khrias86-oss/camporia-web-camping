@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { adoptSavedCamp, CAMP_KEY, useGameStore } from '../store/gameStore'
-import { adoptSavedProgress, PROGRESS_KEY, useProgressStore } from '../store/progressStore'
+import { adoptSavedProgress, EARNED, PROGRESS_KEY, useProgressStore } from '../store/progressStore'
 import { isDict, keepBackup, parseSave } from '../store/saveGuard'
 import { DEVICE_ONLY, forCloud, mergeSaves, type CloudSave, type Dict } from './mergeSaves'
 
@@ -237,9 +237,8 @@ export const useAccountStore = create<AccountState>((set, get) => {
     useGameStore.subscribe((s, p) => {
       if (watched.some((k) => s[k] !== p[k])) touched()
     })
-    const earned = ['warmth', 'wishes', 'wishSetsDone', 'bestStars', 'fishLog', 'brewStars', 'booksRead', 'guide'] as const
     useProgressStore.subscribe((s, p) => {
-      if (earned.some((k) => s[k] !== p[k])) touched()
+      if (EARNED.some((k) => s[k] !== p[k])) touched()
     })
     document.addEventListener('visibilitychange', () => {
       if (!me) return

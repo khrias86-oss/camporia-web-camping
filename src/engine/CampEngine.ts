@@ -12,6 +12,7 @@ import {
   type WorldGameMode,
   settleGear,
 } from '../store/gameStore'
+import { prepareCanyon } from './biomes/canyonLand'
 import { AtmosphereSystem } from './AtmosphereSystem'
 import { BiomeRegistry } from './biomes/BiomeRegistry'
 import type { BiomePlugin, BiomeRuntimeHandle } from './biomes/types'
@@ -68,6 +69,7 @@ export class CampEngine {
   private readonly current = { depth: 0, pushX: 0, pushZ: 0 }
   private wadePhase = 0
   private wasDeep = 0
+  private landReady = false
   private gearReady = false
   private souvenirs: Solid[] = []
   private readonly skyEvents = new SkyEventDirector((kind) => {
@@ -547,7 +549,7 @@ export class CampEngine {
         break
       case 'aurora_pingu_dance':
         store.unlockWorldReward(this.activeBiome.id, 'aurora_prism')
-        grantBond(16, '🐧 황제펭귄 핑구가 찬란한 오로라 아래서 뒤뚱뒤뚱 춤을 춥니다!')
+        grantBond(16, '🐧 황제펭귄 포포가 찬란한 오로라 아래서 뒤뚱뒤뚱 춤을 춥니다!')
         break
       case 'canyon_harp_keep':
         store.unlockWorldReward(this.activeBiome.id, 'canyon_harp')
@@ -1766,7 +1768,10 @@ export class CampEngine {
 
   /** Fills the bag bit by bit: quickly behind the title, unhurriedly once the camper has arrived. */
   private prepareGear(): void {
-    if (this.gearReady || this.frameIndex < 20) return
+    if (this.frameIndex < 20) return
+    // The widest landscape is worked out ahead of time, a few milliseconds a frame
+    if (this.gearReady && !this.landReady) this.landReady = prepareCanyon(useGameStore.getState().hasEnteredWorld ? 1.5 : 4)
+    if (this.gearReady) return
     if (this.frameIndex % (useGameStore.getState().hasEnteredWorld ? 24 : 5) !== 0) return
     this.gearReady = !this.unpack.prepareNext((root) => this.post.compile(root))
   }

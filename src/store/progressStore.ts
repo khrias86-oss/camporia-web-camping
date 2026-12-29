@@ -5,6 +5,9 @@ import { computeCozyReport } from '../game/cozyScore'
 import { advanceGuide, GUIDE_OFF, guideStep, type GuideLog } from '../game/firstCamp'
 import { FISH, type FishSpec } from '../game/fish'
 import { CAMPER_LEVELS, gearUnlockedAt, levelForWarmth } from '../game/levels'
+import { SOUVENIR_COUNT } from '../game/almanac'
+import { openedChapter, type CampStory, type StoryLog } from '../game/campStories'
+import { advancePostcard, dayNumber, postcardFor, POSTCARD_WARMTH, todayLog, type TodayLog } from '../game/today'
 import { drawWishes, STARTER_WISHES, WISH_BY_ID } from '../game/wishes'
 import { CAMP_KEY, useGameStore } from './gameStore'
 import { finite, isDict, keepBackup, numberMap, parseSave, strings } from './saveGuard'
@@ -33,13 +36,28 @@ interface Persisted {
   booksRead: string[]
   /** How far the first visit's invitations have come. */
   guide: GuideLog
+  /** What has come of the latest postcard. */
+  today: TodayLog
+  /** Postcards whose small wish was granted. */
+  postcards: string[]
+  /** True once the camper has asked for no more postcards. */
+  postcardsOff: boolean
+  /** Chapters opened in each camp's story. */
+  stories: StoryLog
 }
+
+/** Everything here is saved, and travels with an account. */
+export const EARNED = [
+  'warmth', 'wishes', 'wishSetsDone', 'bestStars', 'fishLog', 'brewStars', 'booksRead', 'guide', 'today', 'postcards', 'postcardsOff', 'stories',
+] as const satisfies ReadonlyArray<keyof Persisted>
 
 interface ProgressState extends Persisted {
   mallowStreak: number
   skyEvent: SkyEventKind | null
   wishedThisShower: boolean
   levelUp: LevelUpNotice | null
+  /** The story page being read. */
+  storyPage: { story: CampStory; at: number } | null
   addWarmth: (n: number) => void
   dismissLevelUp: () => void
   setSkyEvent: (e: SkyEventKind | null) => void
@@ -50,6 +68,10 @@ interface ProgressState extends Persisted {
   finishBook: (id: string) => boolean
   redrawWishes: () => void
   dismissGuide: () => void
+  /** Today's card has been answered or put away; it stays in the camper's notes. */
+  putAwayPostcard: () => void
+  setPostcardsOff: (off: boolean) => void
+  readStory: (page: ProgressState['storyPage']) => void
   reset: () => void
 }
 
@@ -62,6 +84,10 @@ const starter = (): Persisted => ({
   brewStars: {},
   booksRead: [],
   guide: {},
+  today: {},
+  postcards: [],
+  postcardsOff: false,
+  stories: {},
 })
 
 function hasCamp(): boolean {
@@ -97,13 +123,16 @@ function load(): Persisted {
     booksRead: strings(d.booksRead),
     // Anyone with progress from before the guide existed knows their way around
     guide: isDict(d.guide) ? numberMap(d.guide, 0, 99) : GUIDE_OFF,
+    today: numberMap(d.today, 0, 1e6),
+    postcards: strings(d.postcards),
+    postcardsOff: d.postcardsOff === true,
+    stories: numberMap(d.stories, 0, 9),
   }
 }
 
 function save(s: Persisted): void {
   try {
-    const { warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead, guide } = s
-    localStorage.setItem(KEY, JSON.stringify({ warmth, wishes, wishSetsDone, bestStars, fishLog, brewStars, booksRead, guide }))
+    localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(EARNED.map((k) => [k, s[k]]))))
   } catch {
     // Private browsing: progress simply lasts for this visit
   }
@@ -117,6 +146,7 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
   skyEvent: null,
   wishedThisShower: false,
   levelUp: null,
+  storyPage: null,
 
   addWarmth: (n) => {
     const before = levelForWarmth(get().warmth)
@@ -174,7 +204,7 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
       get().wishes.map((w) => w.id),
       {
         allStarsFound: g.discoveredConstellations.length >= CONSTELLATIONS.length,
-        allSouvenirs: new Set(Object.values(g.worldRewards).flat()).size >= 13,
+        allSouvenirs: new Set(Object.values(g.worldRewards).flat()).size >= SOUVENIR_COUNT,
       }
     )
     set({ wishes: ids.map((id) => ({ id, got: 0 })) })
@@ -184,8 +214,17 @@ export const useProgressStore = create<ProgressState>((set, get) => ({
     set({ guide: GUIDE_OFF })
     save(get())
   },
+  putAwayPostcard: () => {
+    set((s) => ({ today: { ...todayLog(s.today, dayNumber()), seen: 1 } }))
+    save(get())
+  },
+  setPostcardsOff: (postcardsOff) => {
+    set({ postcardsOff })
+    save(get())
+  },
+  readStory: (storyPage) => set({ storyPage }),
   reset: () => {
-    set({ ...starter(), mallowStreak: 0, levelUp: null })
+    set({ ...starter(), mallowStreak: 0, levelUp: null, storyPage: null })
     save(get())
   },
 }))
@@ -231,6 +270,23 @@ function handle(e: CampEvent, ctx: CampContext): void {
     useProgressStore.setState({ guide })
     save(useProgressStore.getState())
     if (!guideStep(guide)) toast('🏕️ 첫 캠프 완성! 이제 마음 가는 대로 쉬어 가세요')
+  }
+  const day = dayNumber()
+  const today = p.postcardsOff ? p.today : advancePostcard(p.today, day, e, ctx)
+  if (today !== p.today) {
+    const card = postcardFor(day)
+    const done = today.got >= card.goal
+    useProgressStore.setState((s) => ({ today, postcards: done && !s.postcards.includes(card.id) ? [...s.postcards, card.id] : s.postcards }))
+    save(useProgressStore.getState())
+    if (done) {
+      p.addWarmth(POSTCARD_WARMTH)
+      toast(`💌 오늘의 엽서를 도감에 넣었어요 (+온기 ${POSTCARD_WARMTH})`)
+    }
+  }
+  const chapter = levelForWarmth(p.warmth).level >= MAX_LEVEL ? openedChapter(p.stories, e, ctx) : null
+  if (chapter) {
+    useProgressStore.setState((s) => ({ stories: { ...s.stories, [chapter.story.id]: chapter.at + 1 }, storyPage: chapter }))
+    save(useProgressStore.getState())
   }
   const gain = baseWarmth(e)
   if (gain > 0) p.addWarmth(gain)
