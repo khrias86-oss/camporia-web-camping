@@ -28,6 +28,7 @@ const GAMES: GameSpec[] = [
   { mode: 'cloud_chime', emoji: '🔔', name: '크리스탈 풍경', how: '떠 있는 크리스탈을 두드려 연주하기', goal: 6, biomeId: 'cloud-sea', weather: 'clear', hour: 17.4 },
   { mode: 'aurora', emoji: '🌌', name: '오로라 공명', how: '빛이 가운데 올 때 눌러 하늘을 깨우기', biomeId: 'antarctica', weather: 'clear', hour: 22 },
   { mode: 'meteors', emoji: '🌠', name: '달빛 유성우', how: '하늘을 스치는 별똥별을 톡', goal: 4, biomeId: 'space', weather: 'clear', hour: 12 },
+  { mode: 'echo', emoji: '🗣️', name: '메아리', how: '빛이 가운데 올 때 외치면 협곡이 대답해요', goal: 3, biomeId: 'canyon', weather: 'clear', hour: 17 },
   { mode: 'rain_chime', emoji: '🎋', name: '대나무 빗소리', how: '대나무를 두드려 비와 합주하기', goal: 5, weather: 'rain' },
   { mode: 'mist_bell', emoji: '🎐', name: '안개 풍경', how: '청동 풍경을 울려 메아리 듣기', goal: 3, weather: 'mist' },
   { mode: 'snowman', emoji: '⛄', name: '눈사람', how: '눈덩이를 굴려 차근차근 만들기', weather: 'snow' },
@@ -52,6 +53,8 @@ function gamesHere(biomeId: string, weather: WeatherType, night: boolean): Mode[
       return night ? ['fishing'] : ['fishing', 'kite']
     case 'sakura':
       return ['sakura_petals']
+    case 'canyon':
+      return ['echo']
     case 'cloud-sea':
       return ['cloud_chime']
     case 'antarctica':
@@ -157,6 +160,8 @@ export function PlayStage() {
     action = <RhythmButton id="btn-throw-pebble" label="🪨 박자 맞춰 던지기" onHit={(a) => act('pebble', a)} />
   } else if (spec.mode === 'aurora') {
     action = <RhythmButton id="btn-pulse-aurora" label="🌌 오로라 울리기" onHit={(a) => act('aurora', a)} />
+  } else if (spec.mode === 'echo') {
+    action = <RhythmButton id="btn-echo" label="🗣️ 야호 외치기" onHit={(a) => act('echo', a)} />
   } else if (spec.mode === 'kite') {
     action = (
       <>

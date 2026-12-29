@@ -1,4 +1,5 @@
 import { readErrorLog } from '../diagnostics/errorLog'
+import { AccountPanel } from './AccountPanel'
 import { CopyReportButton } from './Notices'
 import { Plus, Trash2, Volume2, VolumeX, X } from 'lucide-react'
 import { useState } from 'react'
@@ -415,6 +416,8 @@ export function Modals() {
               <X size={17} />
             </button>
           </div>
+
+          <AccountPanel />
 
           <div className="modal-section-label">그래픽 & 편안함</div>
           <div className="activity-actions" style={{ marginBottom: 18 }}>

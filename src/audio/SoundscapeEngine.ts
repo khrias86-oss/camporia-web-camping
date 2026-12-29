@@ -519,6 +519,13 @@ export class SoundscapeEngine {
       filter.frequency.setValueAtTime(420, now)
       gain.gain.setValueAtTime(0.055, now)
       gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09)
+    } else if (biomeId === 'canyon') {
+      // Boot on bare sandstone, with a grain of grit
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(1500 + Math.random() * 420, now)
+      filter.Q.value = 1.1
+      gain.gain.setValueAtTime(0.085, now)
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.055)
     } else if (biomeId === 'space') {
       // Low-gravity lunar soil thud
       filter.type = 'lowpass'
@@ -681,6 +688,45 @@ export class SoundscapeEngine {
     osc.connect(gain).connect(this.masterGain)
     osc.start(now)
     osc.stop(now + duration + 0.05)
+  }
+
+  /** "Ya-ho": a small bright voice, then the canyon answering later, softer and duller each time. */
+  public playShout(echoes: number): void {
+    this.unlock()
+    if (!this.ctx || !this.masterGain || this.muted) return
+    const ctx = this.ctx
+    for (let n = 0; n <= echoes; n++) {
+      const t0 = ctx.currentTime + (n === 0 ? 0 : 0.75 + (n - 1) * 0.72)
+      const level = n === 0 ? 0.2 : 0.11 * Math.pow(0.6, n - 1)
+      const air = ctx.createBiquadFilter()
+      air.type = 'lowpass'
+      air.frequency.value = n === 0 ? 5200 : 1900 / n
+      air.connect(this.masterGain)
+      ;[
+        { at: 0, len: 0.22, from: 392, to: 440, f1: 820, f2: 1500 },
+        { at: 0.24, len: 0.62, from: 587, to: 545, f1: 480, f2: 900 },
+      ].forEach((v) => {
+        const t = t0 + v.at
+        const osc = ctx.createOscillator()
+        osc.type = 'sawtooth'
+        osc.frequency.setValueAtTime(v.from, t)
+        osc.frequency.linearRampToValueAtTime(v.to, t + v.len)
+        const g = ctx.createGain()
+        g.gain.setValueAtTime(0.0001, t)
+        g.gain.linearRampToValueAtTime(level, t + 0.05)
+        g.gain.exponentialRampToValueAtTime(0.0001, t + v.len)
+        for (const f of [v.f1, v.f2]) {
+          const formant = ctx.createBiquadFilter()
+          formant.type = 'bandpass'
+          formant.frequency.value = f
+          formant.Q.value = 5
+          osc.connect(formant).connect(g)
+        }
+        g.connect(air)
+        osc.start(t)
+        osc.stop(t + v.len + 0.03)
+      })
+    }
   }
 
   /** One warm plucked string (Karplus-Strong), rendered once per pitch and reused. */
@@ -895,8 +941,8 @@ export class SoundscapeEngine {
         osc.start(t)
         osc.stop(t + 0.18)
       })
-    } else if (biomeId === 'cloud-sea') {
-      // Cloud Sheep Mungge: warm gentle bleat-hum
+    } else if (biomeId === 'cloud-sea' || biomeId === 'canyon') {
+      // Cloud Sheep Mungge, and the bighorn lamb with much the same to say: warm gentle bleat-hum
       const osc = ctx.createOscillator()
       const lfo = ctx.createOscillator()
       const lfoG = ctx.createGain()

@@ -36,12 +36,13 @@ import { setFurDetail } from './render/fur'
 import { splitInstances } from './render/splitInstances'
 import { LampPool } from './render/lamps'
 import { NO_MIRROR_LAYER, PlanarReflector } from './render/PlanarReflector'
+import { detailSurfaces } from './render/surfaceDetail'
 import { QualityGovernor } from './render/QualityGovernor'
 
 /** Activities that own the whole screen: tapping the world must not walk away from them. */
 const IMMERSIVE = new Set(['fire_gaze', 'marshmallow', 'coffee', 'stargaze', 'tent', 'visitor'])
 /** Games played standing still, where a tap on the ground shouldn't stroll off mid-throw. */
-const STATIONARY_GAMES = new Set(['pebble', 'fishing', 'kite', 'aurora'])
+const STATIONARY_GAMES = new Set(['pebble', 'fishing', 'kite', 'aurora', 'echo'])
 const CLOCK_STEP = 1 / 12
 const SCENARIO_DELAY_SECONDS = 2.8
 
@@ -299,6 +300,7 @@ export class CampEngine {
     this.activeBiomeId = this.activeBiome.id
     clearSolids()
     this.activeBiomeHandle = this.activeBiome.buildEnvironment(this.scene)
+    this.cameraRig.setReach(this.activeBiome.viewDistance, this.activeBiome.minPitch)
     for (const o of this.scene.children) if (o.name.startsWith('biome_')) splitInstances(o)
 
     const spawn = this.activeBiome.getSpawnConfig()
@@ -320,6 +322,7 @@ export class CampEngine {
     this.syncGear(existingItems)
     this.worldGames.syncRewards(store.worldRewards[this.activeBiome.id] ?? [], store.cairnTiers)
     this.worldGames.syncSnowman(store.snowmanStep, store.snowmanStyle)
+    detailSurfaces(this.scene)
     this.mirror.adopt(this.scene)
   }
 
@@ -340,6 +343,7 @@ export class CampEngine {
       this.audio.unlock()
       this.audio.playNote(freq, gain)
     },
+    onShout: (echoes) => this.audio.playShout(echoes),
     onToast: (msg) => useGameStore.getState().showToast(msg),
     onScoreChange: (score) => useGameStore.getState().setWorldGameScore(score),
     onRecordBest: (key, score) => useGameStore.getState().recordBiomeScore(key, score),
@@ -376,18 +380,19 @@ export class CampEngine {
   }
 
   public triggerWorldGameAction(
-    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'snowman' | 'note' | 'catch',
+    action: 'pebble' | 'cast' | 'reel' | 'aurora' | 'echo' | 'snowman' | 'note' | 'catch',
     value = 0.85
   ): void {
     const cb = this.worldCallbacks
     const store = useGameStore.getState()
     this.audio.unlock()
     if (action === 'pebble' && this.worldGames.getPebblePosition()) return
-    if ((action === 'pebble' || action === 'cast') && !this.readyToPlay()) return
+    if ((action === 'pebble' || action === 'cast' || action === 'echo') && !this.readyToPlay()) return
     if (action === 'pebble') this.throwPebble(value)
     else if (action === 'cast') this.worldGames.castFishingLine(cb)
     else if (action === 'reel') this.worldGames.reelFishingLine(cb)
     else if (action === 'aurora') this.worldGames.pulseAuroraCrystal(value, cb)
+    else if (action === 'echo') this.worldGames.callEcho(value, cb)
     else if (action === 'snowman') this.worldGames.advanceSnowmanBuild(store.snowmanStep, cb)
     else if (action === 'catch') this.worldGames.catchNextTarget(this.player.position, cb)
     else if (action === 'note') this.worldGames.ringNoteTarget(value, cb)
@@ -505,6 +510,14 @@ export class CampEngine {
       case 'aurora_pingu_dance':
         store.unlockWorldReward(this.activeBiome.id, 'aurora_prism')
         grantBond(16, '🐧 황제펭귄 핑구가 찬란한 오로라 아래서 뒤뚱뒤뚱 춤을 춥니다!')
+        break
+      case 'canyon_harp_keep':
+        store.unlockWorldReward(this.activeBiome.id, 'canyon_harp')
+        cb.onAddJournal('🪕 협곡이 돌려준 목소리를 현에 담아, 바람이 불 때마다 우는 하프를 절벽 위에 세웠다.')
+        break
+      case 'canyon_lamb_call':
+        store.unlockWorldReward(this.activeBiome.id, 'canyon_harp')
+        grantBond(16, '🐏 아기 큰뿔양 바위가 귀를 쫑긋 세우고 메아리에 맞춰 함께 울어요!')
         break
       case 'moon_beacon':
         store.unlockWorldReward(this.activeBiome.id, 'moon_telescope')

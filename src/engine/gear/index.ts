@@ -1,3 +1,4 @@
+import { detailSurfaces } from '../render/surfaceDetail'
 import type { GearId } from '../../config/gearCatalog'
 import { buildFirepit } from './firepit'
 import { buildGuitar, buildTelescope } from './hobby'
@@ -36,6 +37,7 @@ export function tagGear(node: GearRuntimeNode, instanceId: string): void {
 
 export function createGearMesh(itemId: GearId, instanceId: string): GearRuntimeNode {
   const { root, update, brew } = BUILDERS[itemId]()
+  detailSurfaces(root)
   const node: GearRuntimeNode = { instanceId, itemId, root, springTime: 0, brew, update: update ?? (() => {}) }
   tagGear(node, instanceId)
   return node

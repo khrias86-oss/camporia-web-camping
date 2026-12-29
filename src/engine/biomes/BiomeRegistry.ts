@@ -1,5 +1,6 @@
 import { antarcticaBiome } from './antarctica.biome'
 import { beachBiome } from './beach.biome'
+import { canyonBiome } from './canyon.biome'
 import { cloudSeaBiome } from './cloudSea.biome'
 import { mountainBiome } from './mountain.biome'
 import { sakuraBiome } from './sakura.biome'
@@ -57,6 +58,7 @@ class BiomeRegistryImpl {
 export const BiomeRegistry = new BiomeRegistryImpl([
   mountainBiome,
   beachBiome,
+  canyonBiome,
   sakuraBiome,
   cloudSeaBiome,
   antarcticaBiome,

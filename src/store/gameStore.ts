@@ -154,6 +154,7 @@ export type WorldRewardId =
   | 'rain_chime'
   | 'ice_lantern'
   | 'mist_bell'
+  | 'canyon_harp'
 
 export type SnowmanStyle = 'classic' | 'star_hat' | 'lantern'
 
@@ -172,6 +173,7 @@ export type WorldGameMode =
   | 'snowman'
   | 'mist_bell'
   | 'snowflakes'
+  | 'echo'
 
 export interface ScenarioChoice {
   id: string
@@ -202,6 +204,7 @@ export const COZY_MOMENTS_CATALOG: CozyMomentSpec[] = [
   { id: 'snowman_night', emoji: '⛄', title: '함박눈과 눈사람', desc: '눈 오는 캠핑장에 귀여운 눈사람을 완성했습니다' },
   { id: 'star_weaver', emoji: '⭐', title: '밤하늘 별자리 여행', desc: '첫 별자리를 밤하늘에 연결했습니다' },
   { id: 'sakura_bloom', emoji: '🌸', title: '벚꽃 달빛 아래서', desc: '벚꽃 달빛 언덕에 도착해 흩날리는 꽃잎을 감상했습니다' },
+  { id: 'canyon_rim', emoji: '🏜️', title: '땅이 끝나는 곳', desc: '붉은 절벽 전망대에 서서 까마득한 강을 내려다보았습니다' },
   { id: 'moon_earth', emoji: '🌕', title: '달에서 바라본 지구', desc: '달 고요의 바다 캠프에 도착했습니다' },
   { id: 'world_souvenir', emoji: '🏺', title: '캠핑장의 추억 오브제', desc: '월드 미니게임으로 첫 인터랙티브 기념품을 세웠습니다' },
 ]
@@ -225,12 +228,13 @@ interface PersistedData {
   outfit: CamperOutfit
 }
 
-const STORAGE_KEY = 'camporia_save_v2'
+export const CAMP_KEY = 'camporia_save_v2'
+const STORAGE_KEY = CAMP_KEY
 
 const SNOWMAN_STYLES: readonly SnowmanStyle[] = ['classic', 'star_hat', 'lantern']
 const WORLD_REWARD_IDS: readonly WorldRewardId[] = [
   'firefly_jar', 'clover_vase', 'creek_cairn', 'beach_kite', 'bottle_lamp', 'shell_chime', 'sakura_tea',
-  'cloud_mobile', 'aurora_prism', 'moon_telescope', 'rain_chime', 'ice_lantern', 'mist_bell',
+  'cloud_mobile', 'aurora_prism', 'moon_telescope', 'rain_chime', 'ice_lantern', 'mist_bell', 'canyon_harp',
 ]
 
 function sanitizeRewards(v: unknown): Record<string, WorldRewardId[]> {
@@ -667,6 +671,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().unlockCozyMoment('moon_earth')
     } else if (targetBiome === 'sakura') {
       get().unlockCozyMoment('sakura_bloom')
+    } else if (targetBiome === 'canyon') {
+      get().unlockCozyMoment('canyon_rim')
     }
   },
 
@@ -704,6 +710,8 @@ export const useGameStore = create<GameState>((set, get) => ({
       get().unlockCozyMoment('moon_earth')
     } else if (biomeId === 'sakura') {
       get().unlockCozyMoment('sakura_bloom')
+    } else if (biomeId === 'canyon') {
+      get().unlockCozyMoment('canyon_rim')
     }
   },
 
@@ -1333,3 +1341,25 @@ export const useGameStore = create<GameState>((set, get) => ({
     get().showToast('모든 캠핑 기록과 장비를 초기화했습니다 · 새로운 여행을 시작해 보세요!')
   },
 }))
+
+/** The save on this device was replaced by one from elsewhere: carry on from that. Device settings stay as they are. */
+export function adoptSavedCamp(): void {
+  const d = loadPersisted()
+  useGameStore.setState((s) => {
+    const biomeGearMap = d.biomeGearMap ?? {}
+    return {
+      ...leaveMissingGear(s, biomeGearMap[s.biomeId] ?? []),
+      biomeGearMap,
+      journal: d.journal ?? [],
+      discoveredConstellations: d.discoveredConstellations ?? [],
+      biomeBestScores: d.biomeBestScores ?? {},
+      cozyMoments: d.cozyMoments ?? [],
+      worldRewards: d.worldRewards ?? {},
+      cairnTiers: d.cairnTiers ?? 2,
+      snowmanStyle: d.snowmanStyle ?? 'classic',
+      outfit: { ...DEFAULT_CAMPER_OUTFIT, ...(d.outfit ?? {}) },
+      animalBonds: d.animalBonds ?? {},
+      animalGiftsClaimed: d.animalGiftsClaimed ?? [],
+    }
+  })
+}

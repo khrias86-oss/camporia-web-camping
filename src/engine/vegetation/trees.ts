@@ -218,7 +218,7 @@ function limb(a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, rand: 
   return g
 }
 
-function createCherryTree(seed: number): { wood: THREE.BufferGeometry; bloom: THREE.BufferGeometry } {
+function createCherryTree(seed: number, leaf = 1, perTip = 17): { wood: THREE.BufferGeometry; bloom: THREE.BufferGeometry } {
   const rand = createSeededRandom(seed)
   const wood: THREE.BufferGeometry[] = []
   const tips: THREE.Vector3[] = []
@@ -249,7 +249,7 @@ function createCherryTree(seed: number): { wood: THREE.BufferGeometry; bloom: TH
   const q = new THREE.Quaternion()
   const e = new THREE.Euler()
   for (const tip of tips) {
-    for (let i = 0; i < 17; i++) {
+    for (let i = 0; i < perTip; i++) {
       const rr = Math.cbrt(rand()) * 0.88
       const th = rand() * Math.PI * 2
       const ph = Math.acos(2 * rand() - 1)
@@ -257,7 +257,7 @@ function createCherryTree(seed: number): { wood: THREE.BufferGeometry; bloom: TH
       n.copy(p).sub(center).setY((p.y - center.y) * 1.25 + 0.35).normalize()
       e.set(rand() * Math.PI, rand() * Math.PI, rand() * Math.PI)
       q.setFromEuler(e)
-      const size = 0.36 + rand() * 0.22
+      const size = (0.36 + rand() * 0.22) * leaf
       u.set(size, 0, 0).applyQuaternion(q)
       v.set(0, size, 0).applyQuaternion(q)
       const shade = THREE.MathUtils.clamp(0.8 + (p.y - 2.9) * 0.09 + rr * 0.1 + (rand() - 0.5) * 0.1, 0.7, 1.05)
@@ -315,6 +315,41 @@ export function createCherryGrove(placements: TreePlacement[]): THREE.Group {
     fillInstances(b, list, (i, c) => c.copy(tints[(i + v) % tints.length]))
     w.castShadow = b.castShadow = true
     w.receiveShadow = b.receiveShadow = true
+    group.add(w, b)
+  }
+  return group
+}
+
+/** Utah junipers: low, twisted and wind-bent, with shredding grey bark and dense dusty-green crowns. */
+export function createJuniperGrove(placements: TreePlacement[]): THREE.Group {
+  for (const t of placements) addSolid(t.x, t.z, 0.46 * t.scale)
+  const group = new THREE.Group()
+  group.name = 'juniper_grove'
+  const tex = getProceduralTextures()
+  const barkMat = new THREE.MeshStandardMaterial({ map: tex.barkMap, bumpMap: tex.barkBump, bumpScale: 2, color: '#b8a596', roughness: 0.95 })
+  const folMat = createFoliageMaterial({ map: getBoughTexture(), alphaTest: 0.3, vertexColors: true, sway: 0.07, translucency: 0.3, snowTint: 0.8 })
+  const tints = ['#c2b88f', '#aeb08a', '#c9c09a', '#a0a583'].map((c) => new THREE.Color(c))
+  for (let v = 0; v < 2; v++) {
+    const list = placements.filter((_, i) => i % 2 === v)
+    if (!list.length) continue
+    const { wood, bloom } = createCherryTree(140 + v * 29, 0.62, 30)
+    // Years of wind over the rim: squat, leaning, corkscrewed
+    for (const g of [wood, bloom]) {
+      const p = g.attributes.position as THREE.BufferAttribute
+      for (let i = 0; i < p.count; i++) {
+        const y = p.getY(i)
+        const turn = y * 0.34
+        const x = p.getX(i) * 0.72
+        const z = p.getZ(i) * 0.72
+        p.setXYZ(i, x * Math.cos(turn) - z * Math.sin(turn) + y * y * 0.035 + Math.sin(y * 1.9) * 0.16, y * 0.88, x * Math.sin(turn) + z * Math.cos(turn) + Math.cos(y * 1.6) * 0.12)
+      }
+    }
+    wood.computeVertexNormals()
+    const w = new THREE.InstancedMesh(wood, barkMat, list.length)
+    const b = new THREE.InstancedMesh(bloom, folMat, list.length)
+    fillInstances(w, list)
+    fillInstances(b, list, (i, c) => c.copy(tints[(i + v) % tints.length]))
+    w.castShadow = b.castShadow = w.receiveShadow = b.receiveShadow = true
     group.add(w, b)
   }
   return group

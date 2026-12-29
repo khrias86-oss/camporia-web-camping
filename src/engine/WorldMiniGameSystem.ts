@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import type { Solid } from './solids'
 import { Lamp } from './render/lamps'
+import { canyonRimZ } from './biomes/canyon.biome'
 import type { ActiveScenario, SnowmanStyle, WorldGameMode, WorldRewardId } from '../store/gameStore'
 import { BurstFx } from './fx/BurstFx'
 import { createCampSnowman } from './assets/AvatarFactory'
@@ -29,6 +30,7 @@ export const WORLD_REWARD_META: Record<WorldRewardId, WorldRewardMeta> = {
   moon_telescope: { id: 'moon_telescope', emoji: '🔭', name: '지구를 향한 달빛 망원경', hint: '클릭해 푸른 지구 운세 수신' },
   rain_chime: { id: 'rain_chime', emoji: '🎋', name: '대나무 빗소리 풍경', hint: '클릭해 맑은 빗방울 리듬 울리기' },
   ice_lantern: { id: 'ice_lantern', emoji: '🕯️', name: '눈결정 얼음 등불', hint: '클릭해 포근한 겨울빛 점등' },
+  canyon_harp: { id: 'canyon_harp', emoji: '🪕', name: '협곡 바람 하프', hint: '클릭해 절벽 바람으로 현 울리기' },
   mist_bell: { id: 'mist_bell', emoji: '🎐', name: '안개 숲 청동 풍경', hint: '클릭해 고요한 산울림 종소리' },
 }
 
@@ -41,6 +43,8 @@ export interface WorldInteractivePick {
 
 export interface WorldMiniGameCallbacks {
   onPlayNote: (freq: number, gain?: number) => void
+  /** A call across the canyon, answered this many times. */
+  onShout: (echoes: number) => void
   onToast: (msg: string) => void
   onScoreChange: (score: number) => void
   onRecordBest: (key: string, score: number) => void
@@ -514,6 +518,8 @@ export class WorldMiniGameSystem {
         return { stand: v(2.6, 1.2), look: v(7, -8), pitch: 0.16 }
       case 'aurora':
         return { stand: v(0, 3.4), look: v(0, -6), pitch: 0.12 }
+      case 'echo':
+        return { stand: v(-2.4, canyonRimZ(-2.4) + 1.7), look: v(-8, -60), pitch: -0.16 }
       case 'cloud_chime':
         return { stand: v(0, 2.6), look: v(0, -5), pitch: 0 }
       case 'rain_chime':
@@ -1271,6 +1277,35 @@ export class WorldMiniGameSystem {
       return g
     }
 
+    if (id === 'canyon_harp') {
+      const x = 3.6
+      const z = 2.8
+      g.position.set(x, this.getTerrainHeight(x, z), z)
+      g.rotation.y = -0.5
+      const wood = new THREE.MeshStandardMaterial({ map: tex.woodMap, bumpMap: tex.woodBump, color: '#a4633f', roughness: 0.6 })
+      const steel = new THREE.MeshStandardMaterial({ color: '#f1dcae', metalness: 0.85, roughness: 0.28 })
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.16, 28), new THREE.MeshStandardMaterial({ color: '#a9694b', roughness: 0.95 }))
+      foot.position.y = 0.08
+      const bow = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.042, 12, 48, Math.PI * 1.12), wood)
+      bow.position.y = 0.92
+      bow.rotation.z = -0.55
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.1, 0.16), wood)
+      sill.position.y = 0.3
+      g.add(foot, bow, sill)
+      for (let i = 0; i < 9; i++) {
+        const sx = -0.42 + i * 0.105
+        const top = 0.92 + Math.sqrt(Math.max(0.02, 0.62 * 0.62 - sx * sx))
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.0045, 0.0045, top - 0.34, 5), steel)
+        wire.position.set(sx, (top + 0.34) / 2, 0)
+        g.add(wire)
+      }
+      g.traverse((o) => {
+        o.castShadow = true
+      })
+      this.addHitSphere(g, 0.8, 'reward', id, '')
+      return g
+    }
+
     if (id === 'moon_telescope') {
       const x = 3.8
       const z = 2.4
@@ -1683,6 +1718,10 @@ export class WorldMiniGameSystem {
       cb.onBoostAurora(0.24)
       this.spawnExpandingRing(pos.clone().add(new THREE.Vector3(0, 0.65, 0)), '#6fffdf')
       cb.onToast('💎 오로라 빙정 프리즘이 남극 밤하늘의 오로라를 더욱 찬란하게 깨웁니다!')
+    } else if (rId === 'canyon_harp') {
+      ;[293.66, 440, 587.33, 659.25, 880].forEach((f, idx) => window.setTimeout(() => cb.onPlayNote(f, 2.4), idx * 150))
+      this.spawnExpandingRing(pos.clone().add(new THREE.Vector3(0, 0.9, 0)), '#ffcf9a')
+      cb.onToast('🪕 절벽을 타고 오른 바람이 하프의 현을 스치며 길게 웁니다')
     } else if (rId === 'moon_telescope') {
       cb.onPlayNote(880)
       this.spawnSparkleBurst(pos.clone().add(new THREE.Vector3(0, 1.35, 0)), '#88e8ff', 12)
@@ -1853,6 +1892,36 @@ export class WorldMiniGameSystem {
         },
       ],
     })
+  }
+
+  /** The steadier the call, the more times the walls hand it back. */
+  public callEcho(accuracy01: number, cb: WorldMiniGameCallbacks): void {
+    const echoes = 1 + Math.round(accuracy01 * 3)
+    cb.onShout(echoes)
+    this.score += 1
+    cb.onScoreChange(this.score)
+    cb.onRecordBest('canyon', echoes)
+    const stage = this.getStage('echo')
+    if (stage) {
+      const dir = stage.look.clone().sub(stage.stand).normalize()
+      for (let i = 0; i <= echoes; i++) this.spawnExpandingRing(stage.stand.clone().addScaledVector(dir, 2.4 + i * 2.6).setY(1.3 - i * 0.2), '#ffd9b0')
+    }
+    cb.onToast(echoes >= 4 ? '🗣️ 야호— 협곡이 네 번이나 대답했어요!' : `🗣️ 야호— 메아리가 ${echoes}번 돌아왔어요`)
+
+    if (this.score === 3 && !this.scenarioShownForMode.has('echo')) {
+      this.scenarioShownForMode.add('echo')
+      cb.onUnlockReward('canyon_harp', '🪕 협곡과 친구가 됐어요! 절벽 위에 [협곡 바람 하프]가 생겼습니다')
+      cb.onTriggerScenario({
+        id: 'canyon_scenario',
+        emoji: '🏜️',
+        title: '협곡이 기억한 목소리',
+        prompt: '마지막 메아리가 사라지지 않고 바람이 되어 절벽을 타고 올라와요.',
+        choices: [
+          { id: 'canyon_harp_keep', label: '🪕 바람 하프에 목소리 담기', desc: '바람이 불 때마다 우는 하프와 일지 기록을 남깁니다' },
+          { id: 'canyon_lamb_call', label: '🐏 아기 큰뿔양 바위와 함께 외치기', desc: '바위가 귀를 쫑긋 세우고 친밀도가 오릅니다 (+친밀도 16)' },
+        ],
+      })
+    }
   }
 
   public pulseAuroraCrystal(accuracy01: number, cb: WorldMiniGameCallbacks): void {

@@ -99,6 +99,10 @@ export interface BiomePlugin {
   readonly look?: { dayExposure?: number; fill?: number }
   /** Boot prints stay visible in soft ground such as snow, sand or regolith. */
   readonly softGround?: boolean
+  /** Metres to the farthest thing worth drawing. Default suits an enclosed valley. */
+  readonly viewDistance?: number
+  /** How steeply the player may look down (radians). */
+  readonly minPitch?: number
   /** How readily low mist gathers here, 0..1. */
   readonly mistAffinity?: number
 }

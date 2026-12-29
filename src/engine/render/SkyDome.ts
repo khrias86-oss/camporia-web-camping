@@ -110,7 +110,7 @@ export class SkyDome {
           col = mix(col, uSkyHorizon * 1.08, exp(-up * 15.0) * 0.55);
 
           float night = uStars;
-          if (night > 0.01 && uEnvPass < 0.5) {
+          if (night > 0.01) {
             // Sampled from three sides and blended, so the sky has no pole to pinch at and no seam to hide
             vec3 gn = normalize(vec3(0.45, 0.42, 0.78));
             float h = dot(d, gn);
@@ -137,17 +137,18 @@ export class SkyDome {
               // Unresolved suns: a fine grain that thickens toward the plane
               gal += vec3(0.75, 0.8, 1.0) * pow(fine.r, 3.0) * dense * 0.1;
             }
-            vec3 st = stars(d) * (1.0 + dense * 1.4);
+            // Light for metal, glass and water comes from the galaxy's glow; single stars would only speckle it
+            vec3 st = uEnvPass > 0.5 ? vec3(0.0) : stars(d) * (1.0 + dense * 1.4);
             // A third, finer sheet of stars belongs to the band alone
-            if (dense > 0.12) {
+            if (dense > 0.12 && uEnvPass < 0.5) {
               vec3 g = d * 330.0; vec3 c = floor(g); float hs = hash(c + 5.0);
               if (hs > 0.82) st += vec3(0.8, 0.86, 1.0) * smoothstep(0.45, 0.0, length(fract(g) - 0.5)) * pow(fract(hs * 77.0), 2.0) * dense * 1.5;
             }
             col += (gal * uGalaxy * night + st) * night * smoothstep(0.0, 0.16, d.y);
           }
 
-          if (uDisc > 0.5 && uEnvPass < 0.5) {
-            if (uNight < 0.6) {
+          if (uDisc > 0.5) {
+            if (uNight < 0.6 && uEnvPass < 0.5) {
               float disc = smoothstep(0.99925, 0.99965, sd);
               col += uSunColor * disc * 7.0 * (1.0 - smoothstep(0.35, 0.6, uNight));
             }
@@ -161,7 +162,7 @@ export class SkyDome {
                 float maria = texture2D(uNoise, m * 0.13 + 0.42).r * 0.7 + texture2D(uNoise, m * 0.32).a * 0.3;
                 float lit = smoothstep(-0.1, 0.65, dot(vec3(m, z), normalize(vec3(-0.45, 0.25, 0.86))));
                 vec3 moon = mix(vec3(0.5, 0.52, 0.58), vec3(1.0, 0.97, 0.9), smoothstep(0.32, 0.6, maria)) * (0.06 + lit * 1.35);
-                col = mix(col, moon, smoothstep(1.0, 0.96, r) * md);
+                col = mix(col, moon * (1.0 + uEnvPass * 3.5), smoothstep(1.0, 0.96, r) * md);
               }
               col += vec3(0.42, 0.5, 0.68) * (pow(sd, 260.0) * 0.4 + pow(sd, 22.0) * 0.12) * md;
             }

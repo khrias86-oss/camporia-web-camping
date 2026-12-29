@@ -28,6 +28,7 @@ describe('BiomeRegistry extensibility & 6 playable biomes (including Sakura Hill
     expect(ids).toContain('sakura')
     expect(ids).toContain('cloud-sea')
     expect(ids).toContain('antarctica')
+    expect(ids).toContain('canyon')
     expect(ids).toContain('space')
   })
 
@@ -207,7 +208,7 @@ describe('CameraRig 1st/3rd person, seated, tent rest, animal focus & terrain cl
     expect(focus.fov).toBeLessThanOrEqual(52)
   })
 
-  it('positions camera at open tent doorway threshold during tent_rest mode', () => {
+  it('positions the camera inside the tent, facing its door, during tent_rest mode', () => {
     const tentView = computeCameraTarget({
       mode: 'tent_rest',
       playerPos: new THREE.Vector3(0, 0, 0),
@@ -218,8 +219,10 @@ describe('CameraRig 1st/3rd person, seated, tent rest, animal focus & terrain cl
       getTerrainHeight: () => 0,
     })
     expect(tentView.position.x).toBeCloseTo(-3)
-    expect(tentView.position.y).toBeCloseTo(0.92)
-    expect(tentView.position.z).toBeGreaterThan(-0.5)
+    expect(tentView.position.y).toBeCloseTo(1.0)
+    // Well inside, behind the middle of the tent, looking out through the door
+    expect(tentView.position.z).toBeLessThan(-2.2)
+    expect(tentView.position.z).toBeGreaterThan(-3.2)
   })
 
   it('supports snow weather atmosphere palette without errors across biomes', () => {

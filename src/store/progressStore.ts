@@ -8,7 +8,8 @@ import { drawWishes, STARTER_WISHES, WISH_BY_ID } from '../game/wishes'
 import { useGameStore } from './gameStore'
 import { finite, isDict, keepBackup, numberMap, parseSave, strings } from './saveGuard'
 
-const KEY = 'camporia_progress_v1'
+export const PROGRESS_KEY = 'camporia_progress_v1'
+const KEY = PROGRESS_KEY
 
 export type SkyEventKind = 'meteor_shower' | 'rainbow'
 
@@ -268,3 +269,8 @@ export function startProgression(): () => void {
 }
 
 export const MAX_LEVEL = CAMPER_LEVELS[CAMPER_LEVELS.length - 1].level
+
+/** Progress on this device was replaced by a save from elsewhere: carry on from that. */
+export function adoptSavedProgress(): void {
+  useProgressStore.setState(load())
+}

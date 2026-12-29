@@ -201,6 +201,7 @@ export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera
   public yaw = Math.PI
   public pitch = -0.14
+  private minPitch: number = TUNING.camera.minPitch
   public distance: number = TUNING.camera.defaultDistance
 
   private readonly currentPos = new THREE.Vector3(0, 3, 10)
@@ -260,9 +261,16 @@ export class CameraRig {
     this.camera.updateProjectionMatrix()
   }
 
+  /** A cliff edge asks for a longer view and a steeper look down than a forest does. */
+  public setReach(viewDistance = 360, minPitch: number = TUNING.camera.minPitch): void {
+    this.camera.far = viewDistance
+    this.camera.updateProjectionMatrix()
+    this.minPitch = minPitch
+  }
+
   public setYawPitch(yaw: number, pitch: number): void {
     this.yaw = yaw
-    this.pitch = THREE.MathUtils.clamp(pitch, TUNING.camera.minPitch, 1.42)
+    this.pitch = THREE.MathUtils.clamp(pitch, this.minPitch, 1.42)
     this.yawVelocity = 0
     this.pitchVelocity = 0
   }
@@ -295,7 +303,7 @@ export class CameraRig {
     const dYaw = -deltaX * sens
     const dPitch = -deltaY * sens
     this.yaw += dYaw
-    this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, TUNING.camera.minPitch, 1.42)
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dPitch, this.minPitch, 1.42)
     if (isTouch) {
       // Smooth exponential moving average of touch flick impulse for silky inertia glide
       this.yawVelocity = THREE.MathUtils.lerp(this.yawVelocity, dYaw * 18, 0.45)
@@ -344,7 +352,7 @@ export class CameraRig {
       this.yaw += this.yawVelocity * dt
       this.pitch = THREE.MathUtils.clamp(
         this.pitch + this.pitchVelocity * dt,
-        TUNING.camera.minPitch,
+        this.minPitch,
         1.42
       )
       const decay = Math.exp(-8.5 * dt)

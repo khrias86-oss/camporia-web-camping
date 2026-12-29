@@ -1,0 +1,65 @@
+import { BlobAccessError, BlobPreconditionFailedError, del, get, put } from '@vercel/blob'
+import { randomBytes } from 'node:crypto'
+import { createCampServer } from '../lib/camp.js'
+
+const options = { access: 'private', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60 }
+
+const store = {
+  async read(path) {
+    const found = await get(path, { access: 'private', useCache: false })
+    if (!found || found.statusCode !== 200) return null
+    return { data: await new Response(found.stream).json(), etag: found.blob.etag }
+  },
+  async create(path, data) {
+    if (await this.read(path)) return false
+    try {
+      await put(path, JSON.stringify(data), { ...options, allowOverwrite: false })
+      return true
+    } catch (e) {
+      if (e instanceof BlobAccessError) throw e
+      // Two sign-ups for one name at the same moment: the second finds the file already there
+      if (await this.read(path)) return false
+      throw e
+    }
+  },
+  async update(path, data, etag) {
+    try {
+      await put(path, JSON.stringify(data), { ...options, allowOverwrite: true, ifMatch: etag })
+      return true
+    } catch (e) {
+      if (e instanceof BlobPreconditionFailedError) return false
+      throw e
+    }
+  },
+  async remove(path) {
+    await del(path)
+  },
+}
+
+/** The signing key is made by the server itself on its first day and kept in the private store: nobody ever handles it. */
+const KEY_FILE = 'system/signing-key.json'
+async function signingKey() {
+  const known = await store.read(KEY_FILE)
+  if (known) return known.data.key
+  const key = randomBytes(48).toString('base64url')
+  if (await store.create(KEY_FILE, { key })) return key
+  return (await store.read(KEY_FILE)).data.key
+}
+
+let starting
+const handle = async (request) => {
+  starting ??= signingKey().then((secret) =>
+    createCampServer({ store, secret, origins: (process.env.CAMP_ORIGINS ?? 'https://khrias86-oss.github.io').split(',') })
+  )
+  try {
+    return (await starting)(request)
+  } catch (e) {
+    starting = undefined
+    console.error('camp server could not start', e instanceof Error ? e.message : 'unknown')
+    return new Response('{"error":"server"}', { status: 500, headers: { 'content-type': 'application/json' } })
+  }
+}
+
+export const POST = handle
+export const OPTIONS = handle
+export const GET = handle

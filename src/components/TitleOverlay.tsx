@@ -1,7 +1,10 @@
-import { Compass } from 'lucide-react'
+import { Compass, Smartphone, UserRound, X } from 'lucide-react'
+import { useState } from 'react'
+import { useAccountStore } from '../cloud/account'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
-import { useGameStore } from '../store/gameStore'
+import { AccountPanel } from './AccountPanel'
+import { COZY_MOMENTS_CATALOG, useGameStore } from '../store/gameStore'
 
 interface TitleOverlayProps {
   onStart: (biomeId: string) => void
@@ -12,6 +15,9 @@ export function TitleOverlay({ onStart }: TitleOverlayProps) {
   const setBiome = useGameStore((s) => s.setBiome)
   const journal = useGameStore((s) => s.journal)
   const discoveredConstellations = useGameStore((s) => s.discoveredConstellations)
+  const accounts = useAccountStore((s) => s.enabled)
+  const camper = useAccountStore((s) => s.name)
+  const [accountOpen, setAccountOpen] = useState(false)
   const cozyMoments = useGameStore((s) => s.cozyMoments)
   const biomes = BiomeRegistry.listAll()
 
@@ -34,10 +40,30 @@ export function TitleOverlay({ onStart }: TitleOverlayProps) {
             <span>·</span>
             <span>⭐ 별자리 {discoveredConstellations.length}/5</span>
             <span>·</span>
-            <span>✨ 모멘트 {cozyMoments.length}/7</span>
+            <span>✨ 모멘트 {cozyMoments.length}/{COZY_MOMENTS_CATALOG.length}</span>
           </div>
         )}
+        {accounts && (
+          <button id="btn-title-account" type="button" className="title-account-btn glass-panel" onClick={() => setAccountOpen(true)}>
+            {camper ? <UserRound size={15} /> : <Smartphone size={15} />}
+            <span>{camper ? `${camper}님의 캠프` : '로그인하고 다른 기기에서 이어하기'}</span>
+          </button>
+        )}
       </header>
+
+      {accountOpen && (
+        <div className="account-sheet" role="dialog" aria-modal="true" aria-label="내 캠프 계정">
+          <div className="modal-card glass-strong" style={{ maxWidth: 420 }}>
+            <div className="modal-header">
+              <h2 className="modal-title">내 캠프 계정</h2>
+              <button type="button" className="close-btn" onClick={() => setAccountOpen(false)} aria-label="닫기">
+                <X size={17} />
+              </button>
+            </div>
+            <AccountPanel />
+          </div>
+        </div>
+      )}
 
       <div className="title-bottom">
         <div className="title-biome-strip" role="radiogroup" aria-label="시작 캠핑장 선택">

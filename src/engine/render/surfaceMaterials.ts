@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import { bindWorldUniforms } from './worldUniforms'
 
-export type TerrainKind = 'grass' | 'sand' | 'snow' | 'lunar' | 'cloud'
+export type TerrainKind = 'grass' | 'sand' | 'snow' | 'lunar' | 'cloud' | 'slickrock'
 
 const TERRAIN_VERTEX_HEAD = /* glsl */ `
 #include <common>
@@ -121,6 +121,35 @@ const TERRAIN_BODY: Record<TerrainKind, string> = {
     surfRough = mix(0.78, 0.12, ice);
     surfGrad = noiseGrad(p * vec2(0.05, 0.11), 0.006, 3) * 2.3 * (1.0 - ice * 0.85) + noiseGrad(p * 0.55, 0.006, 1) * 0.6 * (1.0 - ice);
   `,
+  slickrock: /* glsl */ `
+    vec2 p = vWPos.xz;
+    float nMacro = texture2D(uNoise, p * 0.019).r;
+    float nMid = texture2D(uNoise, p * 0.068 + 0.2).a;
+    float nFine = texture2D(uNoise, p * 0.47).g;
+    // Ancient dunes turned to stone: thin bedding sweeps across the rock in long arcs
+    float sweep = dot(p, vec2(0.5, 0.86)) * 0.9 + vWPos.y * 7.0 + (nMacro - 0.5) * 9.0 + (texture2D(uNoise, p * 0.008).a - 0.5) * 16.0;
+    float bed = texture2D(uNoise, vec2(sweep * 0.052, nMacro * 0.4)).g;
+    float fineBed = texture2D(uNoise, vec2(sweep * 0.21, 0.37 + nMid * 0.1)).a;
+    vec3 col = diffuseColor.rgb * (0.66 + 0.46 * bed + 0.2 * (fineBed - 0.5)) * (0.86 + 0.26 * nFine);
+    col = mix(col, col * vec3(1.16, 1.06, 0.94), smoothstep(0.5, 0.75, nMid));
+    // Joints and hairline cracks, dark with old dust
+    float ca = abs(texture2D(uNoise, p * 0.024 + 0.6).r - 0.5);
+    float cb = abs(texture2D(uNoise, p * vec2(0.045, 0.033)).a - 0.5);
+    float crack = max(smoothstep(0.011, 0.002, ca), smoothstep(0.008, 0.001, cb) * 0.7);
+    // Rounds of lichen
+    float lich = smoothstep(0.2, 0.12, texture2D(uNoise, p * 0.11 + 0.7).b) * smoothstep(0.52, 0.64, nMacro);
+    col = mix(col, vec3(0.42, 0.43, 0.3) * (0.7 + 0.5 * nFine), lich * 0.6);
+    float sand = smoothstep(0.4, 0.62, vSplat.x + (nMid - 0.5) * 0.55 + (nFine - 0.5) * 0.2);
+    float ripple = sin(dot(p, vec2(0.92, 0.38)) * 11.0 + (nMid - 0.5) * 16.0);
+    vec3 drift = uDirt * (0.8 + 0.34 * nFine) * (1.0 + 0.05 * ripple);
+    col = mix(col * (1.0 - crack * 0.6), drift, sand);
+    col = mix(col, uGravel * (0.8 + 0.4 * nFine), smoothstep(0.3, 0.8, vSplat.y) * 0.75);
+    diffuseColor.rgb = col;
+    surfRough = mix(0.86, 0.97, sand);
+    surfGrad = noiseGrad(p * 0.47, 0.006, 1) * mix(0.6, 0.8, sand);
+    surfGrad += vec2(0.5, 0.86) * (texture2D(uNoise, vec2(sweep * 0.052 + 0.004, nMacro * 0.4)).g - bed) * 5.0 * (1.0 - sand);
+    surfGrad += vec2(0.92, 0.38) * cos(dot(p, vec2(0.92, 0.38)) * 11.0 + (nMid - 0.5) * 16.0) * 0.07 * sand;
+  `,
   lunar: /* glsl */ `
     vec2 p = vWPos.xz;
     float nMacro = texture2D(uNoise, p * 0.018).r;
@@ -180,7 +209,7 @@ export function createTerrainMaterial(
   const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, metalness: 0 })
   const dirt = { value: new THREE.Color(opts.dirt ?? '#8a6b49') }
   const gravel = { value: new THREE.Color(opts.gravel ?? '#9a9a92') }
-  const useWeather = kind === 'grass' || kind === 'sand'
+  const useWeather = kind === 'grass' || kind === 'sand' || kind === 'slickrock'
   mat.onBeforeCompile = (shader) => {
     bindWorldUniforms(shader.uniforms, ['uNoise', 'uTime', 'uWetness', 'uSnow', 'uSunDir'])
     shader.uniforms.uDirt = dirt

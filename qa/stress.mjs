@@ -212,7 +212,7 @@ const suites = {
 
   async games() {
     const modes = ['fireflies', 'clover', 'pebble', 'kite', 'fishing', 'sakura_petals', 'cloud_chime', 'aurora', 'meteors', 'rain_chime', 'snowman', 'mist_bell', 'snowflakes']
-    const camps = ['mountain', 'beach', 'sakura', 'cloud-sea', 'antarctica', 'space']
+    const camps = ['mountain', 'beach', 'canyon', 'sakura', 'cloud-sea', 'antarctica', 'space']
     const g = await open()
     await enter(g.page)
     const bad = await g.page.evaluate(async ([modes, camps]) => {
@@ -244,7 +244,7 @@ const suites = {
       const g = () => window.__s.getState()
       g().setQuality('low')
       const snap = () => ({ geo: e.renderer.info.memory.geometries, tex: e.renderer.info.memory.textures, prog: e.renderer.info.programs.length, kids: e.scene.children.length })
-      const lap = () => { for (const b of ['beach', 'sakura', 'cloud-sea', 'antarctica', 'space', 'mountain']) { g().setBiome(b); e.applyRecommendedPreset(); window.__step(3) } }
+      const lap = () => { for (const b of ['beach', 'canyon', 'sakura', 'cloud-sea', 'antarctica', 'space', 'mountain']) { g().setBiome(b); e.applyRecommendedPreset(); window.__step(3) } }
       lap(); lap(); const a = snap(); lap(); lap(); lap(); const b = snap()
       const gear0 = snap()
       for (let i = 0; i < 12; i++) { for (const it of [...g().biomeGearMap.mountain]) g().removeGear?.(it.instanceId); window.__step(2); e.applyRecommendedPreset(); window.__step(2) }
@@ -287,7 +287,7 @@ const suites = {
   async monkey() {
     for (let seed = 1; seed <= seeds; seed++) {
       const g = await open({ touch: seed % 2 === 0, w: seed % 2 ? 1280 : 390, h: 800 })
-      await enter(g.page, ['mountain', 'beach', 'sakura', 'cloud-sea', 'antarctica', 'space'][seed % 6])
+      await enter(g.page, ['mountain', 'beach', 'canyon', 'sakura', 'cloud-sea', 'antarctica', 'space'][seed % 7])
       const r = await g.page.evaluate(async (seed) => {
         let a = seed * 2654435761
         const rnd = () => { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }

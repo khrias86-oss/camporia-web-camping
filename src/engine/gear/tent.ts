@@ -78,6 +78,12 @@ export function buildTent(): GearBuild {
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvOb = position;')
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vOb;')
+      // Lamplight through canvas: brightest low by the lamp, with the weave and the seams showing dark against it
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= diffuseColor.rgb * mix(1.75, 0.5, smoothstep(0.2, 2.5, vOb.y));`
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>

@@ -1901,3 +1901,96 @@ button:focus-visible {
   }
 }
 
+
+/* Account */
+.account-panel {
+  margin-bottom: 18px;
+}
+.account-panel small {
+  display: block;
+  opacity: 0.72;
+}
+.account-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.account-form p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary, #d9d3c4);
+}
+/* 16px: anything smaller makes iOS zoom the whole page when a field is tapped */
+.account-form .journal-input {
+  flex: none;
+  min-height: 46px;
+  font-size: 16px;
+}
+.account-form .act-btn {
+  justify-content: center;
+  min-height: 46px;
+}
+.account-form .act-btn:disabled {
+  opacity: 0.5;
+}
+.account-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+.account-row .dock-action-btn {
+  height: 40px;
+  padding: 0 14px;
+}
+.account-row .danger {
+  color: #ffb3a7;
+}
+.account-link {
+  padding: 10px 6px;
+  border: 0;
+  background: none;
+  color: var(--accent-cream);
+  font: inherit;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.account-error {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: #ffc2b5;
+}
+.title-account-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  margin: 12px 0 0;
+  padding: 0 16px;
+  border-radius: var(--radius-pill);
+  color: var(--accent-cream);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: auto;
+  cursor: pointer;
+}
+.account-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 14, 16, 0.5);
+  pointer-events: auto;
+}
+.account-sheet .modal-card {
+  position: static;
+  transform: none;
+  width: 100%;
+}
