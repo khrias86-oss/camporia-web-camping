@@ -1,0 +1,56 @@
+name: check
+# Every push is checked. A version tag (v5.2.0) is checked and then published, so a build that fails never reaches players.
+on:
+  push:
+    branches: [main, v4-visual-gameplay]
+    tags: ['v*']
+  pull_request:
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  code:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - uses: actions/upload-artifact@v4
+        with: { name: site, path: dist }
+  play:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run qa
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [code, play]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: gh-pages, path: pages }
+      - uses: actions/download-artifact@v4
+        with: { name: site, path: dist }
+      # Files are only added: a player with the old page open still finds the old scripts
+      - run: |
+          cp -r dist/. pages/
+          cd pages
+          git config user.name "camporia release"
+          git config user.email "noreply@github.com"
+          git add -A
+          git diff --cached --quiet || git commit -m "deploy(${GITHUB_REF_NAME})"
+          git push origin gh-pages

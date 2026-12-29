@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "vitest run",
+    "qa": "node qa/run.mjs"
   },
   "dependencies": {
     "lucide-react": "^1.96.0",
@@ -24,6 +25,7 @@
     "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.3.1",
     "oxlint": "^1.98.0",
+    "playwright": "^1.66.1",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
