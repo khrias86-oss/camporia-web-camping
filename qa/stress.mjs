@@ -276,7 +276,8 @@ const suites = {
         const b = joy.getBoundingClientRect()
         ev('pointerdown', 5, b.x + b.width / 2, b.y + b.height / 2, joy); ev('pointermove', 5, b.x + b.width, b.y, joy); window.__step(10)
         window.__s.getState().setActiveModal('settings'); await new Promise((r) => setTimeout(r, 80)); window.__step(3)
-        p = e.player.position.clone(); window.__step(30); out.walksBehindModal = p.distanceTo(e.player.position) > 0.05
+        // The camper glides to a stop over a few centimetres; what matters is that it stops
+        window.__step(10); p = e.player.position.clone(); window.__step(30); out.walksBehindModal = p.distanceTo(e.player.position) > 0.05
       }
       return out
     }).catch((x) => ({ err: x.message }))

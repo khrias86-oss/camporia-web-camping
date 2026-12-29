@@ -83,10 +83,10 @@ const CANYON_KEYFRAMES: TimeKeyframe[] = [
     hour: 17.8,
     palette: {
       skyZenith: '#474f86',
-      skyHorizon: '#ff9d63',
+      skyHorizon: '#ffb383',
       fogColor: '#b98a95',
       fogDensity: 0.00095,
-      sunColor: '#ffa56a',
+      sunColor: '#ffc093',
       sunIntensity: 1.6,
       ambientColor: '#a0727a',
       ambientIntensity: 0.48,
@@ -291,8 +291,8 @@ function createTerrace(): THREE.Mesh {
   const pos = new Float32Array(rows * cols * 3)
   const col = new Float32Array(rows * cols * 3)
   const splat = new Float32Array(rows * cols * 2)
-  const pale = new THREE.Color('#d39a72')
-  const red = new THREE.Color('#ab6a4a')
+  const pale = new THREE.Color('#d3ab88')
+  const red = new THREE.Color('#a9765c')
   const c = new THREE.Color()
   for (let r = 0; r < rows; r++) {
     const t = r / (rows - 1)
@@ -321,7 +321,7 @@ function createTerrace(): THREE.Mesh {
   geo.setAttribute('aSplat', new THREE.BufferAttribute(splat, 2))
   geo.setIndex(idx)
   geo.computeVertexNormals()
-  const mesh = new THREE.Mesh(geo, createTerrainMaterial('slickrock', { dirt: '#bd865e', gravel: '#6d4636' }))
+  const mesh = new THREE.Mesh(geo, createTerrainMaterial('slickrock', { dirt: '#bf9775', gravel: '#6d4636' }))
   mesh.receiveShadow = true
   mesh.name = 'terrain'
   return mesh

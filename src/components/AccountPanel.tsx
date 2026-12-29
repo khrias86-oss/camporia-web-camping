@@ -87,6 +87,11 @@ export function AccountPanel() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+          {mode === 'signup' && (
+            <p className="account-note">
+              서버에는 별명, 알아볼 수 없게 바꾼 비밀번호, 캠프 저장(일지 글과 사진 포함)만 보관해요. 계정을 지우면 바로 함께 지워져요. 만 14세 미만은 보호자가 대신 만들어 주세요.
+            </p>
+          )}
           <button id="btn-account-submit" type="submit" className="act-btn primary" disabled={busy || !nick.trim() || !password}>
             <span>{busy ? '잠시만요…' : mode === 'login' ? '로그인' : '새 계정 만들기'}</span>
           </button>

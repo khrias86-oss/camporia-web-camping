@@ -1,8 +1,10 @@
-import { BlobAccessError, BlobPreconditionFailedError, del, get, put } from '@vercel/blob'
+import { BlobAccessError, BlobPreconditionFailedError, del, get, head, put } from '@vercel/blob'
 import { randomBytes } from 'node:crypto'
 import { createCampServer } from '../lib/camp.js'
 
 const options = { access: 'private', contentType: 'application/json', addRandomSuffix: false, cacheControlMaxAge: 60 }
+
+const bare = (tag) => tag.replace(/^W\//, '').replace(/"/g, '').replace(/-(gzip|br|df)$/, '')
 
 const store = {
   async read(path) {
@@ -23,8 +25,18 @@ const store = {
     }
   },
   async update(path, data, etag) {
+    const write = (tag) => put(path, JSON.stringify(data), { ...options, allowOverwrite: true, ifMatch: tag })
     try {
-      await put(path, JSON.stringify(data), { ...options, allowOverwrite: true, ifMatch: etag })
+      await write(etag)
+      return true
+    } catch (e) {
+      if (!(e instanceof BlobPreconditionFailedError)) throw e
+    }
+    // A compressed download carries a weakened version tag. Ask the store for its own, and write only if it is the same version
+    const now = await head(path)
+    if (bare(now.etag) !== bare(etag) || now.etag === etag) return false
+    try {
+      await write(now.etag)
       return true
     } catch (e) {
       if (e instanceof BlobPreconditionFailedError) return false

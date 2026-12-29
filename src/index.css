@@ -1994,3 +1994,8 @@ button:focus-visible {
   transform: none;
   width: 100%;
 }
+
+.account-form .account-note {
+  font-size: 12px;
+  opacity: 0.85;
+}
