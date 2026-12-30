@@ -83,66 +83,139 @@ export function addEyes(head: THREE.Object3D, o: { x: number; y: number; z: numb
   return lids
 }
 
-/** Lids of an animal wide awake: tucked right back, since a lid that shows reads as a frown. */
-export const LID_OPEN = -1.4
+/** Lids of an animal wide awake: resting on the eye above and below, so that it looks out of the face, not off it. */
+export const LID_OPEN = -0.98
+export const CHEEK_OPEN = 1.12
+
+export interface AnimalEyeSpec {
+  x: number
+  y: number
+  r: number
+  /** Colour of the iris where light falls on it. */
+  iris: string
+  /** Width of the pupil against the eye. */
+  pupil?: number
+  /** Outer corners raised (+) or lowered (−), in radians. */
+  slant?: number
+  /** Height against width: 1 is round, less is almond. */
+  tall?: number
+  /** A tone brushed into the coat about the eye, and how strongly. */
+  around?: [color: string, strength: number]
+  /** How much fairer than the bare coat the lids are dyed. */
+  fair?: number
+  /** Colour of the lash line, where a dark one would vanish on a dark face. */
+  line?: string
+  lid: THREE.MeshStandardMaterial
+}
+
+/** Average colour of the coat close to a point on it. */
+function coatNear(face: THREE.Mesh[], p: THREE.Vector3, r: number): THREE.Color {
+  const sum = new THREE.Color(0, 0, 0)
+  const c = new THREE.Color()
+  const v = new THREE.Vector3()
+  let weight = 0
+  for (const mesh of face) {
+    const { position, color } = mesh.geometry.attributes
+    const base = (mesh.material as THREE.MeshStandardMaterial).color
+    for (let i = 0; i < position.count; i++) {
+      const w = Math.exp(-((v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix).distanceTo(p) / r) ** 2))
+      if (w < 0.01) continue
+      if (color) c.fromBufferAttribute(color as THREE.BufferAttribute, i).multiply(base)
+      else c.copy(base)
+      sum.r += c.r * w
+      sum.g += c.g * w
+      sum.b += c.b * w
+      weight += w
+    }
+  }
+  return weight ? sum.multiplyScalar(1 / weight) : sum.set('#806050')
+}
 
 /**
- * Big, dark, glossy button eyes, set low and wide like a young animal's. They are laid onto the face where a line
- * straight back from (x, y) meets it, so they always sit on the skin and never sink into it.
+ * Eyes that belong to the face: each sits in its socket at the slope of the skin, held by lids dyed from the coat
+ * right beside it. The iris, its pupil and the set of the corners are the animal's own.
  */
-export function addAnimalEyes(head: THREE.Object3D, o: { x: number; y: number; r: number; glow: string; lid: THREE.Material; forward?: number }): { eyelids: THREE.Object3D[]; cheeks: THREE.Object3D[] } {
+export function addAnimalEyes(head: THREE.Object3D, o: AnimalEyeSpec): { eyelids: THREE.Object3D[]; cheeks: THREE.Object3D[] } {
   head.updateWorldMatrix(true, true)
   const face = head.children.filter((c): c is THREE.Mesh => (c as THREE.Mesh).isMesh && !c.userData.bald)
   const ray = new THREE.Raycaster()
-  const glow = new THREE.Color(o.glow)
-  const ink = new THREE.Color('#120b09')
-  const { r } = o
-  const ball = new THREE.SphereGeometry(r, 28, 20)
+  const { r, pupil = 0.56, slant = 0, tall = 0.94 } = o
+  const iris = new THREE.Color(o.iris)
+  const ink = new THREE.Color('#0d0807')
+  const ball = new THREE.SphereGeometry(r, 36, 28)
   const at = ball.attributes.position
   const colors = new Float32Array(at.count * 3)
   const c = new THREE.Color()
   for (let i = 0; i < at.count; i++) {
     const [x, y] = [at.getX(i) / r, at.getY(i) / r]
-    // Light gathers in the lower half of the eye, around a pupil almost as wide as the eye itself
-    const low = THREE.MathUtils.smoothstep(-y, -0.35, 0.55) * THREE.MathUtils.smoothstep(Math.hypot(x, y + 0.04), 0.4, 0.66)
-    c.copy(ink).lerp(glow, low).toArray(colors, i * 3)
+    const d = Math.hypot(x, y)
+    // The brow shades the top of the iris; light passes through and pools at the bottom. Its edge is dark, never white
+    c.copy(iris).multiplyScalar(THREE.MathUtils.lerp(1.15, 0.3, THREE.MathUtils.smoothstep(y, -0.6, 0.5)))
+    c.lerp(ink, 1 - THREE.MathUtils.smoothstep(d, pupil - 0.07, pupil + 0.09))
+    c.lerp(ink, THREE.MathUtils.smoothstep(d, 0.8, 0.95) * 0.85).toArray(colors, i * 3)
   }
   ball.setAttribute('color', new THREE.BufferAttribute(colors, 3))
-  const iris = std('#ffffff', 0.12, { vertexColors: true })
-  const rim = std('#1c120e', 0.6)
-  const light = new THREE.MeshBasicMaterial({ color: '#ffffff' })
-  const eyelids: THREE.Object3D[] = []
-  const cheeks: THREE.Object3D[] = []
-  for (const s of [-1, 1]) {
+  const wet = std('#ffffff', 0.1, { vertexColors: true })
+  const light = new THREE.MeshBasicMaterial({ color: '#fffaf0' })
+  const seats = [-1, 1].map((s) => {
     ray.set(head.localToWorld(new THREE.Vector3(s * o.x, o.y, 1)), new THREE.Vector3(0, 0, -1).transformDirection(head.matrixWorld))
     const hit = ray.intersectObjects(face, false)[0]
     const p = hit ? head.worldToLocal(hit.point.clone()) : new THREE.Vector3(s * o.x, o.y, 0.08)
-    const n = hit?.face ? hit.face.normal.clone().lerp(new THREE.Vector3(0, 0, 1), o.forward ?? 0.35).normalize() : new THREE.Vector3(s, 0, 1).normalize()
-    const eye = joint(head, p.x, p.y, p.z)
-    eye.userData[SHORT_FUR] = r
+    const n = (hit?.face ? hit.face.normal.clone() : new THREE.Vector3(s, 0, 1)).lerp(new THREE.Vector3(0, 0, 1), 0.12).normalize()
+    return { s, p, n }
+  })
+  const near = coatNear(face, seats[1].p, r * 0.75)
+  // Long fur catches more light at its tips than the short down of a lid, so the lid is dyed fairer to match
+  o.lid.color.copy(near).multiplyScalar(o.line ? 0.3 : o.fair ?? 1.6)
+  const rim = std('#ffffff', 0.7)
+  rim.color.copy(near).multiplyScalar(0.16).lerp(new THREE.Color('#1a100c'), 0.5)
+  if (o.line) rim.color.set(o.line)
+  if (o.around) shadeCoat(face, seats.map((q) => q.p), r, new THREE.Color(o.around[0]), o.around[1])
+
+  const eyelids: THREE.Object3D[] = []
+  const cheeks: THREE.Object3D[] = []
+  for (const { s, p, n } of seats) {
+    // Set back into the head: only the front of the ball stands clear of the skin
+    const eye = joint(head, p.x - n.x * r * 0.2, p.y - n.y * r * 0.2, p.z - n.z * r * 0.2)
+    eye.userData[SHORT_FUR] = r * 0.86
     eye.rotation.order = 'YXZ'
-    eye.rotation.set(-Math.asin(n.y) * 0.6, Math.atan2(n.x, n.z), 0)
-    eye.scale.set(1, 1.12, 0.5)
-    part(eye, new THREE.SphereGeometry(r * 1.1, 24, 16), rim, [0, 0, -r * 0.2], true)
-    part(eye, ball, iris, undefined, true)
+    eye.rotation.set(-Math.asin(n.y) * 0.8, Math.atan2(n.x, n.z), s * slant)
+    eye.scale.set(1, tall, 0.5)
+    part(eye, ball, wet, undefined, true)
     // The same sky lights both eyes, so the sparkle sits on the same side of each
-    const big = part(eye, new THREE.SphereGeometry(r * 0.32, 14, 10), light, [-r * 0.26, r * 0.36, r * 0.8], true)
+    const big = part(eye, new THREE.SphereGeometry(r * 0.2, 14, 10), light, [-r * 0.24, r * 0.32, r * 0.87], true)
     big.scale.set(1, 1.1, 0.5)
-    const small = part(eye, new THREE.SphereGeometry(r * 0.14, 10, 8), light, [r * 0.32, -r * 0.3, r * 0.86], true)
+    const small = part(eye, new THREE.SphereGeometry(r * 0.08, 10, 8), light, [r * 0.28, -r * 0.28, r * 0.9], true)
     small.scale.z = 0.5
-    const lid = joint(eye, 0, 0, 0)
-    part(lid, new THREE.SphereGeometry(r * 1.16, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), o.lid).userData.lid = true
-    // A dark lash along its edge: closed, the eye becomes one contented curve
-    part(lid, new THREE.TorusGeometry(r * 1.16, r * 0.075, 8, 26, Math.PI).rotateX(Math.PI / 2), rim, undefined, true)
-    lid.rotation.x = LID_OPEN
-    eyelids.push(lid)
-    const cheek = joint(eye, 0, 0, 0)
-    part(cheek, new THREE.SphereGeometry(r * 1.14, 22, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5), o.lid).userData.lid = true
-    part(cheek, new THREE.TorusGeometry(r * 1.14, r * 0.085, 8, 26, Math.PI).rotateX(Math.PI / 2), rim, undefined, true)
-    cheek.rotation.x = -LID_OPEN
-    cheeks.push(cheek)
+    const lid = (upper: boolean, size: number, line: number) => {
+      const j = joint(eye, 0, 0, 0)
+      part(j, new THREE.SphereGeometry(r * size, 26, 14, 0, Math.PI * 2, upper ? 0 : Math.PI / 2, Math.PI / 2), o.lid).userData.lid = true
+      part(j, new THREE.TorusGeometry(r * size * 1.03, r * line, 8, 30, Math.PI).rotateX(Math.PI / 2), rim, undefined, true)
+      j.rotation.x = upper ? LID_OPEN : CHEEK_OPEN
+      return j
+    }
+    eyelids.push(lid(true, 1.13, 0.085))
+    cheeks.push(lid(false, 1.11, 0.09))
   }
   return { eyelids, cheeks }
+}
+
+/** Brushes a soft shadow or a pale ring into the coat round each eye. */
+function shadeCoat(face: THREE.Mesh[], eyes: THREE.Vector3[], r: number, tone: THREE.Color, strength: number): void {
+  const v = new THREE.Vector3()
+  const c = new THREE.Color()
+  for (const mesh of face) {
+    const { position, color } = mesh.geometry.attributes
+    if (!color) continue
+    for (let i = 0; i < position.count; i++) {
+      v.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix)
+      const d = Math.min(...eyes.map((e) => v.distanceTo(e))) / r
+      const k = (1 - THREE.MathUtils.smoothstep(d, 1.15, 2.3)) * strength
+      if (k <= 0) continue
+      c.fromBufferAttribute(color as THREE.BufferAttribute, i).lerp(tone, k)
+      color.setXYZ(i, c.r, c.g, c.b)
+    }
+  }
 }
 
 export interface LegSpec {

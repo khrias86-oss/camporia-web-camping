@@ -126,9 +126,9 @@ function blush(head: THREE.Object3D, skins: THREE.Mesh[], [x, y, r]: MouthSpec['
     if (!color || mesh.parent !== head) continue
     for (let i = 0; i < position.count; i++) {
       p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrix)
-      const near = Math.max(...spots.map((q) => 1 - THREE.MathUtils.smoothstep(p.distanceTo(q), r * 0.35, r)))
+      const near = Math.max(...spots.map((q) => 1 - THREE.MathUtils.smoothstep(p.distanceTo(q), r * 0.1, r * 1.1)))
       if (near <= 0) continue
-      c.fromBufferAttribute(color as THREE.BufferAttribute, i).lerp(rose, near * 0.55)
+      c.fromBufferAttribute(color as THREE.BufferAttribute, i).lerp(rose, near * 0.4)
       color.setXYZ(i, c.r, c.g, c.b)
     }
   }

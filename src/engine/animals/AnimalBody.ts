@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { reach, SpringClock, Stepper } from '../body/motion'
 import { worldUniforms } from '../render/worldUniforms'
 import type { AnimalRig } from './rig'
-import { LID_OPEN } from './rig'
+import { CHEEK_OPEN, LID_OPEN } from './rig'
 
 /** What the animal is expressing, apart from where it walks. */
 export interface Mood {
@@ -211,12 +211,13 @@ export class AnimalBody {
     if (this.blink < -0.16) this.blink = 1.6 + Math.random() * 4
     const closing = this.blink < 0 ? Math.sin((-this.blink / 0.16) * Math.PI) : 0
     const shut = Math.max(closing, now.lie * 0.92)
-    for (const lid of rig.eyelids) lid.rotation.x = THREE.MathUtils.lerp(LID_OPEN, 0.72, shut)
     // Truly happy eyes close from below, into two little arches
     const beam = Math.min(1 - shut, THREE.MathUtils.smoothstep(now.joy, 0.6, 0.82))
-    for (const cheek of rig.cheeks) cheek.rotation.x = THREE.MathUtils.lerp(-LID_OPEN, -0.85, beam)
+    // Upper and lower lid meet in the arch, so nothing of the ball is left showing
+    for (const lid of rig.eyelids) lid.rotation.x = THREE.MathUtils.lerp(THREE.MathUtils.lerp(LID_OPEN, 0.72, shut), -0.56, beam)
+    for (const cheek of rig.cheeks) cheek.rotation.x = THREE.MathUtils.lerp(CHEEK_OPEN, -0.56, beam)
     // The ball sinks back as the lids meet, or it would bulge through the smile
-    for (const lid of rig.eyelids) if (lid.parent) lid.parent.scale.z = THREE.MathUtils.lerp(0.5, 0.24, Math.max(beam, shut))
+    for (const lid of rig.eyelids) if (lid.parent) lid.parent.scale.z = THREE.MathUtils.lerp(0.5, 0.35, Math.max(beam, shut))
     if (rig.mouth) {
       const laugh = Math.max(now.smile, THREE.MathUtils.smoothstep(now.joy, 0.2, 0.7)) * (1 - now.lie) * (1 - now.chew)
       rig.mouth.morphTargetInfluences![0] = laugh * (0.94 + 0.06 * Math.sin(elapsed * 7))
