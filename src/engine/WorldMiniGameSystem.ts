@@ -4,11 +4,14 @@ import { Lamp } from './render/lamps'
 import { canyonRimZ } from './biomes/canyon.biome'
 import type { ActiveScenario, SnowmanStyle, WorldGameMode, WorldRewardId } from '../store/gameStore'
 import { BurstFx } from './fx/BurstFx'
-import { createCampSnowman } from './assets/AvatarFactory'
+import { createCampSnowman, type CamperAvatarHandle } from './assets/AvatarFactory'
 import { getProceduralTextures } from './assets/TextureFactory'
 import { shorelineZ } from './biomes/beach.biome'
 import { streamCenterX } from './biomes/mountain.biome'
 import { disposeObjectTree } from './biomes/paletteHelper'
+import { GATHER_COLORS, type GatherKind } from './body/gather'
+
+export type GatherHands = Pick<CamperAvatarHandle, 'palmAt' | 'jarAt' | 'jar'>
 
 export interface WorldRewardMeta {
   id: WorldRewardId
@@ -42,6 +45,8 @@ export interface WorldInteractivePick {
 }
 
 export interface WorldMiniGameCallbacks {
+  /** The camper goes for something; `low` means it is on the ground. */
+  onReach: (at: THREE.Vector3, low: boolean) => void
   onPlayNote: (freq: number, gain?: number) => void
   /** A call across the canyon, answered this many times. */
   onShout: (echoes: number) => void
@@ -60,6 +65,23 @@ export interface WorldMiniGameCallbacks {
   onSnowmanStepChange: (step: number) => void
 }
 
+/** Something on its way from where it was to the hand, and with the hand into the jar. */
+interface Find {
+  kind: GatherKind
+  obj: THREE.Object3D
+  from: THREE.Vector3
+  /** Which way it swings on the way over. */
+  bow: number
+  age: number
+  flight: number
+  caught: boolean
+  owned: boolean
+}
+
+const isFind = (t: FloatingTarget): t is FloatingTarget & { kind: GatherKind } => t.kind in GATHER_COLORS && (t.kind !== 'clover' || t.id === 'clover_lucky')
+/** From the hand into the jar, seconds. */
+const TUCK = 0.2
+
 interface FloatingTarget {
   id: string
   group: THREE.Group
@@ -69,6 +91,8 @@ interface FloatingTarget {
   radius: number
   kind: 'firefly' | 'clover' | 'petal' | 'chime' | 'meteor' | 'rain_tube' | 'mist_bell' | 'flake'
   noteFreq?: number
+  /** 0..1 while it comes into being. */
+  grow?: number
   swingVel?: number
   swingAngle?: number
 }
@@ -122,6 +146,11 @@ export class WorldMiniGameSystem {
 
   // Active 3D targets & dynamic mini-game actors
   private targets: FloatingTarget[] = []
+  private finds: Find[] = []
+  private jarStale = false
+  private readonly findGroup = new THREE.Group()
+  private readonly palm = new THREE.Vector3()
+  private readonly mouth = new THREE.Vector3()
   private activePebble: ActivePebble | null = null
   private kiteGroup: THREE.Group | null = null
   private kiteLine: THREE.Line | null = null
@@ -163,7 +192,7 @@ export class WorldMiniGameSystem {
     this.activeGameGroup.name = 'world_minigame_active'
     this.rewardsGroup.name = 'world_minigame_rewards'
     this.fxGroup.name = 'world_minigame_fx'
-    this.scene.add(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.burst.group)
+    this.scene.add(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.findGroup, this.burst.group)
   }
 
   public loadForBiome(biomeId: string, getTerrainHeight: (x: number, z: number) => number): void {
@@ -181,6 +210,9 @@ export class WorldMiniGameSystem {
     disposeObjectTree(this.activeGameGroup)
     this.activeGameGroup.clear()
     this.targets = []
+    for (const f of this.finds) this.endFind(f)
+    this.finds = []
+    this.jarStale = true
     this.activePebble = null
     this.kiteGroup = null
     this.kiteLine = null
@@ -361,9 +393,9 @@ export class WorldMiniGameSystem {
     }
   }
 
-  private spawnCloverGame(): void {
+  private spawnCloverGame(taken = -1): void {
     const tex = getProceduralTextures()
-    const luckyIndex = Math.floor(Math.random() * 6)
+    const luckyIndex = taken < 0 ? Math.floor(Math.random() * 6) : (taken + (Math.random() < 0.5 ? 1 : 5)) % 6
     const leafMat = new THREE.MeshStandardMaterial({ color: '#3b8c4c', roughness: 0.75 })
     const luckyMat = new THREE.MeshStandardMaterial({
       color: '#63e37c',
@@ -533,11 +565,116 @@ export class WorldMiniGameSystem {
     }
   }
 
-  /** One-tap collecting: takes the nearest glowing target, so small moving things never need precise aim. */
-  public catchNextTarget(from: THREE.Vector3, cb: WorldMiniGameCallbacks): void {
-    const pool = this.targets.filter((t) => t.kind !== 'clover' || t.id === 'clover_lucky')
-    const near = pool.sort((a, b) => a.group.position.distanceToSquared(from) - b.group.position.distanceToSquared(from))[0]
-    if (near) this.handle3DClick({ kind: 'target', id: near.id, label: '', worldPos: near.group.position.clone() }, cb)
+  /** One-tap collecting: takes what is nearest, and rather toward `yaw`, where the hands are seen best and the camper need not spin about. */
+  public catchNextTarget(from: THREE.Vector3, yaw: number, cb: WorldMiniGameCallbacks): void {
+    const cost = (t: FloatingTarget) => {
+      const dx = t.group.position.x - from.x
+      const dz = t.group.position.z - from.z
+      const off = Math.atan2(dx, dz) - yaw
+      return Math.hypot(dx, dz) + Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) * 2 + ((t.grow ?? 1) < 0.5 ? 20 : 0)
+    }
+    const next = this.targets.filter(isFind).sort((a, b) => cost(a) - cost(b))[0]
+    if (next) this.take(next, cb, { x: from.x, z: from.z, yaw })
+  }
+
+  /** Taken from where it floats; another one comes into being elsewhere, so there is always a next. */
+  private take(t: FloatingTarget & { kind: GatherKind }, cb: WorldMiniGameCallbacks, by?: { x: number; z: number; yaw: number }): void {
+    const from = t.group.position.clone()
+    const owned = t.kind === 'clover'
+    const obj = owned ? t.group : t.group.clone()
+    this.findGroup.add(obj)
+    this.finds.push({ kind: t.kind, obj, from, bow: this.finds.length % 2 ? -1 : 1, age: 0, flight: 0, caught: false, owned })
+    cb.onReach(from, owned)
+    if (owned) this.regrowClover(t)
+    else {
+      this.scatter(t)
+      if (by) {
+        // The next ones drift in on the side being gathered from, so nobody has to turn away for them
+        const a = by.yaw + (Math.random() - 0.5) * 1.5
+        const d = 1.7 + Math.random() * 1.9
+        const height = t.basePos.y - this.getTerrainHeight(t.basePos.x, t.basePos.z)
+        const x = by.x + Math.sin(a) * d
+        const z = by.z + Math.cos(a) * d
+        t.basePos.set(x, this.getTerrainHeight(x, z) + height, z)
+      }
+      t.grow = 0
+      t.group.scale.setScalar(0.001)
+    }
+  }
+
+  private endFind(f: Find): void {
+    this.findGroup.remove(f.obj)
+    if (f.owned) disposeObjectTree(f.obj)
+  }
+
+  private regrowClover(taken: FloatingTarget): void {
+    const spot = Math.round((((Math.atan2(taken.basePos.z - 1, taken.basePos.x) - 0.35) / (Math.PI * 2)) * 6 + 6) % 6) % 6
+    disposeObjectTree(this.activeGameGroup)
+    this.activeGameGroup.clear()
+    this.targets = []
+    this.spawnCloverGame(spot)
+    const lucky = this.targets.find((t) => t.id === 'clover_lucky')
+    if (lucky) lucky.grow = 0
+  }
+
+  private scatter(t: FloatingTarget): void {
+    const ground = (x: number, z: number, y: number) => t.basePos.set(x, this.getTerrainHeight(x, z) + y, z)
+    const r = Math.random
+    if (t.kind === 'firefly') {
+      const angle = r() * Math.PI * 2
+      const dist = 2.8 + r() * 4.2
+      ground(Math.cos(angle) * dist, Math.sin(angle) * dist + 0.5, 0.95 + r() * 1.3)
+    } else if (t.kind === 'petal') ground(-3.6 + r() * 8.4, -3.8 + r() * 8.2, 1.1 + r() * 1.5)
+    else if (t.kind === 'meteor') ground(-5.5 + r() * 11, -5.2 + r() * 8.5, 1.7 + r() * 2.1)
+    else if (t.kind === 'flake') this.placeFlake(t)
+  }
+
+  /** Finds glide to the outstretched hand, ride back with it and shrink into the jar. */
+  private updateFinds(dt: number, elapsed: number, cb: WorldMiniGameCallbacks, hands: GatherHands): void {
+    if (this.jarStale) {
+      this.jarStale = false
+      hands.jar.empty()
+    }
+    if (!this.finds.length) return
+    hands.palmAt(this.palm)
+    hands.jarAt(this.mouth)
+    const landed: Find[] = []
+    for (const f of this.finds) {
+      f.age += dt
+      f.flight ||= THREE.MathUtils.clamp(0.16 + f.from.distanceTo(this.palm) * 0.024, 0.2, 0.34)
+      const at = f.obj.position
+      if (f.age < f.flight) {
+        const k = f.age / f.flight
+        const e = k * k * (2.4 - 1.4 * k)
+        at.lerpVectors(f.from, this.palm, e)
+        const swing = Math.sin(k * Math.PI)
+        const dx = this.palm.x - f.from.x
+        const dz = this.palm.z - f.from.z
+        const n = Math.hypot(dx, dz) || 1
+        at.x += (-dz / n) * swing * 0.28 * f.bow
+        at.z += (dx / n) * swing * 0.28 * f.bow
+        at.y += swing * (f.kind === 'clover' ? 0.55 : 0.16)
+        // Smaller long before it is near, tipped so that its face shows
+        f.obj.scale.setScalar(1 - 0.62 * Math.min(1, k * 1.7))
+        f.obj.rotation.y += dt * 6 * f.bow
+        if (f.kind === 'clover' || f.kind === 'petal') f.obj.rotation.x += (0.95 - f.obj.rotation.x) * Math.min(1, dt * 12)
+      } else {
+        if (!f.caught) {
+          f.caught = true
+          this.collected(f.kind, this.palm.clone(), cb)
+        }
+        const k = Math.min(1, (f.age - f.flight) / TUCK)
+        at.lerpVectors(this.palm, this.mouth, k * k)
+        f.obj.scale.setScalar(0.38 - 0.28 * k * k)
+        if (k >= 1) landed.push(f)
+      }
+      if (f.kind === 'firefly') at.y += Math.sin(elapsed * 9 + f.bow) * 0.012
+    }
+    for (const f of landed) {
+      hands.jar.add(f.kind)
+      this.endFind(f)
+    }
+    if (landed.length) this.finds = this.finds.filter((f) => !landed.includes(f))
   }
 
   private spawnPebblePreview(): void {
@@ -1424,37 +1561,16 @@ export class WorldMiniGameSystem {
     return null
   }
 
-  public handle3DClick(pick: WorldInteractivePick, cb: WorldMiniGameCallbacks): void {
-    if (pick.kind === 'reward') {
-      this.interactWithReward(pick.id, pick.worldPos, cb)
-      return
-    }
-
-    // Active 3D Mini-Game target clicked directly in the 3D scene!
-    if (pick.id === 'aurora_core') {
-      this.pulseAuroraCrystal(0.88, cb)
-      return
-    }
-
-    const idx = this.targets.findIndex((t) => t.id === pick.id)
-    if (idx < 0) return
-    const target = this.targets[idx]
-    const pos = target.group.position.clone()
-
-    if (target.kind === 'firefly') {
+  /** It is in the hand: now it counts. */
+  private collected(kind: GatherKind, pos: THREE.Vector3, cb: WorldMiniGameCallbacks): void {
+    // One after another they would add up to a cloud in front of the face
+    const few = this.finds.length > 1 ? 2 : 4
+    if (kind === 'firefly') {
       this.score += 1
       cb.onScoreChange(this.score)
       cb.onRecordBest('mountain-firefly', this.score)
       cb.onPlayNote(659.25 + (this.score % 5) * 88)
-      this.spawnSparkleBurst(pos, '#d8ff7a', 10)
-      // Relocate firefly smoothly to another spot in the forest clearing
-      const angle = Math.random() * Math.PI * 2
-      const dist = 2.8 + Math.random() * 4.2
-      target.basePos.set(
-        Math.cos(angle) * dist,
-        this.getTerrainHeight(Math.cos(angle) * dist, Math.sin(angle) * dist) + 0.95 + Math.random() * 1.3,
-        Math.sin(angle) * dist + 0.5
-      )
+      this.spawnSparkleBurst(pos, '#d8ff7a', few)
       if (this.score === 5 && !this.scenarioShownForMode.has('fireflies')) {
         this.scenarioShownForMode.add('fireflies')
         cb.onUnlockReward('firefly_jar', '✨ 반딧불이 5마리를 모았어요! 캠핑장에 [반딧불이 유리병]이 놓였습니다')
@@ -1480,23 +1596,13 @@ export class WorldMiniGameSystem {
       return
     }
 
-    if (target.kind === 'clover') {
-      if (target.id !== 'clover_lucky') {
-        cb.onPlayNote(392, 0.35)
-        cb.onToast('☘️ 여기는 세잎클로버예요 · 연둣빛으로 반짝이는 네잎클로버를 찾아보세요!')
-        return
-      }
+    if (kind === 'clover') {
       this.score += 1
       cb.onScoreChange(this.score)
       cb.onRecordBest('mountain-clover', this.score)
       cb.onPlayNote(587.33 + (this.score % 4) * 95)
-      this.spawnSparkleBurst(pos, '#7cff8a', 12)
+      this.spawnSparkleBurst(pos, '#7cff8a', few)
       cb.onToast(`🍀 행운의 네잎클로버를 발견했습니다! (${this.score}개)`)
-      // Respawn clover field with a fresh lucky position
-      const found = this.score
-      this.clearActiveGame()
-      this.score = found
-      this.spawnCloverGame()
       if (this.score === 3 && !this.scenarioShownForMode.has('clover')) {
         this.scenarioShownForMode.add('clover')
         cb.onUnlockReward('clover_vase', '🍀 네잎클로버 3개를 모았어요! 캠핑장에 [행운의 클로버 화병]이 생겼습니다')
@@ -1522,17 +1628,12 @@ export class WorldMiniGameSystem {
       return
     }
 
-    if (target.kind === 'petal') {
+    if (kind === 'petal') {
       this.score += 1
       cb.onScoreChange(this.score)
       cb.onRecordBest('sakura', this.score)
       cb.onPlayNote(CHIME_FREQS[this.score % CHIME_FREQS.length] * 1.25)
-      this.spawnSparkleBurst(pos, '#ffb0cf', 12)
-      target.basePos.set(
-        -3.6 + Math.random() * 8.4,
-        this.getTerrainHeight(0, 0) + 1.1 + Math.random() * 1.5,
-        -3.8 + Math.random() * 8.2
-      )
+      this.spawnSparkleBurst(pos, '#ffb0cf', few)
       if (this.score === 5 && !this.scenarioShownForMode.has('sakura')) {
         this.scenarioShownForMode.add('sakura')
         cb.onUnlockReward('sakura_tea', '🌸 벚꽃잎 5송이를 담았어요! 언덕에 [벚꽃 달빛 다도상]이 차려졌습니다')
@@ -1560,6 +1661,81 @@ export class WorldMiniGameSystem {
           ],
         })
       }
+      return
+    }
+
+    if (kind === 'meteor') {
+      this.score += 1
+      cb.onScoreChange(this.score)
+      cb.onRecordBest('space', this.score)
+      cb.onPlayNote(880 + (this.score % 4) * 110)
+      this.spawnSparkleBurst(pos, '#9ef4ff', few)
+      cb.onToast(`🌠 별빛 조각을 모았습니다! (${this.score}개)`)
+      if (this.score === 4 && !this.scenarioShownForMode.has('meteors')) {
+        this.scenarioShownForMode.add('meteors')
+        cb.onUnlockReward('moon_telescope', '🔭 별빛 4개를 모았어요! 달 캠프에 [지구 관측 망원경]이 세워졌습니다')
+        cb.onTriggerScenario({
+          id: 'moon_scenario',
+          emoji: '🌕',
+          title: '달에서 지구로 보내는 별빛',
+          prompt: '반짝이는 달빛 별조각이 손안에 모였어요. 어떤 우주 추억을 만들까요?',
+          choices: [
+            {
+              id: 'moon_beacon',
+              label: '🌍 푸른 지구로 에메랄드 빛줄기 신호 보내기',
+              desc: '달 표면에서 지구를 향해 아름다운 빛의 기둥이 솟아오릅니다!',
+            },
+            {
+              id: 'moon_luna_mochi',
+              label: '🐇 달토끼 루나와 별빛 절구 떡 나누기',
+              desc: '루나가 저중력 점프로 기뻐하며 친밀도가 오릅니다 (+친밀도 18)',
+            },
+            {
+              id: 'moon_telescope_keep',
+              label: '🔭 망원경으로 푸른 지구를 일지에 기록하기',
+              desc: '달빛 망원경 너머의 지구 풍경을 캠핑 일지에 영원히 남깁니다',
+            },
+          ],
+        })
+      }
+      return
+    }
+
+    if (kind === 'flake') {
+      this.score += 1
+      cb.onScoreChange(this.score)
+      cb.onRecordBest('snowflakes', this.score)
+      cb.onPlayNote(CHIME_FREQS[this.score % CHIME_FREQS.length] * 1.5)
+      this.spawnSparkleBurst(pos, '#d8f2ff', few)
+      if (this.score === 6) cb.onToast('❄️ 눈꽃 6송이! 손바닥 위에서 모두 다른 모양으로 반짝입니다')
+      return
+    }
+  }
+
+  public handle3DClick(pick: WorldInteractivePick, cb: WorldMiniGameCallbacks): void {
+    if (pick.kind === 'reward') {
+      this.interactWithReward(pick.id, pick.worldPos, cb)
+      return
+    }
+
+    // Active 3D Mini-Game target clicked directly in the 3D scene!
+    if (pick.id === 'aurora_core') {
+      this.pulseAuroraCrystal(0.88, cb)
+      return
+    }
+
+    const idx = this.targets.findIndex((t) => t.id === pick.id)
+    if (idx < 0) return
+    const target = this.targets[idx]
+    if (isFind(target)) {
+      this.take(target, cb)
+      return
+    }
+    const pos = target.group.position.clone()
+
+    if (target.kind === 'clover') {
+      cb.onPlayNote(392, 0.35)
+      cb.onToast('☘️ 여기는 세잎클로버예요 · 연둣빛으로 반짝이는 네잎클로버를 찾아보세요!')
       return
     }
 
@@ -1592,55 +1768,6 @@ export class WorldMiniGameSystem {
           ],
         })
       }
-      return
-    }
-
-    if (target.kind === 'meteor') {
-      this.score += 1
-      cb.onScoreChange(this.score)
-      cb.onRecordBest('space', this.score)
-      cb.onPlayNote(880 + (this.score % 4) * 110)
-      this.spawnSparkleBurst(pos, '#9ef4ff', 12)
-      target.basePos.set(-5.5 + Math.random() * 11, 1.7 + Math.random() * 2.1, -5.2 + Math.random() * 8.5)
-      cb.onToast(`🌠 별빛 조각을 모았습니다! (${this.score}개)`)
-      if (this.score === 4 && !this.scenarioShownForMode.has('meteors')) {
-        this.scenarioShownForMode.add('meteors')
-        cb.onUnlockReward('moon_telescope', '🔭 별빛 4개를 모았어요! 달 캠프에 [지구 관측 망원경]이 세워졌습니다')
-        cb.onTriggerScenario({
-          id: 'moon_scenario',
-          emoji: '🌕',
-          title: '달에서 지구로 보내는 별빛',
-          prompt: '반짝이는 달빛 별조각이 손안에 모였어요. 어떤 우주 추억을 만들까요?',
-          choices: [
-            {
-              id: 'moon_beacon',
-              label: '🌍 푸른 지구로 에메랄드 빛줄기 신호 보내기',
-              desc: '달 표면에서 지구를 향해 아름다운 빛의 기둥이 솟아오릅니다!',
-            },
-            {
-              id: 'moon_luna_mochi',
-              label: '🐇 달토끼 루나와 별빛 절구 떡 나누기',
-              desc: '루나가 저중력 점프로 기뻐하며 친밀도가 오릅니다 (+친밀도 18)',
-            },
-            {
-              id: 'moon_telescope_keep',
-              label: '🔭 망원경으로 푸른 지구를 일지에 기록하기',
-              desc: '달빛 망원경 너머의 지구 풍경을 캠핑 일지에 영원히 남깁니다',
-            },
-          ],
-        })
-      }
-      return
-    }
-
-    if (target.kind === 'flake') {
-      this.score += 1
-      cb.onScoreChange(this.score)
-      cb.onRecordBest('snowflakes', this.score)
-      cb.onPlayNote(CHIME_FREQS[this.score % CHIME_FREQS.length] * 1.5)
-      this.spawnSparkleBurst(pos, '#d8f2ff', 12)
-      this.placeFlake(target)
-      if (this.score === 6) cb.onToast('❄️ 눈꽃 6송이! 손바닥 위에서 모두 다른 모양으로 반짝입니다')
       return
     }
 
@@ -2071,10 +2198,17 @@ export class WorldMiniGameSystem {
     dt: number,
     elapsed: number,
     kiteHoldActive: boolean,
-    cb: WorldMiniGameCallbacks
+    cb: WorldMiniGameCallbacks,
+    hands: GatherHands
   ): void {
+    this.updateFinds(dt, elapsed, cb, hands)
+
     // 1. Animate active clickable 3D targets
     for (const t of this.targets) {
+      if (t.grow !== undefined && t.grow < 1) {
+        t.grow = Math.min(1, t.grow + dt * 2.2)
+        t.group.scale.setScalar(Math.max(0.001, THREE.MathUtils.smoothstep(t.grow, 0, 1)))
+      }
       if (t.kind === 'firefly') {
         t.group.position.set(
           t.basePos.x + Math.sin(elapsed * t.speed + t.phase) * t.radius,
@@ -2328,7 +2462,7 @@ export class WorldMiniGameSystem {
     this.clearActiveGame()
     this.clearRewards()
     this.clearBursts()
-    this.scene.remove(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.burst.group)
+    this.scene.remove(this.activeGameGroup, this.rewardsGroup, this.fxGroup, this.findGroup, this.burst.group)
     this.burst.dispose()
   }
 }

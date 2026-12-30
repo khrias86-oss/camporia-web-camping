@@ -197,6 +197,8 @@ export function computeCameraTarget(input: CameraTargetInput): CameraTargetOutpu
   }
 }
 
+const WATCH = { from: -0.2, to: 1.85, turn: 1.3, seconds: 4, distance: 4 }
+
 export class CameraRig {
   public readonly camera: THREE.PerspectiveCamera
   public yaw = Math.PI
@@ -209,6 +211,9 @@ export class CameraRig {
   private yawVelocity = 0
   private pitchVelocity = 0
   private initialized = false
+  /** Seconds left of watching the camper's hands from nearer by, and how near the view has come, 0..1. */
+  private watching = 0
+  private near = 0
   private glide: { yaw: number; pitch: number } | null = null
 
   // First-person handheld viewmodel props (steaming ceramic mug)
@@ -281,6 +286,24 @@ export class CameraRig {
     this.glide = { yaw: this.yaw + turn, pitch }
   }
 
+  /**
+   * Comes a little closer and round to the side the camper works on, so that its back does not hide its hands.
+   * After the first of a run the view holds still under a hurried thumb, unless the back has turned to it again.
+   */
+  public watchHands(facing: number): void {
+    const from = this.yaw + Math.PI - facing
+    const side = Math.atan2(Math.sin(from), Math.cos(from))
+    // Hands are in plain view between these two; from straight behind, come round by the shorter, open side
+    const over = side > WATCH.to || side < -Math.PI * 0.6 ? THREE.MathUtils.euclideanModulo(side, Math.PI * 2) - WATCH.to : Math.min(0, side - WATCH.from)
+    if (over && (this.watching <= 0 || (Math.abs(over) > 0.6 && !this.glide))) this.glideTo(this.yaw - THREE.MathUtils.clamp(over, -WATCH.turn, WATCH.turn), Math.min(this.pitch, -0.1))
+    this.watching = WATCH.seconds
+  }
+
+  /** Which way the camper should rather face, so that its hands show once the view has settled. */
+  public get openSide(): number {
+    return (this.glide?.yaw ?? this.yaw) + Math.PI - 1.25
+  }
+
   public stopMomentum(): void {
     this.glide = null
     this.yawVelocity = 0
@@ -293,6 +316,7 @@ export class CameraRig {
     this.yaw = Math.atan2(dx, dz)
     this.pitch = pitch
     this.distance = TUNING.camera.defaultDistance
+    this.watching = this.near = 0
     this.yawVelocity = 0
     this.pitchVelocity = 0
     this.initialized = false
@@ -360,11 +384,15 @@ export class CameraRig {
       this.pitchVelocity *= decay
     }
 
+    this.watching -= dt
+    this.near += ((this.watching > 0 ? 1 : 0) - this.near) * (1 - Math.exp(-2.4 * dt))
+    const distance = THREE.MathUtils.lerp(this.distance, Math.min(this.distance, WATCH.distance), input.mode === 'third_person' ? this.near : 0)
+
     const target = computeCameraTarget({
       ...input,
       yaw: this.yaw,
       pitch: this.pitch,
-      distance: this.distance,
+      distance,
       aspect: this.camera.aspect,
     })
 

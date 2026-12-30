@@ -3,6 +3,7 @@ import * as THREE from 'three'
 import { TUNING } from '../config/tuning'
 import type { CamperOutfit } from '../config/wardrobeCatalog'
 import { createCamperAvatar, type CamperAvatarHandle } from './assets/AvatarFactory'
+import { Strokes } from './body/gather'
 import { steer } from './navigation'
 import { createWalkTargetMarker } from './gear/markers'
 
@@ -38,6 +39,8 @@ export class PlayerController {
   private stalled = 0
   /** Depth of the water the camper stands in, metres. */
   public depth = 0
+  private openSide: number | null = null
+  private readonly strokes = new Strokes()
   private soakedBoots = 0
   private soakedLegs = 0
 
@@ -48,11 +51,27 @@ export class PlayerController {
     scene.add(this.walkMarker)
   }
 
+  /** Turns to something, reaches for it and puts it in the jar. */
+  public gather(at: THREE.Vector3, low: boolean, openSide: number | null): void {
+    this.openSide = openSide
+    this.strokes.ask(at, low)
+  }
+
+  public stopGathering(): void {
+    this.strokes.stop()
+    this.avatar.jar.empty()
+  }
+
+  public get hands(): Pick<CamperAvatarHandle, 'palmAt' | 'jarAt' | 'jar'> {
+    return this.avatar
+  }
+
   public applyOutfit(outfit: CamperOutfit): void {
     this.avatar.applyOutfit(outfit)
   }
 
   public setSpawn(coords: [number, number, number], lookAt: [number, number, number]): void {
+    this.stopGathering()
     this.position.set(coords[0], coords[1], coords[2])
     this.headingYaw = Math.atan2(lookAt[0] - coords[0], lookAt[2] - coords[2])
     this.avatar.root.position.copy(this.position)
@@ -138,6 +157,7 @@ export class PlayerController {
     emote: EmoteId | null = null
   ): void {
     this.avatar.setVisible(!hideAvatar)
+    this.strokes.update(dt)
 
     if (this.walkMarker.visible) {
       const pulse = 1 + Math.sin(elapsed * 6) * 0.16
@@ -152,7 +172,7 @@ export class PlayerController {
       this.headingYaw = seatTransform.rotY
       this.avatar.root.position.copy(this.position)
       this.avatar.root.rotation.y = this.headingYaw
-      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome, nightFactor)
+      this.avatar.updatePose(dt, elapsed, 0, true, holdingMarshmallow, wearingRaincoat, isSpaceBiome, nightFactor, null, undefined, this.strokes)
       this.pace = 0
       return
     }
@@ -267,6 +287,23 @@ export class PlayerController {
         this.headBobOffset = THREE.MathUtils.lerp(this.headBobOffset, 0, Math.min(1, dt * 8))
       }
     } else {
+      if (this.strokes.busy) {
+        const { aim } = this.strokes
+        const dx = aim.x - this.position.x
+        const dz = aim.z - this.position.z
+        // Something right overhead needs no turning to
+        if (Math.hypot(dx, dz) > 0.35) {
+          let want = Math.atan2(dx, dz)
+          if (this.openSide !== null) {
+            // Not quite square to it, the way anyone reaches, and rather with the hands toward whoever is looking
+            const lean = this.openSide - want
+            want += THREE.MathUtils.clamp(Math.atan2(Math.sin(lean), Math.cos(lean)), -0.8, 0.8)
+          }
+          const off = want - this.headingYaw
+          const diff = Math.atan2(Math.sin(off), Math.cos(off))
+          this.headingYaw += THREE.MathUtils.clamp(diff * (1 - Math.exp(-11 * dt)), -dt * 6, dt * 6)
+        }
+      }
       // Momentum carries on for the last half step
       this.pace = Math.max(0, this.pace - dt * 22)
       const x = this.position.x + this.heading.x * this.pace * dt
@@ -304,7 +341,8 @@ export class PlayerController {
       isSpaceBiome,
       nightFactor,
       emote,
-      getTerrainHeight
+      getTerrainHeight,
+      this.strokes
     )
   }
 

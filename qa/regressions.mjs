@@ -71,6 +71,18 @@ await run('no-stone-flies-from-an-empty-bank', () => {
   e.player.position.set(-6, e.player.position.y, 5); e.triggerWorldGameAction('pebble', 1); window.__step(3)
   return !g().actionInFlight && !e.worldGames.getPebblePosition()
 })
+for (const [mode, camp, hour, weather] of [['fireflies', 'mountain', 21, 'clear'], ['clover', 'mountain', 13, 'clear'], ['sakura_petals', 'sakura', 15, 'clear'], ['meteors', 'space', 12, 'clear'], ['snowflakes', 'antarctica', 12, 'snow']]) await run(`hands-gather-${mode}`, `(() => {
+  const g = window.__g, e = window.__camp; g().setHour(${hour}); g().setWeather('${weather}'); g().setActiveActivity('biome_game'); g().setActiveWorldGame('${mode}'); window.__step(60)
+  const at = () => { const v = e.player.hands.palmAt(e.player.position.clone()); return v.sub(e.player.position) }
+  let last = at(), jump = 0, near = 9, far = 0
+  for (let i = 0; i < 300; i++) {
+    if (i < 78 && i % 6 === 0) { g().setActiveScenario(null); e.triggerWorldGameAction('catch') }
+    window.__step(1, 16); const now = at(); jump = Math.max(jump, now.distanceTo(last)); last = now
+    const r = Math.hypot(now.x, now.z); if (i > 20 && i < 90) { near = Math.min(near, r); far = Math.max(far, r) }
+  }
+  const score = g().worldGameScore, jar = e.player.hands.jar.group.visible
+  return (score === 13 && jump < 0.18 && jar === false) || { score, jump, near, far, jar }
+})()`, camp)
 await run('the-canyon-answers-from-the-rim', () => {
   const g = window.__g, e = window.__camp; g().setActiveActivity('biome_game'); g().setActiveWorldGame('echo'); e.triggerWorldGameAction('echo', 1); const early = g().worldGameScore
   for (let i = 0; i < 900 && !e.worldGames.isAtStage('echo', e.player.position); i++) window.__step(1)

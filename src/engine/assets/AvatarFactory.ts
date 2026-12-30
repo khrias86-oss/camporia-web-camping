@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { FindJar, Glide, reachArm, type Strokes } from '../body/gather'
 import { createHair, hoodShape } from './hair'
 import { Lamp } from '../render/lamps'
 import { addEyes } from '../animals/rig'
@@ -28,8 +29,14 @@ export interface CamperAvatarHandle {
     isSpaceBiome?: boolean,
     nightFactor?: number,
     emote?: EmoteId | null,
-    ground?: (x: number, z: number) => number
+    ground?: (x: number, z: number) => number,
+    strokes?: Strokes
   ): void
+  /** The jar for finds, held in the left hand while gathering. */
+  jar: FindJar
+  /** Where the gathering hand and the mouth of the jar are, in the world. */
+  palmAt(out: THREE.Vector3): THREE.Vector3
+  jarAt(out: THREE.Vector3): THREE.Vector3
   dispose(): void
 }
 
@@ -62,6 +69,11 @@ const UPPER_ARM = 0.235
 const FOREARM = 0.215
 /** How the camper settles into the camp chair, measured from the middle of its feet. */
 const SEAT = { hip: 0.425, back: 0.4 }
+
+/** While gathering, in the trunk's own space: the jar, the wrist that carries it, and the wrist that fills it. */
+const JAR = new THREE.Vector3(-0.045, 0.885, 0.375)
+const HOLD = new THREE.Vector3(-0.15, 0.885, 0.325)
+const POUR = new THREE.Vector3(0.06, 1.08, 0.33)
 
 export function createCamperAvatar(): CamperAvatarHandle {
   const root = new THREE.Group()
@@ -739,6 +751,14 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
   const arms = [makeArm(-1), makeArm(1)]
 
+  const jar = new FindJar()
+  trunk.add(jar.group)
+  const palms = [new Glide(), new Glide()]
+  const palmGoal = new THREE.Vector3()
+  const aim = new THREE.Vector3()
+  /** How far each arm has given itself to gathering: left with the jar, right with the finds. */
+  const given = [0, 0]
+
   const skewerGroup = new THREE.Group()
   const stick = new THREE.Mesh(
     new THREE.CylinderGeometry(0.007, 0.01, 0.84, 10),
@@ -835,6 +855,9 @@ export function createCamperAvatar(): CamperAvatarHandle {
 
   return {
     root,
+    jar,
+    palmAt: (out) => arms[1].foot.localToWorld(out.set(0, -0.07, 0.01)),
+    jarAt: (out) => trunk.localToWorld(out.copy(JAR).setY(JAR.y + 0.09)),
     setVisible(visible: boolean) {
       root.visible = visible
     },
@@ -859,7 +882,8 @@ export function createCamperAvatar(): CamperAvatarHandle {
       isSpaceBiome = false,
       nightFactor = 0,
       emote = null,
-      ground
+      ground,
+      strokes
     ) {
       const showRaincoat = wearingRaincoat && !isSpaceBiome
       skewerGroup.visible = holdingMarshmallow
@@ -955,6 +979,31 @@ export function createCamperAvatar(): CamperAvatarHandle {
       }
       if (holdingMarshmallow) R.splice(0, 3, -0.95, 0.02, 0.5)
 
+      const gathering = !!strokes?.carrying && !holdingMarshmallow
+      const reaching = gathering && strokes.reaching
+      if (gathering) {
+        root.updateWorldMatrix(true, false)
+        root.worldToLocal(aim.copy(strokes.aim))
+        const side = THREE.MathUtils.clamp(Math.atan2(aim.x, aim.z), -1.1, 1.1)
+        const up = THREE.MathUtils.clamp(Math.atan2(aim.y - 1.3, Math.hypot(aim.x, aim.z)), -0.9, 1)
+        const out = strokes.out
+        const still = down || moving ? 0.3 : 1
+        // Eyes on the find, then down to the jar as it goes in
+        nk[0] = reaching ? THREE.MathUtils.lerp(0.26, strokes.low ? 0.3 : -up * 0.75, Math.min(1, out * 1.6)) : 0.16
+        nk[1] = reaching ? side * 0.55 * Math.min(1, out * 1.6) : 0
+        nk[2] = 0
+        if (reaching) {
+          waist[1] += (side * 0.4 - 0.12) * out * still
+          if (strokes.low) {
+            waist[0] += (0.34 + 0.2 * out) * still
+            y -= (0.24 + 0.09 * out) * still
+          } else {
+            waist[0] += (0.1 - Math.max(0, up) * 0.26) * out * still
+            y += 0.014 * out * still
+          }
+        }
+      }
+
       const k = 1 - Math.exp(-(moving ? 16 : 7) * dt)
       ease(pose.l, L, k)
       ease(pose.r, R, k)
@@ -1021,6 +1070,35 @@ export function createCamperAvatar(): CamperAvatarHandle {
           arms[i].foot.rotation.set(arms[i].foot.rotation.x - Math.PI * 0.44, 0, (i ? -1 : 1) * 1.2)
         }
       }
+
+      const show = 1 - Math.exp(-(gathering ? 15 : 7) * dt)
+      given[0] += ((gathering ? 1 : 0) - given[0]) * show
+      given[1] += ((reaching ? 1 : 0) - given[1]) * (1 - Math.exp(-(reaching ? 17 : 6) * dt))
+      if (strokes && given[0] > 0.004) {
+        arms.forEach((arm, i) => {
+          if (given[i] <= 0.004) return
+          if (given[i] < 0.3 && !palms[i].at.lengthSq()) palms[i].place(trunk.worldToLocal(arm.foot.getWorldPosition(palmGoal)))
+          palmGoal.copy(i ? POUR : HOLD)
+          if (i && strokes.out > 0) {
+            if (strokes.low) aim.set(0.14, 0.42, 0.72)
+            else trunk.worldToLocal(aim.copy(strokes.aim))
+            aim.sub(arm.hip.position)
+            // Never through the chest, never behind the back
+            aim.z = Math.max(aim.z, 0.12 + Math.max(0, -aim.x) * 0.9)
+            aim.setLength(Math.min(0.44, aim.length())).add(arm.hip.position)
+            palmGoal.lerp(aim, strokes.out)
+            palmGoal.x += Math.sin(strokes.out * Math.PI) * 0.05
+          }
+          palms[i].follow(palmGoal, i ? 34 : 18, dt)
+          reachArm(arm, palms[i].at, i ? 1 : -1, given[i])
+          // An open hand on the way out, tipped over the jar on the way in; the other one cups the glass
+          arm.foot.rotation.x += ((i ? THREE.MathUtils.lerp(0.95, -0.35, strokes.out) : -0.25) - arm.foot.rotation.x) * given[i]
+        })
+      } else for (const p of palms) p.at.set(0, 0, 0)
+      jar.group.position.copy(palms[0].at).sub(HOLD).add(JAR)
+      jar.group.rotation.x = -pose.waist[0]
+      jar.update(dt, elapsed, given[0] > 0.5 ? (given[0] - 0.5) * 2 : 0)
+      root.updateMatrixWorld(true)
 
       blink -= dt
       if (blink < -0.15) blink = 2 + Math.random() * 3.6

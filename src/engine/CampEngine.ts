@@ -405,6 +405,12 @@ export class CampEngine {
   }
 
   private readonly worldCallbacks: WorldMiniGameCallbacks = {
+    onReach: (at, low) => {
+      const open = useGameStore.getState().cameraMode === 'third_person'
+      this.player.gather(at, low, open ? this.cameraRig.openSide : null)
+      if (!open || this.cameraPointerId !== null) return
+      this.cameraRig.watchHands(Math.atan2(at.x - this.player.position.x, at.z - this.player.position.z))
+    },
     onPlayNote: (freq, gain = 0.7) => {
       this.audio.unlock()
       this.audio.playNote(freq, gain)
@@ -460,7 +466,7 @@ export class CampEngine {
     else if (action === 'aurora') this.worldGames.pulseAuroraCrystal(value, cb)
     else if (action === 'echo') this.worldGames.callEcho(value, cb)
     else if (action === 'snowman') this.worldGames.advanceSnowmanBuild(store.snowmanStep, cb)
-    else if (action === 'catch') this.worldGames.catchNextTarget(this.player.position, cb)
+    else if (action === 'catch') this.worldGames.catchNextTarget(this.player.position, store.cameraMode === 'third_person' ? this.cameraRig.openSide : this.cameraRig.yaw, cb)
     else if (action === 'note') this.worldGames.ringNoteTarget(value, cb)
   }
 
@@ -1611,7 +1617,7 @@ export class CampEngine {
         this.souvenirs = this.worldGames.solids()
         this.visitor.syncSurroundings(items, this.souvenirs)
       }
-      this.worldGames.update(dt, elapsed, store.kiteHoldActive, this.worldCallbacks)
+      this.worldGames.update(dt, elapsed, store.kiteHoldActive, this.worldCallbacks, this.player.hands)
       this.wildlife.update(dt, elapsed, { player: this.player.position, speed: this.player.currentSpeed, night: this.atmosphere.nightFactor, calmSky: weather === 'clear' || weather === 'mist' })
     })
 
