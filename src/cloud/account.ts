@@ -22,6 +22,8 @@ const MESSAGES: Record<string, string> = {
   name_taken: '이미 쓰고 있는 별명이에요. 다른 별명을 지어 주세요.',
   no_match: '별명이나 비밀번호가 맞지 않아요.',
   slow_down: '시도가 너무 많았어요. 잠시 쉬었다가 다시 해 주세요.',
+  suspended: '이 계정은 지금 이용이 멈춰 있어요. 이 기기의 캠프는 그대로예요.',
+  busy: '저장하는 중이었어요. 잠시 뒤 다시 해 주세요.',
   signed_out: '로그인이 끝났어요. 다시 로그인해 주세요.',
   too_big: '저장할 내용이 너무 커요. 일지의 사진을 조금 정리해 주세요.',
   offline: '저장 서버에 닿지 못했어요. 이 기기에는 그대로 저장돼 있어요.',
@@ -49,6 +51,9 @@ interface AccountState {
   logIn: (name: string, password: string) => Promise<boolean>
   logOut: () => Promise<void>
   removeAccount: (password: string) => Promise<boolean>
+  /** True after signing in with a password the keeper handed out. */
+  temporary: boolean
+  changePassword: (password: string, next: string) => Promise<boolean>
   syncNow: () => Promise<void>
   clearError: () => void
 }
@@ -213,7 +218,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
         adopt(hasPlayed(mine) ? mergeSaves(theirs, { ...mine, camp: { ...mine.camp, gearAt: {} }, savedAt: Math.min(mine.savedAt, theirs.savedAt - 1) }) : theirs)
       }
       if (me && (!theirs || hasPlayed(mine))) remember({ ...me, dirty: true })
-      set({ name: String(r.name) })
+      set({ name: String(r.name), temporary: r.temp === true })
       await sync(push)
       useGameStore.getState().showToast(action === 'signup' ? `🏕️ ${String(r.name)}님, 환영해요! 이제 어느 기기에서나 이어져요` : `🏕️ ${String(r.name)}님의 캠프를 불러왔어요`)
       return true
@@ -262,6 +267,7 @@ export const useAccountStore = create<AccountState>((set, get) => {
     syncing: false,
     lastSync: null,
     error: null,
+    temporary: false,
     signUp: (name, password) => enter('signup', name, password),
     logIn: (name, password) => enter('login', name, password),
     logOut: async () => {
@@ -282,6 +288,24 @@ export const useAccountStore = create<AccountState>((set, get) => {
         window.clearTimeout(timer)
         remember(null)
         set({ name: null, lastSync: null })
+        return true
+      } catch (e) {
+        fail(e)
+        return false
+      } finally {
+        set({ busy: false })
+      }
+    },
+    changePassword: async (password, next) => {
+      if (!me) return false
+      set({ busy: true, error: null })
+      try {
+        // After any upload on its way, so the new token is not used with the old one still out
+        await running
+        const r = await call('repass', { token: me.token, password, next })
+        if (me) remember({ ...me, token: String(r.token) })
+        set({ temporary: false })
+        useGameStore.getState().showToast('🔑 비밀번호를 바꿨어요. 다른 기기에서는 다시 로그인해 주세요')
         return true
       } catch (e) {
         fail(e)

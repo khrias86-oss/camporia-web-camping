@@ -32,7 +32,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { suites: two-devices first-visit return }
+          - { suites: two-devices admin first-visit return }
           - { suites: regressions }
           - { suites: devices }
           - { suites: screens, screens: 'duo|fold8' }

@@ -1962,6 +1962,9 @@ button:focus-visible {
   height: 40px;
   padding: 0 14px;
 }
+.act-btn + .account-form {
+  margin-top: 10px;
+}
 .account-row .danger {
   color: #ffb3a7;
 }

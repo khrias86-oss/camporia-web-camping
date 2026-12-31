@@ -1,4 +1,4 @@
-import { BlobAccessError, BlobPreconditionFailedError, del, get, head, put } from '@vercel/blob'
+import { BlobAccessError, BlobPreconditionFailedError, del, get, head, list, put } from '@vercel/blob'
 import { randomBytes } from 'node:crypto'
 import { createCampServer } from '../lib/camp.js'
 
@@ -43,6 +43,16 @@ const store = {
       throw e
     }
   },
+  async list(prefix) {
+    const all = []
+    let cursor
+    do {
+      const page = await list({ prefix, cursor, limit: 1000 })
+      all.push(...page.blobs.map((b) => ({ path: b.pathname, etag: b.etag, size: b.size })))
+      cursor = page.hasMore ? page.cursor : undefined
+    } while (cursor)
+    return all
+  },
   async remove(path) {
     await del(path)
   },
@@ -61,7 +71,7 @@ async function signingKey() {
 let starting
 const handle = async (request) => {
   starting ??= signingKey().then((secret) =>
-    createCampServer({ store, secret, origins: (process.env.CAMP_ORIGINS ?? 'https://khrias86-oss.github.io').split(',') })
+    createCampServer({ store, secret, origins: (process.env.CAMP_ORIGINS ?? 'https://khrias86-oss.github.io').split(','), adminPassword: process.env.CAMP_ADMIN_PASSWORD })
   )
   try {
     return (await starting)(request)

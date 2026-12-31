@@ -11,6 +11,8 @@ export default defineConfig({
     target: ['es2020', 'safari15', 'chrome94', 'firefox93'],
     cssTarget: ['safari15', 'chrome94'],
     rollupOptions: {
+      // The keeper's page is its own small page; players never load any of it
+      input: ['index.html', 'admin.html'],
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three')) {

@@ -8,11 +8,13 @@ const ago = (t: number) => {
 
 /** Sign up, sign in, and see whether this camp has reached the other devices. Shows nothing without a save server. */
 export function AccountPanel() {
-  const { enabled, name, busy, syncing, lastSync, error, signUp, logIn, logOut, removeAccount, syncNow, clearError } = useAccountStore()
+  const { enabled, name, busy, syncing, lastSync, error, signUp, logIn, logOut, removeAccount, temporary, changePassword, syncNow, clearError } = useAccountStore()
   const [mode, setMode] = useState<'login' | 'signup'>('login')
   const [nick, setNick] = useState('')
   const [password, setPassword] = useState('')
   const [leaving, setLeaving] = useState(false)
+  const [renewing, setRenewing] = useState(false)
+  const [next, setNext] = useState('')
   if (!enabled) return null
 
   const submit = (e: FormEvent) => {
@@ -34,7 +36,32 @@ export function AccountPanel() {
               지금 맞추기
             </button>
           </div>
-          {leaving ? (
+          {temporary && !renewing && <p className="account-error">임시 비밀번호로 들어왔어요. 나만 아는 비밀번호로 바꿔 주세요.</p>}
+          {renewing ? (
+            <form
+              className="account-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void changePassword(password, next).then((ok) => {
+                  if (!ok) return
+                  setPassword('')
+                  setNext('')
+                  setRenewing(false)
+                })
+              }}
+            >
+              <input id="account-old" className="journal-input" type="password" autoComplete="current-password" maxLength={128} placeholder="지금 비밀번호" aria-label="지금 비밀번호" value={password} onChange={(e) => setPassword(e.target.value)} />
+              <input id="account-new" className="journal-input" type="password" autoComplete="new-password" minLength={8} maxLength={128} placeholder="새 비밀번호 (8자 이상)" aria-label="새 비밀번호" value={next} onChange={(e) => setNext(e.target.value)} />
+              <div className="account-row">
+                <button type="button" className="dock-action-btn" onClick={() => setRenewing(false)}>
+                  그만두기
+                </button>
+                <button id="btn-new-password" type="submit" className="dock-action-btn" disabled={busy || !password || next.length < 8}>
+                  비밀번호 바꾸기
+                </button>
+              </div>
+            </form>
+          ) : leaving ? (
             <form
               className="account-form"
               onSubmit={(e) => {
@@ -62,6 +89,9 @@ export function AccountPanel() {
               <button id="btn-log-out" type="button" className="dock-action-btn" disabled={syncing} onClick={() => void logOut()}>
                 로그아웃
               </button>
+              <button id="btn-renew" type="button" className="account-link" onClick={() => setRenewing(true)}>
+                비밀번호 바꾸기
+              </button>
               <button type="button" className="account-link" onClick={() => setLeaving(true)}>
                 계정 지우기
               </button>
@@ -73,7 +103,7 @@ export function AccountPanel() {
           <p>
             {mode === 'login'
               ? '장비 배치·동물 친구·일지·옷차림이 휴대폰, 패드, PC에서 그대로 이어져요.'
-              : '비밀번호를 잊으면 찾을 방법이 없어요. 다른 곳에서 쓰지 않는 비밀번호로 정해 주세요.'}
+              : '비밀번호를 잊으면 스스로 찾을 방법이 없어요. 다른 곳에서 쓰지 않는 비밀번호로 정해 주세요.'}
           </p>
           <input id="account-name" className="journal-input" autoComplete="username" autoCapitalize="none" maxLength={16} placeholder="별명 (2~16자)" aria-label="별명" value={nick} onChange={(e) => setNick(e.target.value)} />
           <input
@@ -89,7 +119,7 @@ export function AccountPanel() {
           />
           {mode === 'signup' && (
             <p className="account-note">
-              서버에는 별명, 알아볼 수 없게 바꾼 비밀번호, 캠프 저장(일지 글과 사진 포함)만 보관해요. 계정을 지우면 바로 함께 지워져요. 만 14세 미만은 보호자가 대신 만들어 주세요.
+              서버에는 별명, 알아볼 수 없게 바꾼 비밀번호, 캠프 저장(일지 글과 사진 포함)만 보관해요. 운영자는 별명, 이용한 날짜, 장비·일지·사진의 개수를 볼 수 있어요. 계정을 지우면 바로 함께 지워져요. 만 14세 미만은 보호자가 대신 만들어 주세요.
             </p>
           )}
           <button id="btn-account-submit" type="submit" className="act-btn primary" disabled={busy || !nick.trim() || !password}>
