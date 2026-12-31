@@ -4,6 +4,7 @@ import { useAccountStore } from '../cloud/account'
 import { BiomeRegistry } from '../engine/biomes/BiomeRegistry'
 import { VISITOR_BY_BIOME } from '../engine/BiomeVisitorSystem'
 import { AccountPanel } from './AccountPanel'
+import { NoticeStrip } from './NoticeStrip'
 import { COZY_MOMENTS_CATALOG, useGameStore } from '../store/gameStore'
 
 interface TitleOverlayProps {
@@ -49,6 +50,7 @@ export function TitleOverlay({ onStart }: TitleOverlayProps) {
             <span>{camper ? `${camper}님의 캠프` : '로그인하고 다른 기기에서 이어하기'}</span>
           </button>
         )}
+        <NoticeStrip />
       </header>
 
       {accountOpen && (

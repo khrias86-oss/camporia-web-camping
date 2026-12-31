@@ -53,6 +53,12 @@ for (const [kind, width, height] of [['phone', 360, 760], ['pc', 1280, 800]]) {
   checks[`${kind}: everyone is listed`] = (await p.locator('.camper').count()) === [...files.keys()].filter((k) => k.startsWith('campers/')).length
   await shot(p, `${kind}-desk`)
   checks[`${kind}: nothing sticks out sideways`] = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('button,input,select')].every((e) => e.hidden || (e.getBoundingClientRect().height >= 40 && e.getBoundingClientRect().right <= innerWidth)))
+  for (const [t, name] of [['현황', 'trends'], ['운영', 'running']]) {
+    await p.getByRole('button', { name: t, exact: true }).click()
+    await shot(p, `${kind}-${name}`)
+    checks[`${kind}: ${name} fits`] = await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
+  }
+  await p.getByRole('button', { name: '캠퍼', exact: true }).click()
   if (kind === 'pc') {
     await p.locator('.camper .head').first().click()
     await shot(p, 'pc-open')
@@ -84,6 +90,34 @@ for (const [kind, width, height] of [['phone', 360, 760], ['pc', 1280, 800]]) {
   await p.reload()
   await p.waitForSelector('.camper')
   checks['a reload keeps the desk open and the changes in place'] = (await p.locator('.camper').count()) === names.length - 1 && (await p.locator('.tag.bad').count()) === 1
+
+  await row('바위').locator('.head').click()
+  await row('바위').getByLabel('운영 메모').fill('메모 시험')
+  await row('바위').getByRole('button', { name: '메모 저장' }).click()
+  await row('바위').locator('.tag.plain').waitFor()
+  await p.getByRole('button', { name: '운영', exact: true }).click()
+  await p.fill('#notice-text', '오늘 밤 11시부터 10분쯤 점검이 있어요. 기기에 있는 캠프는 그대로예요.')
+  await p.click('#notice-on')
+  await p.waitForSelector('.live')
+  await p.click('#signups')
+  await p.getByText('새 가입을 받지 않고 있어요').waitFor()
+  await shot(p, 'phone-running')
+  const [file] = await Promise.all([p.waitForEvent('download'), p.click('#csv')])
+  checks['the list downloads'] = file.suggestedFilename().endsWith('.csv')
+  for (const [w, h] of [[360, 640], [700, 640], [390, 844]]) {
+    const v = await (await b.newContext({ viewport: { width: w, height: h } })).newPage()
+    await v.addInitScript(() => { window.requestAnimationFrame = () => 0 })
+    await v.goto(SITE)
+    await v.waitForSelector('#notice')
+    await v.waitForTimeout(700)
+    await shot(v, `notice-${w}`)
+    checks[`the notice leaves the start button in reach at ${w}x${h}`] = await v.evaluate(() => { const r = document.getElementById('btn-enter-camp').getBoundingClientRect(); const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.bottom <= innerHeight && !!e?.closest('#btn-enter-camp') })
+    await v.click('#btn-notice-away')
+    await v.reload()
+    await v.waitForTimeout(1200)
+    checks[`a notice put away stays away at ${w}`] = (await v.locator('#notice').count()) === 0
+    await v.close()
+  }
 
   // The camper's side: in with the handed-out password, then a new one of their own, all through the game's own panel
   const g = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage()

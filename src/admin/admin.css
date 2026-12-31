@@ -82,9 +82,36 @@ dt { color: var(--soft); font-size: 12.5px; }
 .handed code { font: 600 19px/1.4 ui-monospace, Menlo, monospace; user-select: all; }
 .handed button { background: var(--panel); }
 .empty { padding: 40px 0; text-align: center; color: var(--soft); }
-.log summary { padding: 10px 0; cursor: pointer; color: var(--soft); }
+.tag.plain { background: var(--raised); color: var(--soft); }
+.memo { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+h2 { font-size: 15px; }
+.tabs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: 14px; background: var(--panel); }
+.tabs button { border: 0; background: none; color: var(--soft); }
+.tabs [aria-pressed='true'] { background: var(--raised); color: var(--ink); font-weight: 700; }
+.panel, .chart { display: grid; gap: 12px; align-content: start; padding: 18px 16px; border-radius: 16px; background: var(--panel); }
+.panel form { display: grid; gap: 10px; }
+.panel > button { justify-self: start; }
+.panel .row select, .panel .row .main { flex: 1; }
+.live { display: grid; gap: 6px; justify-items: start; padding: 14px; border-radius: 12px; background: var(--raised); }
+.live small { color: var(--soft); }
+.live button { background: var(--panel); margin-top: 4px; }
 .log ol { list-style: none; display: grid; gap: 6px; font-size: 13.5px; }
 .log time { color: var(--soft); margin-right: 6px; }
+.charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.chart ul { list-style: none; display: grid; gap: 10px; }
+.chart li { display: grid; grid-template-columns: 112px minmax(0, 1fr) 32px; align-items: center; gap: 10px; font-size: 13px; }
+.chart li span { color: var(--soft); }
+.chart li b { text-align: right; font-variant-numeric: tabular-nums; }
+.chart i { height: 12px; min-width: 3px; border-radius: 3px; background: var(--amber); }
+.chart i[data-none] { background: var(--line); }
+.chart.upright { grid-column: 1 / -1; }
+.upright ul { grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 3px; height: 150px; }
+.upright li { grid-template: auto minmax(0, 1fr) auto / 1fr; gap: 4px; justify-items: center; min-height: 0; }
+.upright li b { order: 0; font-size: 12px; }
+.upright li i { order: 1; align-self: end; width: min(100%, 26px); min-height: 2px; min-width: 0; }
+.upright li span { order: 2; font-size: 10.5px; white-space: nowrap; }
 @media (max-width: 620px) {
+  .charts { grid-template-columns: minmax(0, 1fr); }
+  .upright li:nth-child(even) span { visibility: hidden; }
   .sums { grid-template-columns: repeat(2, 1fr); }
 }

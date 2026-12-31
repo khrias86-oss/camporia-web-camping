@@ -5,6 +5,10 @@ import { createHash, createHmac, randomInt } from 'node:crypto'
  * photographed, only counts. Without a keeper's password of at least 12 characters all of it stays shut.
  */
 const ROSTER = 'system/roster.json'
+const SETTINGS = 'system/settings.json'
+/** How long an answer about the notice is kept in memory, on top of the cache in front of the server. */
+const NOTICE_MS = 3e5
+const NOTICE_DAYS = [0, 1, 3, 7, 30]
 const DESK_HOURS = 12
 const LOG_LINES = 60
 /** Changed campers read in one request; the page asks again while there are more. */
@@ -17,7 +21,7 @@ const dict = (v) => (typeof v === 'object' && v !== null && !Array.isArray(v) ? 
 
 export function summarise(data) {
   const camp = dict(data.save?.camp)
-  const layouts = Object.values(dict(camp.biomeGearMap)).map(list).filter((l) => l.length)
+  const pitched = Object.entries(dict(camp.biomeGearMap)).filter(([, l]) => list(l).length)
   const notes = list(camp.journal)
   return {
     name: data.name,
@@ -25,8 +29,8 @@ export function summarise(data) {
     loginAt: data.loginAt ?? null,
     savedAt: data.savedAt ?? null,
     warmth: Number(dict(data.save?.progress).warmth) || 0,
-    camps: layouts.length,
-    gear: layouts.reduce((n, l) => n + l.length, 0),
+    places: pitched.map(([place]) => place),
+    gear: pitched.reduce((n, [, l]) => n + l.length, 0),
     notes: notes.length,
     photos: notes.filter((j) => j?.imageDataUrl).length,
     suspendedAt: data.suspendedAt ?? null,
@@ -73,7 +77,7 @@ export function createAdmin({ store, secret, password, now, throttle, same, Refu
     const data = await amend(pathOf(id), edit)
     if (!data) throw new Refusal(404, 'gone')
     // The mark of the file is unknown here, so the next look reads this camper afresh
-    await note(what, data.name, (c) => ({ ...c, [id]: { ...summarise(data), v: '' } }))
+    await note(what, data.name, (c) => ({ ...c, [id]: { ...summarise(data), memo: c[id]?.memo, v: '' } }))
     return { camper: { id, ...summarise(data) } }
   }
 
@@ -84,6 +88,9 @@ export function createAdmin({ store, secret, password, now, throttle, same, Refu
     delete campers[id]
     return { campers, log: list(r.log).map((l) => (l.who === name ? { ...l, who: undefined } : l)) }
   }
+
+  const settings = async () => ({ notice: null, signups: true, ...(await store.read(SETTINGS))?.data })
+  let told = { at: -Infinity, notice: null }
 
   const actions = {
     async admin_login({ password: given }, ip) {
@@ -114,13 +121,14 @@ export function createAdmin({ store, secret, password, now, throttle, same, Refu
         }))
       }
       const here = new Set(seen.map((f) => f.id))
-      const tidy = (campers) => Object.fromEntries(Object.entries({ ...campers, ...fresh }).filter(([id]) => here.has(id)))
+      const tidy = (campers) => Object.fromEntries(Object.entries({ ...campers, ...fresh }).filter(([id]) => here.has(id)).map(([id, c]) => [id, { ...c, memo: campers[id]?.memo }]))
       const changed = batch.length > 0 || Object.keys(known).some((id) => !here.has(id))
       const r = changed ? await amend(ROSTER, (x) => ({ ...x, campers: tidy(x.campers) }), blank) : roster
       const size = new Map(seen.map((f) => [f.id, f.size]))
       return {
         campers: Object.entries(r.campers).filter(([id]) => here.has(id)).map(([id, c]) => ({ ...c, id, v: undefined, bytes: size.get(id) ?? 0 })),
         log: list(r.log),
+        settings: await settings(),
         waiting: stale.length - batch.length,
       }
     },
@@ -143,6 +151,35 @@ export function createAdmin({ store, secret, password, now, throttle, same, Refu
       return { ...(await change(id, 'reset', (d) => ({ ...d, ...kept, stamp: newStamp(), temp: true }))), password: fresh }
     },
 
+    /** For the keeper alone. It lives on the roster, never in the camper's own file, and goes when the camper goes. */
+    async admin_memo({ pass, id, text }) {
+      check(pass)
+      if (!isId(id) || typeof text !== 'string' || text.length > 200) throw new Refusal(400, 'bad_request')
+      const memo = text.trim()
+      const r = await amend(ROSTER, (x) => (x.campers[id] ? { ...x, campers: { ...x.campers, [id]: { ...x.campers[id], memo } } } : null), blank)
+      if (!r.campers[id]) throw new Refusal(404, 'gone')
+      return { camper: { id, memo } }
+    },
+
+    /** One line for everyone who opens the game. An empty text takes it down. */
+    async admin_notice({ pass, text, days }) {
+      check(pass)
+      if (typeof text !== 'string' || text.length > 120 || !NOTICE_DAYS.includes(days)) throw new Refusal(400, 'bad_request')
+      const line = text.replace(/\s+/g, ' ').trim()
+      const notice = line ? { id: newStamp(), text: line, at: now(), until: days ? now() + days * 864e5 : null } : null
+      const s = await amend(SETTINGS, (x) => ({ ...x, notice }), {})
+      told = { at: -Infinity, notice: null }
+      await note(line ? 'notice' : 'notice_off')
+      return { settings: { signups: true, ...s } }
+    },
+
+    async admin_signups({ pass, on: open }) {
+      check(pass)
+      const s = await amend(SETTINGS, (x) => ({ ...x, signups: open === true }), {})
+      await note(open === true ? 'signups_on' : 'signups_off')
+      return { settings: { notice: null, ...s } }
+    },
+
     async admin_remove({ pass, id, name }) {
       check(pass)
       if (!isId(id)) throw new Refusal(400, 'bad_request')
@@ -158,6 +195,13 @@ export function createAdmin({ store, secret, password, now, throttle, same, Refu
 
   return {
     actions,
+    signupsOpen: async () => (await settings()).signups,
+    /** What players may see, asked for by every visitor and so read from the store only now and then. */
+    async notice() {
+      if (now() - told.at > NOTICE_MS) told = { at: now(), notice: (await settings()).notice }
+      const n = told.notice
+      return n && (!n.until || n.until > now()) ? { id: n.id, text: n.text } : null
+    },
     /** Someone deleted their own account: nothing of them may stay on the roster. */
     forget: (path) => amend(ROSTER, forget(path.slice('campers/'.length, -'.json'.length))),
   }

@@ -74,6 +74,7 @@ export function createCampServer({ store, secret, origins, adminPassword, now = 
       if (!validName(n)) throw new Refusal(400, 'bad_name')
       if (!validPassword(password)) throw new Refusal(400, 'bad_password')
       throttle(`new:${ip}`, 6, 36e5)
+      if (!(await admin.signupsOpen())) throw new Refusal(403, 'signups_closed')
       const record = { name: n, ...(await newPassword(password)), stamp: newStamp(), createdAt: now(), loginAt: now(), rev: 0, save: null }
       if (!(await store.create(fileFor(n), record))) throw new Refusal(409, 'name_taken')
       return { name: n, token: issue(n, record.stamp), rev: 0, save: null }
@@ -141,6 +142,17 @@ export function createCampServer({ store, secret, origins, adminPassword, now = 
     const reply = (status, body) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers })
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: { ...headers, 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' } })
+    }
+    if (request.method === 'GET') {
+      // The same for everyone, so any page may read it and the cache in front answers nearly all of it
+      const open = { ...headers, 'access-control-allow-origin': '*' }
+      delete open.vary
+      try {
+        return new Response(JSON.stringify({ notice: await admin.notice() }), { status: 200, headers: { ...open, 'cache-control': 'public, max-age=0, s-maxage=300' } })
+      } catch (e) {
+        console.error('notice not read', e instanceof Error ? e.message : 'unknown')
+        return new Response('{"notice":null}', { status: 200, headers: { ...open, 'cache-control': 'public, max-age=0, s-maxage=60' } })
+      }
     }
     if (request.method !== 'POST') return reply(405, { error: 'post_only' })
     if (!origins.includes(origin)) return reply(403, { error: 'wrong_site' })

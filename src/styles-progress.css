@@ -397,6 +397,14 @@
 .postcard {
   padding-bottom: 10px;
 }
+.notice-strip {
+  grid-template-columns: 1fr auto;
+  max-width: 420px;
+  pointer-events: auto;
+}
+.notice-strip p {
+  overflow-wrap: anywhere;
+}
 .postcard small,
 .postcard-note small {
   display: block;

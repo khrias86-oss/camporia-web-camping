@@ -1,3 +1,4 @@
+import { watchNotice } from './cloud/notice'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { CampMoments, CampProgress } from './components/CampProgress'
 import { GearDock } from './components/GearDock'
@@ -70,6 +71,7 @@ export function App() {
   }, [])
 
   useEffect(() => startProgression(), [])
+  useEffect(() => watchNotice(), [])
 
   const handleStart = (biomeId: string) => {
     engineRef.current?.audio.unlock()

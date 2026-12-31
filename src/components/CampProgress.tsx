@@ -9,7 +9,9 @@ import { WISH_BY_ID } from '../game/wishes'
 import { CAMP_STORIES, honourOf } from '../game/campStories'
 import { guideStep } from '../game/firstCamp'
 import { FirstCampGuide } from './FirstCampGuide'
+import { NoticeStrip } from './NoticeStrip'
 import { PostcardNote, PostcardStrip } from './PostcardStrip'
+import { useNotice } from '../cloud/notice'
 import { useGameStore } from '../store/gameStore'
 import { useProgressStore } from '../store/progressStore'
 
@@ -26,6 +28,7 @@ function Stars({ n }: { n: number }) {
 
 /** Always-visible camper pill that opens into today's wishes and a reading of the camp layout. */
 export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
+  const notice = useNotice((s) => s.notice)
   const [open, setOpen] = useState(false)
   const warmth = useProgressStore((s) => s.warmth)
   const wishes = useProgressStore((s) => s.wishes)
@@ -73,7 +76,7 @@ export function CampProgress({ onCallShower }: { onCallShower: () => void }) {
         <ChevronDown size={15} className="chev" />
       </button>
 
-      {!open && (guiding ? <FirstCampGuide /> : <PostcardStrip />)}
+      {!open && (notice ? <NoticeStrip /> : guiding ? <FirstCampGuide /> : <PostcardStrip />)}
 
       {open && (
         <div className="camp-progress-card glass-strong" id="camp-progress-card">
